@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JoJo VTT — Fontes do Ipiranga</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Oswald:wght@600;700&display=swap" rel="stylesheet" />
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+
+  <link rel="stylesheet" href="mapa3d.css" />
+</head>
+
+<body class="sb-open">
+
+  <!-- Ícones (sprite SVG) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-menu" viewBox="0 0 24 24">
+      <path d="M4 6h16M4 12h16M4 18h10" />
+    </symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24">
+      <path d="M6 9l6 6 6-6" />
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24">
+      <path d="M12 5v14M5 12h14" />
+    </symbol>
+    <symbol id="i-move" viewBox="0 0 24 24">
+      <path d="M5 3l14 7-6 2-2 6z" />
+    </symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24">
+      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24">
+      <path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z" />
+    </symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24">
+      <path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z" />
+    </symbol>
+    <symbol id="i-users" viewBox="0 0 24 24">
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6" />
+      <path d="M16 4.5a3.5 3.5 0 0 1 0 7" />
+      <path d="M18 14.5c2 .7 3.5 2.6 3.5 5.5" />
+    </symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24">
+      <path d="M12 3l9 5-9 5-9-5z" />
+      <path d="M3 13l9 5 9-5" />
+    </symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24">
+      <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </symbol>
+    <symbol id="i-save" viewBox="0 0 24 24">
+      <path d="M5 3h11l3 3v15H5z" />
+      <path d="M8 3v5h7V3" />
+      <path d="M8 21v-7h8v7" />
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24">
+      <path d="M12 4v11" />
+      <path d="M7 11l5 5 5-5" />
+      <path d="M5 20h14" />
+    </symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24">
+      <path d="M12 16V5" />
+      <path d="M7 9l5-5 5 5" />
+      <path d="M5 20h14" />
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24">
+      <path d="M4 7h16" />
+      <path d="M9 7V4h6v3" />
+      <path d="M6 7l1 13h10l1-13" />
+    </symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24">
+      <path d="M4 20h4L19 9l-4-4L4 16z" />
+    </symbol>
+    <symbol id="i-target" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="7" />
+      <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+    </symbol>
+    <!-- ícones de pin -->
+    <symbol id="i-pin" viewBox="0 0 24 24">
+      <path d="M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11z" />
+      <circle cx="12" cy="10" r="2.5" />
+    </symbol>
+    <symbol id="i-home" viewBox="0 0 24 24">
+      <path d="M3 11l9-8 9 8" />
+      <path d="M5 10v10h14V10" />
+      <path d="M10 20v-6h4v6" />
+    </symbol>
+    <symbol id="i-school" viewBox="0 0 24 24">
+      <path d="M2 9l10-5 10 5-10 5z" />
+      <path d="M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5" />
+    </symbol>
+    <symbol id="i-tree" viewBox="0 0 24 24">
+      <path d="M12 22v-6" />
+      <path d="M12 16c-4 0-6-2.5-6-5 0-1.5.8-2.8 2-3.5C8 5 9.700 3 12 3s4 2 4 4.500c1.200.7 2 2 2 3.500 0 2.500-2 5-6 5z" />
+    </symbol>
+    <symbol id="i-paw" viewBox="0 0 24 24">
+      <circle cx="7" cy="10" r="1.6" />
+      <circle cx="11" cy="6.5" r="1.6" />
+      <circle cx="16" cy="7" r="1.6" />
+      <circle cx="19" cy="11.500" r="1.6" />
+      <path d="M12 12c-3 0-5.500 3-5 5.500.4 2 2.500 2 5 1.500s4.600.5 5-1.500C17.500 15 15 12 12 12z" />
+    </symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24">
+      <path d="M5 21V4" />
+      <path d="M5 4h12l-2 4 2 4H5" />
+    </symbol>
+    <symbol id="i-key" viewBox="0 0 24 24">
+      <circle cx="8" cy="15" r="4" />
+      <path d="M11 12l9-9" />
+      <path d="M16 7l3 3" />
+    </symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24">
+      <path d="M12 3l10 18H2z" />
+      <path d="M12 10v5" />
+      <path d="M12 18h.01" />
+    </symbol>
+    <symbol id="i-select" viewBox="0 0 24 24">
+      <path d="M5 3v14l4-4 3 7 3-1-3-7h6z" />
+    </symbol>
+    <symbol id="i-rect" viewBox="0 0 24 24">
+      <rect x="4" y="6" width="16" height="12" rx="1" />
+    </symbol>
+    <symbol id="i-circle" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8" />
+    </symbol>
+    <symbol id="i-triangle" viewBox="0 0 24 24">
+      <path d="M4 19h16L4 5z" />
+    </symbol>
+    <symbol id="i-pole" viewBox="0 0 24 24">
+      <path d="M12 21V8" />
+      <path d="M8 21h8" />
+      <path d="M7 8h10l-2-5H9z" />
+    </symbol>
+    <symbol id="i-rock" viewBox="0 0 24 24">
+      <path d="M3 19l4-9 4-3 5 2 5 10z" />
+      <path d="M7 10l4 4 5-5" />
+    </symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24">
+      <path d="M4 16l8-9 8 6-5 6H8z" />
+      <path d="M8 20h12" />
+    </symbol>
+    <symbol id="i-build" viewBox="0 0 24 24">
+      <path d="M12 3l9 5v8l-9 5-9-5V8z" />
+      <path d="M3 8l9 5 9-5M12 13v8" />
+    </symbol>
+    <symbol id="i-building" viewBox="0 0 24 24">
+      <path d="M5 21V4h9v17" />
+      <path d="M14 9h5v12" />
+      <path d="M8 8h3M8 12h3M8 16h3M3 21h18" />
+    </symbol>
+    <symbol id="i-screen" viewBox="0 0 24 24">
+      <path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
+      <path d="M8 21h8M12 17v4" />
+    </symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24">
+      <path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" />
+      <path d="M11 18.5h2" />
+    </symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24">
+      <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
+    </symbol>
+    <symbol id="i-shrink" viewBox="0 0 24 24">
+      <path d="M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7" />
+    </symbol>
+    <symbol id="i-car" viewBox="0 0 24 24">
+      <path d="M3 16v-3l2-5h14l2 5v3z" />
+      <circle cx="7.5" cy="17" r="1.6" />
+      <circle cx="16.5" cy="17" r="1.6" />
+    </symbol>
+    <symbol id="i-star" viewBox="0 0 24 24">
+      <path d="M12 3l2.800 5.800 6.200.9-4.500 4.400 1.100 6.200L12 17.300 6.400 20.300l1.100-6.200L3 9.700l6.200-.9z" />
+    </symbol>
+  </svg>
+
+  <div id="map"></div>
+  <canvas id="minimap" width="190" height="130" title="Minimapa — a moldura mostra a câmera"></canvas>
+  <aside id="initiative-tracker" hidden aria-label="Ordem de iniciativa">
+    <div class="tracker-head"><strong>Iniciativa</strong><button id="btn-close-tracker" type="button" aria-label="Fechar">×</button></div>
+    <div id="initiative-list"></div>
+    <button id="btn-next-turn" class="btn btn-primary btn-block" type="button">Próximo turno</button>
+  </aside>
+
+  <button id="btn-sidebar" type="button" aria-label="Abrir ou fechar o painel" title="Painel (Tab)">
+    <svg class="ic">
+      <use href="#i-menu" />
+    </svg>
+  </button>
+
+  <!-- Barra de ferramentas -->
+  <div id="toolbar" role="toolbar" aria-label="Ferramentas do mapa">
+    <div class="seg" id="tool-seg">
+      <button type="button" data-tool="move" aria-pressed="true" title="Clique no mapa para mover o token selecionado">
+        <svg class="ic">
+          <use href="#i-move" />
+        </svg><span class="tb-text">Mover</span>
+      </button>
+      <button type="button" data-tool="reveal" aria-pressed="false" title="Clique para revelar a névoa">
+        <svg class="ic">
+          <use href="#i-eye" />
+        </svg><span class="tb-text">Revelar</span>
+      </button>
+      <button type="button" data-tool="hide" aria-pressed="false" title="Clique para cobrir de novo com névoa">
+        <svg class="ic">
+          <use href="#i-cloud" />
+        </svg><span class="tb-text">Cobrir</span>
+      </button>
+    </div>
+    <div id="brush-box" class="seg brush" hidden>
+      <span class="tb-label">Pincel</span>
+      <button type="button" data-brush="1" aria-pressed="true" title="Raio de 1 quadrado">1</button>
+      <button type="button" data-brush="3" aria-pressed="false" title="Raio de 3 quadrados">3</button>
+      <button type="button" data-brush="6" aria-pressed="false" title="Raio de 6 quadrados">6</button>
+    </div>
+
+    <div class="tb-sep"></div>
+
+    <button id="btn-view-mode" class="btn btn-sm" type="button" title="Alterna entre a visão do mestre e a dos jogadores">
+      <svg class="ic" id="view-icon">
+        <use href="#i-crown" />
+      </svg>
+      <span id="view-label">Visão do mestre</span>
+    </button>
+  </div>
+
+  <div id="placing-banner" hidden>
+    <span id="placing-text">Clique no mapa para posicionar o pin.</span>
+    <button id="btn-placing-cancel" class="btn btn-sm" type="button">Cancelar</button>
+  </div>
+
+  <!-- Painel lateral -->
+  <aside id="sidebar" aria-label="Painel do mestre">
+    <div class="sb-head">
+      <div>
+        <h1 class="sb-title">JoJo VTT<small>ゴゴゴ</small></h1>
+        <p class="sb-sub">Fontes do Ipiranga · grid de 15 m</p>
+      </div>
+      <span id="fog-percent" title="Parte do mapa já explorada">0%</span>
+    </div>
+
+    <div class="sb-body">
+
+      <details class="acc" name="acc" open>
+        <summary>
+          <svg class="ic">
+            <use href="#i-users" />
+          </svg>Tokens
+          <span class="count" id="token-count"></span>
+          <svg class="ic chev">
+            <use href="#i-chev" />
+          </svg>
+        </summary>
+        <div class="acc-body">
+          <button id="btn-new-token" class="btn btn-primary btn-block" type="button">
+            <svg class="ic">
+              <use href="#i-plus" />
+            </svg>Novo token
+          </button>
+          <button id="btn-select-players" class="btn btn-block" type="button">Selecionar todos os jogadores</button>
+          <p class="hint">Shift + arrastar no mapa seleciona vários; Shift + clique soma ou tira da seleção. O grupo anda junto. Com tokens selecionados, clique num carro para entrar; selecione quem está no carro e clique fora para sair.</p>
+          <div id="token-list" class="list"></div>
+        </div>
+      </details>
+
+      <details class="acc" name="acc">
+        <summary>
+          <svg class="ic">
+            <use href="#i-build" />
+          </svg>Construção
+          <svg class="ic chev" style="margin-left:auto">
+            <use href="#i-chev" />
+          </svg>
+        </summary>
+        <div class="acc-body">
+          <div class="build-grid" id="build-grid">
+            <button type="button" data-draw="select" aria-pressed="false" title="Clique numa estrutura para selecioná-la. Arraste para mover (atalho: V)">
+              <svg class="ic"><use href="#i-select" /></svg><span>Selecionar</span>
+            </button>
+            <button type="button" data-draw="erase" aria-pressed="false" title="Clique numa estrutura para apagá-la">
+              <svg class="ic"><use href="#i-eraser" /></svg><span>Limpar</span>
+            </button>
+            <button type="button" data-draw="rect" aria-pressed="false" title="Arraste com o botão esquerdo para desenhar um retângulo">
+              <svg class="ic"><use href="#i-rect" /></svg><span>Retângulo</span>
+            </button>
+            <button type="button" data-draw="circle" aria-pressed="false" title="Arraste com o botão esquerdo para desenhar um círculo">
+              <svg class="ic"><use href="#i-circle" /></svg><span>Círculo</span>
+            </button>
+            <button type="button" data-draw="triangle" aria-pressed="false" title="Arraste com o botão esquerdo para desenhar um triângulo">
+              <svg class="ic"><use href="#i-triangle" /></svg><span>Triângulo</span>
+            </button>
+            <button type="button" data-draw="rock" aria-pressed="false" title="Clique no mapa para colocar uma rocha low-poly">
+              <svg class="ic"><use href="#i-rock" /></svg><span>Rocha</span>
+            </button>
+            <button type="button" data-draw="pole" aria-pressed="false" title="Clique no mapa para colocar um poste de luz">
+              <svg class="ic"><use href="#i-pole" /></svg><span>Poste</span>
+            </button>
+            <button type="button" data-draw="tree" aria-pressed="false" title="Clique no mapa para plantar uma árvore low-poly">
+              <svg class="ic"><use href="#i-tree" /></svg><span>Árvore</span>
+            </button>
+            <button type="button" data-draw="building" aria-pressed="false" title="Arraste com o botão esquerdo para desenhar a base de um prédio">
+              <svg class="ic"><use href="#i-building" /></svg><span>Prédio</span>
+            </button>
+            <button type="button" data-draw="car" aria-pressed="false" title="Clique no mapa para colocar um carro">
+              <svg class="ic"><use href="#i-car" /></svg><span>Carro</span>
+            </button>
+          </div>
+          <details class="build-sub" id="pole-opts">
+            <summary>Opções do poste</summary>
+            <div class="build-sub-body">
+              <label class="check"><span>Poste com defeito (pisca)</span><input id="chk-pole-faulty" type="checkbox" /></label>
+              <p class="hint">Os próximos postes colocados com isto marcado vão piscar aleatoriamente.</p>
+            </div>
+          </details>
+          <p class="hint">Botão esquerdo cria · botão direito gira a câmera · Espaço + arrastar move a câmera. Com uma estrutura selecionada: setas nas bordas redimensionam, R abre a roda de giro, Delete apaga.</p>
+        </div>
+      </details>
+
+      <details class="acc" name="acc">
+        <summary><svg class="ic">
+            <use href="#i-layers" />
+          </svg>Mapa e iluminação<svg class="ic chev" style="margin-left:auto">
+            <use href="#i-chev" />
+          </svg></summary>
+        <div class="acc-body">
+          <label class="check"><span>Ventania nas árvores</span><input id="chk-wind" type="checkbox" /></label>
+          <label class="check"><span>Sombras 3D (pode afetar desempenho)</span><input id="chk-shadows" type="checkbox" /></label>
+          <label class="check"><span>Névoa de visão (escurece com a distância)</span><input id="chk-vision-fog" type="checkbox" /></label>
+          <div id="vision-fog-opts" hidden>
+            <label class="field">
+              <span>Alcance da visão dos jogadores</span>
+              <div class="range-row">
+                <input id="rng-vision-fog" type="range" min="30" max="400" step="10" value="100" />
+                <output id="out-vision-fog">100 m</output>
+              </div>
+            </label>
+            <p class="hint">Quanto mais longe dos jogadores (e dos postes acesos), mais escuro, até não verem nada. Para você aparece mais fraca; na aba dos jogadores, completa.</p>
+          </div>
+          <label class="check"><span>Mostrar nomes de ruas e lugares</span><input id="chk-map-labels" type="checkbox" checked /></label>
+          <div class="row"><button class="btn light-preset" data-light="day" type="button">Dia</button><button class="btn light-preset" data-light="dusk" type="button">Entardecer</button><button class="btn light-preset" data-light="night" type="button">Noite</button></div>
+        </div>
+      </details>
+
+      <details class="acc" name="acc">
+        <summary><svg class="ic">
+            <use href="#i-users" />
+          </svg>Combate e histórico<svg class="ic chev" style="margin-left:auto">
+            <use href="#i-chev" />
+          </svg></summary>
+        <div class="acc-body">
+          <button id="btn-toggle-tracker" class="btn btn-block" type="button">Abrir rastreador de iniciativa</button>
+          <div class="row"><button id="btn-undo" class="btn" type="button">Desfazer</button><button id="btn-redo" class="btn" type="button">Refazer</button></div>
+          <label class="check"><span>Sidebar clara</span><input id="chk-light-sidebar" type="checkbox" /></label>
+          <p class="hint">Histórico guarda as últimas 20 movimentações.</p>
+        </div>
+      </details>
+
+      <details class="acc" name="acc">
+        <summary>
+          <svg class="ic">
+            <use href="#i-pin" />
+          </svg>Pins
+          <span class="count" id="pin-count"></span>
+          <svg class="ic chev">
+            <use href="#i-chev" />
+          </svg>
+        </summary>
+        <div class="acc-body">
+          <button id="btn-new-pin" class="btn btn-primary btn-block" type="button">
+            <svg class="ic">
+              <use href="#i-plus" />
+            </svg>Novo pin no centro da tela
+          </button>
+          <div id="pin-list" class="list"></div>
+        </div>
+      </details>
+
+      <details class="acc" name="acc">
+        <summary>
+          <svg class="ic">
+            <use href="#i-cloud" />
+          </svg>Névoa de guerra
+          <svg class="ic chev" style="margin-left:auto">
+            <use href="#i-chev" />
+          </svg>
+        </summary>
+        <div class="acc-body">
+          <div class="row">
+            <button id="btn-reveal-all" class="btn" type="button">Revelar tudo</button>
+            <button id="btn-reset-fog" class="btn btn-danger" type="button">Resetar névoa</button>
+          </div>
+          <p class="hint">Use as ferramentas Revelar e Cobrir na barra superior para pintar a névoa. Jogadores revelam sozinhos ao andar.</p>
+        </div>
+      </details>
+
+      <details class="acc" name="acc">
+        <summary>
+          <svg class="ic">
+            <use href="#i-layers" />
+          </svg>Camadas
+          <svg class="ic chev" style="margin-left:auto">
+            <use href="#i-chev" />
+          </svg>
+        </summary>
+        <div class="acc-body">
+          <label class="check"><span>Árvores low-poly</span><input id="chk-trees" type="checkbox" /></label>
+          <label class="check"><span>Grid de 15 m</span><input id="chk-grid" type="checkbox" /></label>
+          <label class="check"><span>Pins</span><input id="chk-pins" type="checkbox" /></label>
+          <label class="check"><span>Prender tokens ao grid</span><input id="chk-snap-grid" type="checkbox" checked /></label>
+        </div>
+      </details>
+
+      <details class="acc" name="acc">
+        <summary>
+          <svg class="ic">
+            <use href="#i-camera" />
+          </svg>Câmera
+          <svg class="ic chev" style="margin-left:auto">
+            <use href="#i-chev" />
+          </svg>
+        </summary>
+        <div class="acc-body">
+          <label class="field">
+            <span>Inclinação</span>
+            <div class="range-row">
+              <input id="rng-pitch" type="range" min="0" max="70" step="1" value="55" />
+              <output id="out-pitch">55°</output>
+            </div>
+          </label>
+          <div class="row">
+            <button id="btn-cam-3d" class="btn btn-sm" type="button">3D tático</button>
+            <button id="btn-cam-2d" class="btn btn-sm" type="button">Topo 2D</button>
+          </div>
+          <div class="row">
+            <button id="btn-cam-north" class="btn btn-sm" type="button">Alinhar ao norte</button>
+            <button id="btn-cam-reset" class="btn btn-sm" type="button">Vista inicial</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="acc" name="acc">
+        <summary>
+          <svg class="ic">
+            <use href="#i-screen" />
+          </svg>Câmera dos jogadores
+          <svg class="ic chev" style="margin-left:auto">
+            <use href="#i-chev" />
+          </svg>
+        </summary>
+        <div class="acc-body">
+          <button id="btn-pcam-open" class="btn btn-sm btn-block btn-primary" type="button">Abrir aba dos jogadores</button>
+          <button id="btn-pcam-control" class="btn btn-sm btn-block" type="button" aria-pressed="false">Assumir controle da câmera</button>
+          <button id="btn-pcam-set" class="btn btn-sm btn-block" type="button">Definir câmera dos jogadores aqui</button>
+          <p class="hint" id="pcam-state">Os jogadores veem a câmera livre (marcador no mapa).</p>
+          <div class="pcam-title">Câmeras dos carros</div>
+          <div id="pcam-cars" class="pcam-cars"></div>
+          <p class="hint">A aba dos jogadores mostra só o mapa (sem menus). Dentro dela: F tela cheia · P celular.</p>
+        </div>
+      </details>
+
+      <details class="acc" name="acc">
+        <summary>
+          <svg class="ic"><use href="#i-phone" /></svg>Sala online
+          <svg class="ic chev" style="margin-left:auto"><use href="#i-chev" /></svg>
+        </summary>
+        <div class="acc-body" id="room-box">
+          <p class="hint" id="room-off">Firebase ainda não configurado: preencha o <b>firebase-config.js</b> (veja o GUIA_FIREBASE.md). Enquanto isso, só a aba local dos jogadores funciona. Com o Firebase configurado, você entra com a sua conta (e-mail/senha ou Google) para criar salas.</p>
+          <div id="auth-host" class="auth-host" hidden></div>
+          <div id="account-row" class="account-row" hidden>
+            <span>Conta: <b id="account-name"></b></span>
+            <button id="btn-auth-out" class="btn btn-sm" type="button">Sair</button>
+          </div>
+          <button id="btn-room-create" class="btn btn-sm btn-block btn-primary" type="button" hidden>Criar sala online</button>
+          <div id="room-info" hidden>
+            <div class="room-code-row"><span>Código</span><b id="room-code">------</b></div>
+            <button id="btn-room-copy" class="btn btn-sm btn-block" type="button">Copiar link para os jogadores</button>
+            <div class="pcam-title">Jogadores conectados</div>
+            <ul id="room-players" class="room-players"></ul>
+            <button id="btn-room-close" class="btn btn-sm btn-block" type="button">Encerrar sala</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="acc" name="acc">
+        <summary>
+          <svg class="ic"><use href="#i-phone" /></svg>Celulares dos jogadores
+          <svg class="ic chev" style="margin-left:auto"><use href="#i-chev" /></svg>
+        </summary>
+        <div class="acc-body">
+          <div id="gm-phones" class="gm-phones"></div>
+        </div>
+      </details>
+
+      <details class="acc" name="acc">
+        <summary>
+          <svg class="ic">
+            <use href="#i-save" />
+          </svg>Sessão
+          <svg class="ic chev" style="margin-left:auto">
+            <use href="#i-chev" />
+          </svg>
+        </summary>
+        <div class="acc-body">
+          <div class="row">
+            <button id="btn-export" class="btn" type="button"><svg class="ic">
+                <use href="#i-download" />
+              </svg>Exportar</button>
+            <button id="btn-import" class="btn" type="button"><svg class="ic">
+                <use href="#i-upload" />
+              </svg>Importar</button>
+          </div>
+          <p class="hint" id="save-info">Salvamento automático neste navegador.</p>
+          <input id="inp-import" type="file" accept=".json,application/json" hidden />
+        </div>
+      </details>
+
+    </div>
+  </aside>
+
+  <!-- Painel da estrutura selecionada -->
+  <div id="obj-panel" hidden>
+    <strong id="obj-title">Estrutura</strong>
+    <label class="op-f" title="Cor"><input id="obj-color" type="color" value="#6f5a8d" /></label>
+    <label class="op-f">Altura <input id="obj-height" type="number" min="0.5" max="300" step="0.5" /> m</label>
+    <label class="op-f">Giro <input id="obj-rot" type="number" min="-360" max="360" step="5" /> °</label>
+    <label class="op-f" id="obj-faulty-wrap" hidden><input id="obj-faulty" type="checkbox" /> Com defeito</label>
+    <button id="btn-obj-rotate" class="btn btn-sm" type="button" title="Abrir/fechar a roda de giro (R)">Girar (R)</button>
+    <button id="btn-obj-delete" class="btn btn-sm btn-danger" type="button" title="Excluir (Delete)">Excluir</button>
+  </div>
+
+  <!-- Roda de rotação -->
+  <div id="rot-wheel" hidden aria-label="Roda de rotação">
+    <svg viewBox="-90 -90 180 180" width="180" height="180">
+      <circle class="rw-ring" r="68" />
+      <circle id="rw-hit" r="68" />
+      <line id="rw-arm" x1="0" y1="0" x2="68" y2="0" />
+      <circle id="rw-knob" r="9" cx="68" cy="0" />
+      <text id="rw-text" y="5" text-anchor="middle">0°</text>
+    </svg>
+  </div>
+
+  <div id="sel-box" hidden></div>
+  <div id="measure-tooltip" hidden></div>
+  <div id="toasts" aria-live="polite"></div>
+
+  <div id="footer">
+    <span id="status-line">Selecione um token para mover</span>
+    <span class="keys">Alt + arrastar: régua · Botão direito: deselecionar token · Setas/WASD: mover · Shift+arrastar: vários tokens · Construção: V selecionar · Shift/Ctrl+clique vários · Ctrl+D duplicar · R girar · Del apagar</span>
+  </div>
+
+  <!-- Diálogo: token -->
+  <dialog id="dlg-token">
+    <form id="form-token" autocomplete="off">
+      <h3 id="token-dlg-title">Novo token</h3>
+
+      <div class="grid2">
+        <label class="field"><span>Nome</span><input id="tk-name" type="text" required maxlength="40" placeholder="Ex.: Polnareff" /></label>
+        <label class="field"><span>Stand</span><input id="tk-stand" type="text" maxlength="40" placeholder="Ex.: Silver Chariot" /></label>
+      </div>
+      <label class="check"><span>Adicionar ao rastreador de iniciativa</span><input id="tk-initiative" type="checkbox" checked /></label>
+
+      <div class="grid3">
+        <label class="field">
+          <span>Tipo</span>
+          <select id="tk-type">
+            <option value="player">Jogador</option>
+            <option value="enemy">Inimigo</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Tamanho</span>
+          <select id="tk-size">
+            <option value="S">Pequeno · 3 m</option>
+            <option value="M" selected>Médio · 5 m</option>
+            <option value="L">Grande · 9 m</option>
+          </select>
+        </label>
+        <label class="field"><span>Cor</span><input id="tk-color" type="color" value="#8f63d9" /></label>
+      </div>
+
+      <div class="grid2">
+        <label class="field"><span>Alcance do stand (m)</span><input id="tk-range" type="number" min="1" max="2000" step="1" value="50" /></label>
+        <label class="field"><span>Visão (quadrados)</span><input id="tk-vision" type="number" min="0" max="15" step="1" value="3" /></label>
+      </div>
+
+      <div class="field">
+        <span>Imagem do personagem (PNG, opcional)</span>
+        <div class="img-box">
+          <div class="img-preview" id="tk-preview">Sem imagem</div>
+          <div class="img-controls">
+            <button id="btn-tk-file" class="btn btn-sm" type="button"><svg class="ic">
+                <use href="#i-upload" />
+              </svg>Enviar arquivo</button>
+            <input id="tk-file" type="file" accept="image/*" />
+            <input id="tk-url" type="url" placeholder="ou cole o link da imagem" style="padding:6px 8px;background:var(--field);border:1px solid var(--line);border-radius:5px" />
+            <button id="btn-tk-clear" class="btn btn-sm btn-danger" type="button">Remover imagem</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="dlg-actions">
+        <div class="right">
+          <button class="btn" type="button" data-close>Cancelar</button>
+          <button class="btn btn-primary" type="submit" id="btn-token-save">Criar token</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Diálogo: pin -->
+  <dialog id="dlg-pin">
+    <form id="form-pin" autocomplete="off">
+      <h3 id="pin-dlg-title">Novo pin</h3>
+
+      <label class="field"><span>Nome</span><input id="pn-name" type="text" required maxlength="40" /></label>
+      <label class="field"><span>Descrição</span><textarea id="pn-desc" maxlength="240" rows="2"></textarea></label>
+
+      <div class="field">
+        <span>Ícone</span>
+        <div class="icon-picker" id="pn-icons"></div>
+      </div>
+
+      <div class="grid2">
+        <label class="field"><span>Cor</span><input id="pn-color" type="color" value="#d9ab3a" /></label>
+        <label class="check" style="align-self:end;padding-bottom:6px"><span>Só o mestre vê</span><input id="pn-gm" type="checkbox" /></label>
+      </div>
+
+      <div class="dlg-actions">
+        <div style="display:flex;gap:8px">
+          <button class="btn" type="button" id="btn-pin-move"><svg class="ic">
+              <use href="#i-target" />
+            </svg>Reposicionar</button>
+          <button class="btn btn-danger btn-icon" type="button" id="btn-pin-delete" title="Excluir pin" aria-label="Excluir pin"><svg class="ic">
+              <use href="#i-trash" />
+            </svg></button>
+        </div>
+        <div class="right">
+          <button class="btn" type="button" data-close>Cancelar</button>
+          <button class="btn btn-primary" type="submit">Salvar</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Diálogo: confirmação -->
+  <dialog id="dlg-confirm">
+    <form method="dialog" id="form-confirm">
+      <h3 id="cf-title">Confirmar</h3>
+      <p id="cf-message" style="margin:0;color:var(--muted)"></p>
+      <label class="check" id="cf-extra" hidden style="justify-content:flex-start">
+        <input id="cf-extra-chk" type="checkbox" checked />
+        <span>Manter a área ao redor dos jogadores revelada</span>
+      </label>
+      <div class="dlg-actions">
+        <div class="right">
+          <button class="btn" type="button" data-close>Cancelar</button>
+          <button class="btn btn-danger" type="button" id="cf-ok">Confirmar</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Celular dos jogadores (só aparece em ?view=players) -->
+  <button id="phone-fab" type="button" hidden aria-label="Abrir celular" title="Celular (P)"><svg class="ic"><use href="#i-phone" /></svg></button>
+  <div id="phone" hidden aria-label="Celular">
+    <div class="ph-body">
+      <button id="ph-expand" class="ph-corner ph-tl" type="button" title="Ampliar celular" aria-label="Ampliar celular"><svg class="ic"><use href="#i-expand" /></svg></button>
+      <button id="ph-close" class="ph-corner ph-tr" type="button" title="Guardar celular" aria-label="Guardar celular">&times;</button>
+      <div class="ph-notch"></div>
+      <div class="ph-screen" id="ph-screen" data-view="home">
+        <div class="ph-status"><span id="ph-clock">--:--</span><span class="ph-bat" id="ph-bat">5G 100%</span></div>
+        <div class="ph-view" id="ph-view"></div>
+        <div class="ph-nav">
+          <button id="ph-back" type="button" aria-label="Voltar">◀</button>
+          <button id="ph-home" type="button" aria-label="Início"><span class="ph-homebtn"></span></button>
+        </div>
+        <div class="ph-flash" id="ph-flash"></div>
+        <div id="ph-music-host" class="is-away"><div id="ph-yt"></div></div>
+        <audio id="ph-remote-audio" autoplay></audio>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tela de entrada dos jogadores online (só aparece em ?view=players com Firebase configurado) -->
+  <div id="join-screen" hidden>
+    <div id="join-auth-card" class="join-card" hidden>
+      <h2>Entrar na conta</h2>
+      <p class="join-sub">A conta guarda o seu personagem, o número de telefone e os contatos em cada mesa. Você entra uma vez e o navegador lembra.</p>
+      <div id="join-auth"></div>
+    </div>
+    <form id="join-form" class="join-card" autocomplete="off" hidden>
+      <h2>Entrar na mesa</h2>
+      <p class="join-sub">Conta: <b id="join-who"></b> · <button type="button" id="join-logout" class="auth-link">Trocar de conta</button></p>
+      <label>Seu nome<input id="join-name" type="text" maxlength="24" placeholder="Ex.: Breno" /></label>
+      <label>Código da sala<input id="join-room" type="text" maxlength="8" placeholder="Ex.: K7X2QM" style="text-transform:uppercase" /></label>
+      <p id="join-err" class="join-err"></p>
+      <button id="join-btn" type="submit">Entrar</button>
+    </form>
+  </div>
+
+  <!-- Firebase (compat) + sua configuração. Sem configuração o mapa funciona só localmente. -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="mapa3d.js"></script>
+</body>
+
+</html>
