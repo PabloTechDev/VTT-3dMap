@@ -20,7 +20,10 @@
   const SYNC_CHANNEL = "jojo_vtt_sync_v1";
   const syncChan = typeof BroadcastChannel === "function" ? new BroadcastChannel(SYNC_CHANNEL) : null;
 
-  const STORAGE_KEY = "jojo_vtt_fontes_ipiranga_v2";
+  // Campanha aberta pelo painel (?room=CODIGO): cada campanha ganha o seu próprio save local.
+  const ROOM_PARAM = (PARAMS.get("room") || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  const BASE_STORAGE_KEY = "jojo_vtt_fontes_ipiranga_v2";
+  const STORAGE_KEY = ROOM_PARAM ? `${BASE_STORAGE_KEY}_${ROOM_PARAM}` : BASE_STORAGE_KEY;
   const OLD_STORAGE_KEY = "jojo_vtt_fontes_ipiranga_v1";
 
   const CELL_METERS = 15;
@@ -579,7 +582,8 @@
 
   function loadInitialState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      // campanha nova sem save próprio: começa a partir do save antigo (único) para não perder o mapa
+      const raw = localStorage.getItem(STORAGE_KEY) || (ROOM_PARAM ? localStorage.getItem(BASE_STORAGE_KEY) : null);
       if (raw) {
         applyPayload(JSON.parse(raw));
         return;
@@ -4867,7 +4871,7 @@
   // ---------- mestre: câmera dos jogadores ----------
   function openPlayersTab() {
     const u = new URL(location.href);
-    u.search = "?view=players&local=1"; // local=1: aba espelhada deste navegador (não é a entrada online)
+    u.search = "?view=players&local=1" + (ROOM_PARAM ? `&room=${ROOM_PARAM}` : ""); // local=1: aba espelhada deste navegador (não é a entrada online)
     u.hash = "";
     const w = window.open(u.toString(), "jojo_vtt_players");
     if (!w) showToast("O navegador bloqueou a nova aba. Permita pop-ups para esta página.", "warn");
@@ -5935,7 +5939,7 @@
   async function cloudResumeRoom() {
     if (!CLOUD_OK || cloud.room) return;
     let code = "";
-    try { code = localStorage.getItem(ROOM_KEY) || ""; } catch (_) {}
+    try { code = ROOM_PARAM || localStorage.getItem(ROOM_KEY) || ""; } catch (_) {}
     if (!code) return;
     try {
       await cloudSetup();
@@ -5946,9 +5950,17 @@
       console.warn("Não foi possível retomar a sala:", err);
     }
   }
+  /** Índice "minhas salas" usado pelo painel (index.html). Falha em silêncio se a regra ainda não foi publicada. */
+  function cloudIndexRoom(code, data) {
+    try {
+      if (!cloud.db || !cloud.uid) return;
+      cloud.db.ref(`userRooms/${cloud.uid}/${code}`).update({ ...data, t: Date.now() }).catch(() => {});
+    } catch (_) {}
+  }
   function cloudStartMaster(code) {
     cloud.room = code;
     cloud.master = true;
+    cloudIndexRoom(code, { role: "master" });
     try { localStorage.setItem(ROOM_KEY, code); } catch (_) {}
     cloudListen(rref("players"), "value", (snap) => {
       cloud.players = snap.val() || {};
@@ -5973,6 +5985,7 @@
     cloud.players = {};
     cloud.phones = {};
     try { localStorage.removeItem(ROOM_KEY); } catch (_) {}
+    try { cloud.db.ref(`userRooms/${cloud.uid}/${code}`).remove().catch(() => {}); } catch (_) {}
     renderOnlineUI();
     renderGmPhones();
   }
@@ -6168,6 +6181,7 @@
     if (!number) throw new Error("Não foi possível gerar um número. Tente de novo.");
     cloud.number = number;
     await rref(`players/${cloud.uid}`).update({ name, number, online: true, joined: Date.now() });
+    cloudIndexRoom(code, { role: "player", name });
     rref(`players/${cloud.uid}/online`).onDisconnect().set(false);
     const ph = await rref(`phones/${cloud.uid}`).once("value");
     if (!ph.exists()) await rref(`phones/${cloud.uid}`).set({ battery: 100, broken: false });

@@ -301,3 +301,16 @@ Teste de fumaça em Node+jsdom com MapLibre falso cobriu: sincronia entre as dua
 - Construção: 21 verificações (alinhamento com bearing 0°/90°/37°, soma/tira com Shift/Ctrl, mover grupo, Ctrl+D, caixa, Delete, painel).
 - Online: 41 verificações com um Realtime Database em memória: login/erro/criar conta, volta direto e mesmo número ao reabrir, pedido → aceitar/recusar, bloqueio de ligação e de mensagem, pedidos cruzados, login do mestre, sala retomada, sair da conta.
 - **Não testado contra o Firebase real** (regras de segurança, Google popup, e-mail de redefinição, WebRTC): validar com o passo 7 do guia. Também falta conferir no navegador o visual do formulário de login e dos cartões de solicitação.
+
+---
+
+## 19. Rodada 6: página inicial e painel (`index.html`)
+
+- **Por que a Vercel dava 404:** o site não tinha `index.html` (a página era `mapa3d.html`). Agora `index.html` é a entrada do site.
+- Arquivos novos: `index.html` (site para visitantes + painel logado), `portal.css`, `portal.js`. Reusam `firebase-config.js` e o mesmo login do mapa (a sessão é compartilhada, mesma origem).
+- **Logo:** espaço `.logo-slot` no topo à esquerda (em `index.html`, dois lugares: `#logo-slot` e `#logo-slot-app`); trocar o `<span class="logo-ph">` por `<img src="logo.png" alt="Logo">`. Nome da marca: `.brand-name`.
+- **Painel:** abas Início, **Campanhas** (salas em que a conta é `meta.master`: abrir mesa, copiar link, excluir) e **Personagens** (salas em que entrou como jogador: entrar na mesa, renomear, tirar da lista; "Entrar com um código").
+- **Índice `userRooms/{uid}/{código}`** `{role, name, t}`: regra nova no Firebase (ver guia). O painel também guarda cópia em `localStorage` (`jojo_portal_idx_v1_{uid}`) como reserva. Salas encerradas são removidas do índice ao listar. A campanha ganhou `meta.name`.
+- **Mudanças no mapa (mínimas):** `?room=CODIGO` no `mapa3d.html` (mestre) retoma essa sala e usa **um save local por campanha** (`jojo_vtt_fontes_ipiranga_v2_CODIGO`; se não existir, começa a partir do save antigo único). A aba local dos jogadores repassa o `room`. `cloudIndexRoom` grava o índice ao criar/entrar numa sala; `cloudCloseRoom` remove. Link "← Voltar ao painel" na sidebar e na tela de entrada dos jogadores.
+- Painel → jogador: grava `jojo_vtt_online_v1` `{room,name,uid}` e abre `mapa3d.html?view=players&room=CODIGO`, entrando direto na mesa.
+- Não testado em navegador real nem contra o Firebase real.

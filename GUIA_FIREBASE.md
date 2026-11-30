@@ -2,6 +2,10 @@
 
 Tempo: uns 20 minutos. Tudo no plano gratuito (Spark). Você vai mexer em **1 arquivo seu** (`firebase-config.js`) e colar **1 texto** no console do Firebase (as regras).
 
+> ## Novo: painel (index.html) e lista de campanhas
+> O site agora abre em `index.html` (página inicial + painel com **Campanhas** e **Personagens**). O mapa continua em `mapa3d.html`. Para a lista de campanhas funcionar entre aparelhos, republique as regras do **passo 4** (entrou o nó `userRooms`, no começo). Sem isso o painel ainda funciona, mas só lembra as campanhas neste navegador.
+> Na **Vercel**, adicione o endereço do site (ex.: `seu-projeto.vercel.app`) em **Authentication → Configurações → Domínios autorizados**, senão o login do Google dá erro de domínio.
+>
 > ## Já tinha o projeto funcionando com a versão anônima? Só faça estas 3 coisas
 > O mapa agora usa **conta (login)** em vez de login anônimo. No console do Firebase:
 > 1. **Authentication → Sign-in method**: ative **E-mail/senha** e **Google** (passo 2). Pode desativar o **Anônimo**.
@@ -10,7 +14,7 @@ Tempo: uns 20 minutos. Tudo no plano gratuito (Spark). Você vai mexer em **1 ar
 >
 > O `firebase-config.js` continua igual (os dados do seu projeto já estão nele). Os passos 1, 3, 5, 6 e 8 você já fez; pule para o 7 para testar.
 
-Arquivos do projeto (todos na mesma pasta): `mapa3d.html`, `mapa3d.css`, `mapa3d.js`, `firebase-config.js`, e a pasta `audio/` com o toque (`audio/ringtone.mp4`).
+Arquivos do projeto (todos na mesma pasta): `index.html`, `portal.css`, `portal.js`, `mapa3d.html`, `mapa3d.css`, `mapa3d.js`, `firebase-config.js`, e a pasta `audio/` com o toque (`audio/ringtone.mp4`).
 
 ---
 
@@ -41,6 +45,12 @@ Como funciona agora: **todo mundo (mestre e jogadores) entra com uma conta**. A 
 ```json
 {
   "rules": {
+    "userRooms": {
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid",
+        ".write": "auth != null && $uid === auth.uid"
+      }
+    },
     "rooms": {
       "$room": {
         ".read": "auth != null",

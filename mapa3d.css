@@ -1982,3 +1982,8 @@ body.players-only #phone-fab:not([hidden]) {
 .ph-banner { margin: 0.2em 0 0.4em; padding: 0.5em 0.7em; font-size: 0.72em; line-height: 1.35; color: #fde68a; background: #facc1522; border: 1px solid #facc1544; border-radius: 0.7em; }
 .ph-banner.danger { color: #fecaca; background: #ef444422; border-color: #ef444455; }
 .join-card[hidden], .auth-host[hidden], .account-row[hidden] { display: none; }
+
+/* Link de volta ao painel (index.html) */
+.sb-back { display: inline-block; margin-top: 4px; font-size: 11px; color: var(--muted); text-decoration: none; }
+.sb-back:hover { color: var(--gold); }
+.join-card .sb-back { margin: 0; }

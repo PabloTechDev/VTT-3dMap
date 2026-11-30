@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JoJo VTT — Mesa virtual de RPG</title>
+  <meta name="description" content="Mesa virtual de RPG de mesa com mapa 3D, névoa de guerra, tokens e celular dos jogadores. Crie campanhas, convide seus jogadores e jogue no navegador." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="portal.css" />
+</head>
+
+<body>
+
+  <!-- ====================== SITE (visitante) ====================== -->
+  <div id="landing">
+    <header class="topbar">
+      <a class="brand" href="#inicio" aria-label="Início">
+        <!-- LOGO: coloque sua imagem aqui. Ex.: <img src="logo.png" alt="Logo" /> (dentro do .logo-slot) -->
+        <span class="logo-slot" id="logo-slot"><span class="logo-ph">LOGO</span></span>
+        <span class="brand-name">JoJo&nbsp;VTT</span>
+      </a>
+      <nav class="topnav" aria-label="Seções">
+        <a href="#inicio">Início</a>
+        <a href="#recursos">Recursos</a>
+        <a href="#como-funciona">Como funciona</a>
+        <a href="#sobre">Sobre</a>
+      </nav>
+      <div class="top-actions">
+        <button class="btn btn-ghost" type="button" data-open-auth="login">Entrar</button>
+        <button class="btn btn-gold" type="button" data-open-auth="signup">Criar conta</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero" id="inicio">
+        <div class="hero-text">
+          <span class="eyebrow">Mesa virtual de RPG</span>
+          <h1>Sua mesa de RPG,<br />em um <em>mapa 3D</em>.</h1>
+          <p class="lead">Monte o cenário, esconda o que os jogadores ainda não descobriram e conduza a aventura direto do navegador. Sem instalar nada.</p>
+          <div class="hero-cta">
+            <button class="btn btn-gold btn-lg" type="button" data-open-auth="signup">Começar agora</button>
+            <a class="btn btn-ghost btn-lg" href="#como-funciona">Como funciona</a>
+          </div>
+          <p class="hero-note">Gratuito para jogar com seus amigos.</p>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="grid-3d">
+            <span class="tok t1"></span><span class="tok t2"></span><span class="tok t3"></span>
+            <span class="blk b1"></span><span class="blk b2"></span>
+          </div>
+          <div class="hero-glow"></div>
+        </div>
+      </section>
+
+      <section class="section" id="recursos">
+        <div class="section-head">
+          <span class="eyebrow">Recursos</span>
+          <h2>Tudo que a mesa precisa</h2>
+        </div>
+        <div class="cards">
+          <article class="card">
+            <div class="card-ico">▦</div>
+            <h3>Mapa 3D com grid</h3>
+            <p>Terreno real em 3D, grid em metros, câmera livre e visões de dia, entardecer e noite.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">☁</div>
+            <h3>Névoa de guerra</h3>
+            <p>Revele o mapa conforme os jogadores exploram e controle o que cada um enxerga.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">♟</div>
+            <h3>Tokens e iniciativa</h3>
+            <p>Personagens, inimigos, alcance de habilidades, ordem de turnos e histórico de movimentos.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">⌂</div>
+            <h3>Construção de cenário</h3>
+            <p>Prédios, postes, rochas, árvores e carros que se movem com passageiros dentro.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">☎</div>
+            <h3>Celular dos jogadores</h3>
+            <p>Cada jogador tem seu celular: contatos, mensagens, ligações de voz, câmera e notas.</p>
+          </article>
+          <article class="card">
+            <div class="card-ico">⚑</div>
+            <h3>Campanhas online</h3>
+            <p>Crie salas com código, convide por link e volte sempre ao mesmo personagem.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section alt" id="como-funciona">
+        <div class="section-head">
+          <span class="eyebrow">Como funciona</span>
+          <h2>Da conta à mesa em três passos</h2>
+        </div>
+        <ol class="steps">
+          <li><span class="step-n">1</span><h3>Crie sua conta</h3><p>Entre com e-mail e senha ou com o Google. Seus dados ficam guardados.</p></li>
+          <li><span class="step-n">2</span><h3>Crie uma campanha</h3><p>Dê um nome, abra a mesa e envie o link para os jogadores.</p></li>
+          <li><span class="step-n">3</span><h3>Jogue</h3><p>Cada jogador entra com o seu personagem e você conduz a história no mapa.</p></li>
+        </ol>
+      </section>
+
+      <section class="section" id="sobre">
+        <div class="about">
+          <div>
+            <span class="eyebrow">Sobre</span>
+            <h2>Feito para RPG de mesa</h2>
+            <p>O projeto nasceu de uma campanha caseira e cresceu até virar uma mesa virtual completa. A ideia é servir a qualquer sistema e cenário de RPG de mesa: você monta o mapa, os personagens e as regras que quiser.</p>
+            <p>Hoje o mapa de exemplo é ambientado em uma campanha inspirada em JoJo's Bizarre Adventure. Em breve, o cenário e o visual ficam totalmente personalizáveis.</p>
+          </div>
+          <div class="about-box">
+            <h3>Em desenvolvimento</h3>
+            <ul>
+              <li>Cenários e mapas personalizados</li>
+              <li>Fichas de personagem por sistema</li>
+              <li>Mais apps no celular dos jogadores</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>© <span id="year"></span> JoJo VTT</span>
+      <a href="#inicio">Voltar ao topo ↑</a>
+    </footer>
+  </div>
+
+  <!-- ====================== PAINEL (logado) ====================== -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <a class="brand" href="#" data-tab="inicio" aria-label="Painel">
+        <span class="logo-slot" id="logo-slot-app"><span class="logo-ph">LOGO</span></span>
+        <span class="brand-name">JoJo&nbsp;VTT</span>
+      </a>
+      <nav class="topnav tabs" aria-label="Painel">
+        <button type="button" data-tab="inicio" class="tab is-on">Início</button>
+        <button type="button" data-tab="campanhas" class="tab">Campanhas</button>
+        <button type="button" data-tab="personagens" class="tab">Personagens</button>
+      </nav>
+      <div class="top-actions">
+        <span class="who" id="who"></span>
+        <button class="btn btn-ghost" type="button" id="btn-logout">Sair</button>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <section id="tab-inicio" class="panel"></section>
+      <section id="tab-campanhas" class="panel" hidden></section>
+      <section id="tab-personagens" class="panel" hidden></section>
+    </main>
+  </div>
+
+  <!-- ====================== MODAIS ====================== -->
+  <div class="modal" id="modal-auth" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <button class="modal-x" type="button" data-close aria-label="Fechar">×</button>
+      <h2 id="auth-title">Entrar</h2>
+      <p class="modal-sub" id="auth-sub">Acesse sua conta para criar campanhas e jogar.</p>
+      <p class="warn" id="auth-off" hidden>Firebase ainda não configurado. Confira o <b>firebase-config.js</b>.</p>
+      <form id="auth-form" autocomplete="on">
+        <label>E-mail<input type="email" name="email" autocomplete="email" placeholder="voce@email.com" /></label>
+        <label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="mínimo 6 caracteres" /></label>
+        <p class="form-err" id="auth-err" role="alert"></p>
+        <button type="submit" class="btn btn-gold btn-block" id="auth-submit">Entrar</button>
+        <div class="or"><span>ou</span></div>
+        <button type="button" class="btn btn-ghost btn-block" id="auth-google">Continuar com o Google</button>
+        <div class="auth-links">
+          <button type="button" class="link" id="auth-switch">Não tem conta? Criar conta</button>
+          <button type="button" class="link" id="auth-reset">Esqueci a senha</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="modal-form" hidden>
+    <form class="modal-box" id="form-box" role="dialog" aria-modal="true" aria-labelledby="form-title" autocomplete="off">
+      <button class="modal-x" type="button" data-close aria-label="Fechar">×</button>
+      <h2 id="form-title"></h2>
+      <p class="modal-sub" id="form-sub"></p>
+      <div id="form-fields"></div>
+      <p class="form-err" id="form-err" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
+        <button type="submit" class="btn btn-gold" id="form-ok">Confirmar</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="toasts" aria-live="polite"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="portal.js"></script>
+</body>
+
+</html>
