@@ -8,7 +8,7 @@ Leia inteiro antes de mexer no código.
 ## 1. Visão geral
 
 Mesa virtual (VTT) de RPG, feita pelo usuário com muito carinho, rodando 100% no navegador, sem build e sem backend.
-Mapa 3D real da região do Parque Estadual das Fontes do Ipiranga / Diadema (SP), com grid de 15 m, tokens, pins, névoa de guerra, clima/iluminação, estruturas 3D editáveis, postes com mecânica de visão, carro com passageiros e árvores low-poly.
+Mapa 3D real da região do Parque Estadual das Fontes do Ipiranga / Diadema (SP), com grid de 15 m, tokens, pins, névoa de guerra, clima/iluminação, estruturas 3D editáveis, postes com mecânica de visão, veículos (carro, ônibus, metrô, bicicleta) com passageiros e árvores low-poly.
 
 - **Stack:** HTML + CSS + JS puro (IIFE, `"use strict"`), **MapLibre GL JS v4.7.1** (CDN unpkg), estilo `https://tiles.openfreemap.org/styles/liberty`, fontes Inter/Oswald (Google Fonts).
 - **Arquivos (os 3 do mapa são entregues sempre inteiros; junto vão `firebase-config.js`, `GUIA_FIREBASE.md` e este documento):**
@@ -314,3 +314,45 @@ Teste de fumaça em Node+jsdom com MapLibre falso cobriu: sincronia entre as dua
 - **Mudanças no mapa (mínimas):** `?room=CODIGO` no `mapa3d.html` (mestre) retoma essa sala e usa **um save local por campanha** (`jojo_vtt_fontes_ipiranga_v2_CODIGO`; se não existir, começa a partir do save antigo único). A aba local dos jogadores repassa o `room`. `cloudIndexRoom` grava o índice ao criar/entrar numa sala; `cloudCloseRoom` remove. Link "← Voltar ao painel" na sidebar e na tela de entrada dos jogadores.
 - Painel → jogador: grava `jojo_vtt_online_v1` `{room,name,uid}` e abre `mapa3d.html?view=players&room=CODIGO`, entrando direto na mesa.
 - Não testado em navegador real nem contra o Firebase real.
+
+
+---
+
+## 20. Rodada 7: formas sólidas, desempenho, veículos novos, cabana/fogueira, muro, mato, palmeira e visual do chão
+
+### Formas sólidas e sem contorno
+- `drawings-3d` (retângulo/círculo/triângulo) agora tem opacidade **1** (antes 0,72). A camada `drawings-outline` (linha dourada que aparecia atravessando as faces de trás) foi **removida**.
+- **Transparência por objeto** (`d.alpha`, padrão 0 = sólido; 20/40/60/80 %): controle "Transp." ao lado da cor no `#obj-panel` (`#obj-alpha`). Como `fill-extrusion-opacity` não é data-driven, objetos com `alpha > 0` vão para a fonte `ghost-source` e há **uma camada por nível** (`ghost-20..80`, filtro por `tier`). Vale para estruturas comuns; **veículos e postes ignoram** (o controle some quando eles estão na seleção).
+
+### Desempenho (mudanças simples)
+1. Todas as extrusões opacas passaram a opacidade 1 (`props-3d`, `cars-3d`, árvores, prédios do mapa base): o MapLibre desenha camadas com opacidade < 1 duas vezes. Só fumaça, chão luminoso, ghost e névoa continuam translúcidos.
+2. `refreshDrawings` agora **junta chamadas** (setTimeout 16 ms; não usa rAF para funcionar em aba oculta) e usa **cache de peças por estrutura** (`featCache`, assinatura `objSig`): só recalcula o que mudou. Durante o arrasto de uma forma só a camada das formas é reenviada.
+3. Copas, folhas de palmeira e mato que balançam vão para a fonte própria `sway-source` / camada `sway-3d`: a ventania não reenvia mais prédios e postes. Ao criar o cache, as features com `sway` são **clonadas** (o vento altera os anéis).
+4. `pixelRatio` limitado a 1,5 no mestre (a aba dos jogadores mantém a resolução nativa por causa do "print" do celular).
+5. Hover do Selecionar/Limpar (consulta pesada) limitado a ~20x/s.
+- `MAX_OBJECTS` subiu de 500 para **800**.
+
+### Veículos (carro, ônibus, metrô, bicicleta)
+- `VEHICLE_SPEC` (seção 5a) define dimensões, capacidade, velocidade, giro e opções por tipo; `isVehicle(d)`. **Todo código que antes olhava `type === "car"` usa `isVehicle`.** `selectedCar()`/`pickCar`/`boardCar`/`syncCarBadges` continuam com esses nomes mas valem para os 4 tipos.
+  - Carro 4,6×2 m (8 pessoas) · **Ônibus** 12×2,6 m (60) · **Metrô** 3 vagões ligados por fole+engate, 38,8 m (99) · **Bicicleta** 2 m (**máx. 2**; as fichas mostram a **foto do token** em vez da inicial; sem foto, mostra a inicial).
+  - Mesma mecânica: embarcar clicando, WASD, sair clicando fora, câmera em 3ª pessoa (lista "Câmeras dos veículos"; `CHASE_TYPE` ajusta zoom/à frente por tipo).
+- **Faróis (só visual, não mexem na exploração):** `d.lights`. Peças acendem (farol/lanterna/janelas de ônibus e metrô) e um **feixe** no chão (`beams-source`/`beam-glow`, antes de `drawings-3d`) acompanha o veículo. Checkbox "Faróis" no painel; "Opções dos veículos" na sidebar vale para os próximos (`state.vehLights`).
+- **Veículo com defeito:** `d.faulty` (painel; `state.vehFaulty` para os próximos). O farol **pisca** (mesmo relógio dos postes: `poleRuntime`/`tickPoleFlicker`; ao piscar chama `refreshCars`), sai **fumaça escura da frente** e o veículo **não anda** (`driveKey` avisa por toast; `driveLoop` para). Faulty tem prioridade sobre o botão de faróis.
+- **Fumaça** (`emitSmoke(obj, now, mode)`): carro/ônibus pela traseira; **metrô do último vagão** (teto); defeito pela frente; fogueira; bicicleta não solta. `SMOKE_MAX` 40; as partículas têm `h0` (altura inicial), `k` (escala) e `dark`.
+- `refreshCars` agora também monta os feixes e usa o cache de peças.
+
+### Estruturas novas
+- **Cabana** (`hut`): paredes + telhado de 3 degraus + porta, janelas e chaminé; redimensionável por alças.
+- **Fogueira** (`campfire`): pedras, toras e cinzas (estático) + **chamas animadas** na fonte `fire-source` (`tickFire`, ~10 Hz, só se houver fogueiras e zoom ≥ 15) + poça de luz (`glow-source`) + **fumaça** reaproveitando `emitSmoke`. A luz é só visual (não revela névoa).
+- **Palmeira** (`palm`): tronco curvado em 3 segmentos, cocos, 8 folhas em 2 níveis com pontas caídas; folhas balançam com a ventania (`sway` 3).
+- **Mato baixo/médio/alto** (`grassL/M/H`): mancha escura + tufos em estrela (9/11/14), alturas diferentes; médio e alto balançam (`sway` 4). **Não há geração automática de mato no mapa**: só o que o mestre colocar.
+- **Muro/Cerca** (`wall`, modo de **caminho livre**): botão esquerdo + arrastar desenha o caminho do mouse (ponto a cada ≥ 2,5 m, máx. 150) e vira **um único objeto**. Guarda `pts` (metros locais ao centro `cx,cy`, girados por `rot`) e `w` (espessura, padrão 1,2 m); cada trecho é um retângulo fino de pontas quadradas. Altura (alça ▲ ou painel), cor, espessura, transparência, mover, girar (R) e duplicar funcionam; não há alças de borda. `hx/hy` guardam o tamanho da caixa (para seleção por caixa).
+- `placePointObject`: `PATH_MODES` (`wall`) e `POINT_MODES` ampliados. Cabana nasce alinhada com a tela.
+
+### Visual do chão (`stylizeGround`, rodada no `load`, antes das nossas camadas)
+- Recolore o estilo Liberty por **expressão regular no id da camada** (`GROUND_FILL` para preenchimentos; `ROAD_RE` para linhas de estradas/água): água azul-turquesa, mata verde, parques/gramado verde vivo, cultivo verde-limão, areia, residencial bege etc. Fundo do dia `GROUND_BG_DAY`. Prédios do mapa base ganham cor por altura (quentes → arroxeados).
+- `ground-patches`: ~420 manchas largas e suaves de cor (determinísticas, `mulberry32(20260101)`), abaixo da água/estradas, para quebrar a monotonia.
+- **Não verificado em navegador real:** como os ids exatos das camadas do OpenFreeMap Liberty não puderam ser consultados, a recoloração depende do casamento por nome (camadas que não casarem ficam como antes). Ajuste as regras em `GROUND_FILL`/`ROAD_RE` e as cores conforme o gosto.
+
+### Testes
+Node + jsdom com MapLibre falso: criação dos 12 tipos novos (peças válidas), muro (segmentos, hit, save/load), transparência (camada ghost), limites de passageiros (ônibus 25, bicicleta 2), faróis/feixes, defeito, fumaça (metrô no teto, bike sem fumaça, fogueira), chamas, cache e Ctrl+D. Visual dos modelos conferido em pré-visualização 3D offline. **Falta conferir no navegador:** aparência real do chão estilizado, escala dos modelos, desempenho comparativo e o arrasto do muro com mouse.

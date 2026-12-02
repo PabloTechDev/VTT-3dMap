@@ -1222,6 +1222,9 @@ body.sidebar-light #sidebar .item.selected {
 }
 .car-badge {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 280px;
+  justify-content: center;
   gap: 3px;
   padding: 3px 5px;
   background: var(--panel);
@@ -1987,3 +1990,25 @@ body.players-only #phone-fab:not([hidden]) {
 .sb-back { display: inline-block; margin-top: 4px; font-size: 11px; color: var(--muted); text-decoration: none; }
 .sb-back:hover { color: var(--gold); }
 .join-card .sb-back { margin: 0; }
+
+
+/* ==========================================================================
+   Rodada 7: fichas com foto (bicicleta), transparência no painel
+   ========================================================================== */
+.cb-chip.has-img {
+  width: 28px;
+  height: 28px;
+  background-size: cover;
+  background-position: center;
+  font-size: 0;
+}
+.op-f input[type="range"] {
+  width: 84px;
+  vertical-align: middle;
+  accent-color: var(--gold);
+}
+.op-f output {
+  min-width: 34px;
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}

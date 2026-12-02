@@ -235,6 +235,9 @@
     drawings: [],
     drawMode: null,
     drawStart: null,
+    drawPath: null,
+    vehFaulty: false,
+    vehLights: false,
     selectedObjectId: null,
     selectedObjectIds: [],
     drawRot: 0,
@@ -339,6 +342,8 @@
         snapToGrid: state.snapToGrid,
         showMapLabels: state.showMapLabels,
         poleFaulty: state.poleFaulty,
+        vehFaulty: state.vehFaulty,
+        vehLights: state.vehLights,
         initiative: state.initiative,
         initiativeTurn: state.initiativeTurn,
         playerCam: state.playerCam,
@@ -539,7 +544,7 @@
       : [];
     // passageiro cujo carro não existe mais volta para o mapa
     state.tokens.forEach((t) => {
-      if (t.inCar && !state.drawings.some((d) => d.id === t.inCar && d.type === "car")) t.inCar = null;
+      if (t.inCar && !state.drawings.some((d) => d.id === t.inCar && isVehicle(d))) t.inCar = null;
     });
 
     if (settings && typeof settings === "object") {
@@ -561,6 +566,8 @@
       state.snapToGrid = settings.snapToGrid !== false;
       state.showMapLabels = settings.showMapLabels !== false;
       state.poleFaulty = !!settings.poleFaulty;
+      state.vehFaulty = !!settings.vehFaulty;
+      state.vehLights = !!settings.vehLights;
       state.initiative = Array.isArray(settings.initiative)
         ? settings.initiative.slice(0, 30)
         : [];
@@ -908,9 +915,25 @@
   //     Cada estrutura guarda centro (cx, cy), meias-medidas em metros (hx, hy),
   //     giro (rot, em radianos) e altura. Tudo isso vai no salvar/exportar.
   // ==========================================================================
-  const OBJ_TYPES = ["rect", "circle", "triangle", "pole", "rock", "tree", "building", "car"];
+  const OBJ_TYPES = [
+    "rect", "circle", "triangle", "pole", "rock", "tree", "building", "car",
+    "bus", "metro", "bike", "wall", "hut", "campfire", "palm", "grassL", "grassM", "grassH",
+  ];
   const SHAPE_MODES = ["rect", "circle", "triangle", "building"];
-  const POINT_MODES = ["pole", "rock", "tree", "car"];
+  const PATH_MODES = ["wall"]; // muro/cerca: desenhado à mão livre, vira UM objeto
+  const POINT_MODES = [
+    "pole", "rock", "tree", "car", "bus", "metro", "bike", "hut", "campfire", "palm", "grassL", "grassM", "grassH",
+  ];
+  const PROP_TYPES = ["pole", "rock", "tree", "building", "wall", "hut", "campfire", "palm", "grassL", "grassM", "grassH"];
+  // Veículos (mesma mecânica: embarcar, dirigir com WASD, câmera 3ª pessoa, faróis, defeito).
+  // hx/hy = meias-medidas (m); h = altura; cap = passageiros; speed (m/s); turn (rad/s).
+  const VEHICLE_SPEC = {
+    car: { hx: 2.3, hy: 1, h: 1.8, cap: 8, speed: 18, turn: 7, label: "Carro", em: "dentro do carro", beam: 14 },
+    bus: { hx: 6, hy: 1.3, h: 3.1, cap: 60, speed: 15, turn: 4, label: "Ônibus", em: "dentro do ônibus", beam: 18 },
+    metro: { hx: 19.4, hy: 1.5, h: 3.4, cap: 99, speed: 22, turn: 2.2, label: "Metrô", em: "dentro do metrô", beam: 26 },
+    bike: { hx: 1, hy: 0.35, h: 1.1, cap: 2, speed: 10, turn: 8, label: "Bicicleta", em: "na bicicleta", beam: 7, smoke: false, photo: true },
+  };
+  const isVehicle = (d) => !!d && !!VEHICLE_SPEC[d.type];
   const OBJ_LABEL = {
     rect: "Retângulo",
     circle: "Círculo",
@@ -920,6 +943,16 @@
     tree: "Árvore",
     building: "Prédio",
     car: "Carro",
+    bus: "Ônibus",
+    metro: "Metrô",
+    bike: "Bicicleta",
+    wall: "Muro/Cerca",
+    hut: "Cabana",
+    campfire: "Fogueira",
+    palm: "Palmeira",
+    grassL: "Mato baixo",
+    grassM: "Mato médio",
+    grassH: "Mato alto",
   };
   const OBJ_COLOR = {
     rect: "#6f5a8d",
@@ -930,7 +963,22 @@
     tree: "#1e6b3a",
     building: "#9a93a8",
     car: "#b83a4b",
+    bus: "#d9a01e",
+    metro: "#b9c0cf",
+    bike: "#2f7fd0",
+    wall: "#8a7f72",
+    hut: "#8a5a33",
+    campfire: "#6b4226",
+    palm: "#3f9b4a",
+    grassL: "#7cc455",
+    grassM: "#4fa63f",
+    grassH: "#2f8a3a",
   };
+  const OBJ_DEF_H = {
+    pole: 9, rock: 5, tree: 18, building: 24, car: 1.8, bus: 3.1, metro: 3.4, bike: 1.1,
+    wall: 2.5, hut: 4.5, campfire: 0.5, palm: 9, grassL: 0.5, grassM: 1.2, grassH: 2.6,
+  };
+  const GHOST_TIERS = [20, 40, 60, 80]; // % de transparência (0 = sólido, camada normal)
   const BUILD_STATUS = {
     select:
       "Selecionar: clique numa estrutura, arraste para mover · Shift/Ctrl + clique soma várias · Shift + arrastar faz caixa · Ctrl+D duplica · R gira · Delete apaga · Espaço + arrastar move a câmera.",
@@ -944,15 +992,29 @@
     tree: "Árvore: clique no mapa para plantar.",
     building: "Prédio: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera.",
     car: "Carro: clique no mapa para colocar. Depois selecione tokens, clique no carro e dirija com WASD.",
+    bus: "Ônibus: clique no mapa para colocar. Cabem muitos tokens; selecione-os, clique no ônibus e dirija com WASD.",
+    metro: "Metrô (3 vagões): clique no mapa para colocar. Mesma mecânica do carro; a fumaça sai do último vagão.",
+    bike: "Bicicleta: clique no mapa para colocar. Leva no máximo 2 tokens (mostra a foto de cada um).",
+    wall: "Muro/Cerca: segure o botão esquerdo e arraste desenhando o caminho (vira um objeto só) · Espaço + arrastar move a câmera.",
+    hut: "Cabana: clique no mapa para colocar.",
+    campfire: "Fogueira: clique no mapa para acender (solta fumaça).",
+    palm: "Palmeira: clique no mapa para plantar.",
+    grassL: "Mato baixo: clique no mapa para colocar.",
+    grassM: "Mato médio: clique no mapa para colocar.",
+    grassH: "Mato alto: clique no mapa para colocar.",
   };
   const MIN_HALF = 0.75; // metros
-  const MAX_OBJECTS = 500;
+  const MAX_OBJECTS = 800;
   const POLE_TRIGGER_M = 100; // jogador a até 100 m enxerga o que o poste ilumina
   const POLE_LIGHT_FACTOR = 3.3; // raio iluminado = altura × 3,3 (poste de 9 m → ~30 m)
+  const HL_ON = "#fff7c2"; // farol aceso
+  const HL_OFF = "#b8b4a4"; // farol apagado
+  const TL_ON = "#ff3b3b"; // lanterna traseira acesa
+  const TL_OFF = "#7a2a2e";
   const LAMP_ON = "#fff1b0";
   const LAMP_OFF = "#3b3b46";
   const WHEEL_R = 68;
-  const PICK_LAYERS = ["drawings-3d", "props-3d", "cars-3d", "lamps-3d"];
+  const PICK_LAYERS = ["drawings-3d", "props-3d", "sway-3d", "cars-3d", "lamps-3d", ...GHOST_TIERS.map((a) => `ghost-${a}`)];
 
   const poleRuntime = new Map(); // id -> { on, next } (estado do pisca; não é salvo)
   const getObject = (id) => state.drawings.find((d) => d.id === id) || null;
@@ -963,6 +1025,15 @@
   const poleIsOn = (d) =>
     !d.faulty || !poleRuntime.has(d.id) || poleRuntime.get(d.id).on !== false;
   const rotDeg = (d) => (d.rot * 180) / Math.PI;
+  const fcOf = (features) => ({ type: "FeatureCollection", features });
+  /** Faróis acesos? Veículo com defeito pisca (usa o mesmo relógio do poste); senão vale o botão "Faróis". */
+  function vehicleLit(d) {
+    if (d.faulty) {
+      const rt = poleRuntime.get(d.id);
+      return !rt || rt.on !== false;
+    }
+    return !!d.lights;
+  }
 
   function shade(hex, f) {
     const n = parseInt(String(hex).slice(1), 16);
@@ -1009,7 +1080,7 @@
       fy = y2 >= y1 ? 1 : -1;
     } else return null;
 
-    const defH = { pole: 9, rock: 5, tree: 18, building: 24, car: 1.8 }[d.type] || 12;
+    const defH = OBJ_DEF_H[d.type] || 12;
     const out = {
       id: String(d.id || `obj-${Date.now().toString(36)}-${idx}`),
       type: d.type,
@@ -1027,12 +1098,30 @@
       out.faulty = !!d.faulty;
       out.hx = out.hy = poleRadius(out);
     }
-    if (["rock", "tree", "building"].includes(d.type))
+    if (["rock", "tree", "building", "palm", "campfire", "grassL", "grassM", "grassH"].includes(d.type))
       out.seed = (Number(d.seed) >>> 0) || ((idx + 1) * 2654435761) >>> 0;
-    if (d.type === "car") {
-      out.hx = 2.3;
-      out.hy = 1;
-      out.height = 1.8;
+    const vs = VEHICLE_SPEC[d.type];
+    if (vs) {
+      out.hx = vs.hx;
+      out.hy = vs.hy;
+      out.height = vs.h;
+      out.faulty = !!d.faulty;
+      out.lights = !!d.lights;
+    }
+    // transparência (0 = sólido); vale para estruturas comuns, não para veículos
+    const al = Number(d.alpha);
+    out.alpha = GHOST_TIERS.includes(al) && !vs && d.type !== "pole" ? al : 0;
+    if (d.type === "wall") {
+      if (!Array.isArray(d.pts)) return null;
+      const pts = d.pts
+        .slice(0, 150)
+        .map((q) => (Array.isArray(q) ? [Number(q[0]), Number(q[1])] : null))
+        .filter((q) => q && Number.isFinite(q[0]) && Number.isFinite(q[1]));
+      if (pts.length < 2) return null;
+      out.pts = pts;
+      out.w = clamp(num(d.w, 1.2), 0.3, 8);
+      out.hx = Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[0])));
+      out.hy = Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[1])));
     }
     return out;
   }
@@ -1074,7 +1163,7 @@
   }
   function localRing(d) {
     const { hx, hy, fx, fy } = d;
-    if (d.type === "rect" || d.type === "building" || d.type === "car")
+    if (d.type === "rect" || d.type === "building" || d.type === "hut" || isVehicle(d))
       return [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]];
     if (d.type === "triangle")
       return [[-fx * hx, -fy * hy], [fx * hx, fy * hy], [-fx * hx, fy * hy]];
@@ -1130,21 +1219,12 @@
       });
       return parts;
     }
-    if (d.type === "car") {
-      // frente do carro = +x local
-      const L = d.hx, W = d.hy;
-      const parts = [
-        { pts: boxPts(0, 0, L, W * 0.95), base: 0.4, height: 1.15, color: d.color },
-        { pts: boxPts(-L * 0.12, 0, L * 0.5, W * 0.82), base: 1.15, height: 1.8, color: "#26303f" },
-        { pts: boxPts(-L * 0.12, 0, L * 0.44, W * 0.74), base: 1.8, height: 1.95, color: shade(d.color, 1.1) },
-        { pts: boxPts(L * 0.93, -W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: "#fff1b0" },
-        { pts: boxPts(L * 0.93, W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: "#fff1b0" },
-      ];
-      for (const sx of [-1, 1])
-        for (const sy of [-1, 1])
-          parts.push({ pts: boxPts(sx * L * 0.58, sy * W * 0.95, 0.45, 0.18), base: 0, height: 0.55, color: "#15151a" });
-      return parts;
-    }
+    if (isVehicle(d)) return vehicleParts(d);
+    if (d.type === "wall") return wallParts(d);
+    if (d.type === "hut") return hutParts(d);
+    if (d.type === "campfire") return campfireParts(d);
+    if (d.type === "palm") return palmParts(d);
+    if (d.type === "grassL" || d.type === "grassM" || d.type === "grassH") return grassParts(d);
     if (d.type === "rock") {
       const rnd = mulberry32(d.seed >>> 0);
       const parts = [];
@@ -1169,6 +1249,284 @@
     return [{ pts: localRing(d), base: 0, height: d.height, color: d.color }];
   }
 
+  // ---------- modelos novos: veículos, muro, cabana, fogueira, palmeira, mato ----------
+  const ellAt = (cx, cy, rx, ry, n = 10, off = 0) =>
+    ellipsePts(rx, ry, n, off).map(([u, v]) => [u + cx, v + cy]);
+  /** Caixa girada (centro, meio-comprimento, meia-largura, ângulo) em metros locais. */
+  function rotBox(cx, cy, hl, hw, ang) {
+    const c = Math.cos(ang), s = Math.sin(ang);
+    return [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([u, v]) => [cx + u * c - v * s, cy + u * s + v * c]);
+  }
+
+  function vehicleParts(d) {
+    const L = d.hx, W = d.hy, on = vehicleLit(d);
+    const hl = on ? HL_ON : HL_OFF, tl = on ? TL_ON : TL_OFF;
+    const wheel = "#15151a";
+    const parts = [];
+    if (d.type === "car") {
+      // frente do carro = +x local
+      parts.push(
+        { pts: boxPts(0, 0, L, W * 0.95), base: 0.4, height: 1.15, color: d.color },
+        { pts: boxPts(-L * 0.12, 0, L * 0.5, W * 0.82), base: 1.15, height: 1.8, color: "#26303f" },
+        { pts: boxPts(-L * 0.12, 0, L * 0.44, W * 0.74), base: 1.8, height: 1.95, color: shade(d.color, 1.1) },
+        { pts: boxPts(L * 0.93, -W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: hl },
+        { pts: boxPts(L * 0.93, W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: hl },
+        { pts: boxPts(-L * 0.95, -W * 0.6, 0.1, 0.2), base: 0.65, height: 0.95, color: tl },
+        { pts: boxPts(-L * 0.95, W * 0.6, 0.1, 0.2), base: 0.65, height: 0.95, color: tl },
+      );
+      for (const sx of [-1, 1])
+        for (const sy of [-1, 1])
+          parts.push({ pts: boxPts(sx * L * 0.58, sy * W * 0.95, 0.45, 0.18), base: 0, height: 0.55, color: wheel });
+      return parts;
+    }
+    if (d.type === "bus") {
+      const win = on ? "#ffe8a3" : "#1f2937";
+      parts.push(
+        { pts: boxPts(0, 0, L, W), base: 0.45, height: 1.4, color: d.color },
+        { pts: boxPts(0, 0, L * 0.985, W * 0.95), base: 1.4, height: 2.7, color: win }, // faixa de janelas (recuada)
+        { pts: boxPts(0, 0, L, W), base: 2.7, height: 3.1, color: shade(d.color, 1.1) },
+        { pts: boxPts(L - 0.12, 0, 0.14, W * 0.9), base: 1.2, height: 2.75, color: "#17202c" }, // para-brisa
+        { pts: boxPts(-L * 0.2, 0, L * 0.28, W * 0.5), base: 3.1, height: 3.4, color: shade(d.color, 0.8) },
+        { pts: boxPts(L - 0.05, -W * 0.7, 0.12, 0.22), base: 0.7, height: 1.1, color: hl },
+        { pts: boxPts(L - 0.05, W * 0.7, 0.12, 0.22), base: 0.7, height: 1.1, color: hl },
+        { pts: boxPts(-L + 0.05, -W * 0.7, 0.12, 0.2), base: 0.7, height: 1.1, color: tl },
+        { pts: boxPts(-L + 0.05, W * 0.7, 0.12, 0.2), base: 0.7, height: 1.1, color: tl },
+      );
+      for (const sx of [-0.62, 0.55])
+        for (const sy of [-1, 1])
+          parts.push({ pts: boxPts(sx * L, sy * W * 0.98, 0.7, 0.18), base: 0, height: 0.8, color: wheel });
+      return parts;
+    }
+    if (d.type === "metro") {
+      // 3 vagões ligados por engates. Frente = +x; o último vagão fica em -x.
+      const wl = 6, gap = 1.4, pitch = wl * 2 + gap;
+      const win = on ? "#ffe8a3" : "#1f2937";
+      for (let i = 0; i < 3; i++) {
+        const ox = (1 - i) * pitch;
+        parts.push(
+          { pts: boxPts(ox, 0, wl, W * 0.97), base: 0.45, height: 1.1, color: shade(d.color, 0.6) },
+          { pts: boxPts(ox, 0, wl, W), base: 1.1, height: 1.7, color: d.color },
+          { pts: boxPts(ox, 0, wl * 0.985, W * 0.93), base: 1.7, height: 2.9, color: win },
+          { pts: boxPts(ox, 0, wl, W), base: 2.9, height: 3.4, color: shade(d.color, 1.1) },
+          { pts: boxPts(ox, 0, wl * 0.35, W * 0.45), base: 3.4, height: 3.7, color: shade(d.color, 0.8) },
+          { pts: boxPts(ox + wl * 0.62, 0, 1.3, W * 0.7), base: 0.1, height: 0.6, color: wheel },
+          { pts: boxPts(ox - wl * 0.62, 0, 1.3, W * 0.7), base: 0.1, height: 0.6, color: wheel },
+        );
+        if (i < 2) {
+          const mid = ox - pitch / 2; // meio do vão entre este vagão e o seguinte
+          parts.push(
+            { pts: boxPts(mid, 0, gap / 2 + 0.55, W * 0.62), base: 0.7, height: 3.0, color: "#2c2c36" }, // fole
+            { pts: boxPts(mid, 0, gap / 2 + 0.55, 0.22), base: 0.35, height: 0.7, color: "#5a5a66" }, // engate
+          );
+        }
+      }
+      parts.push(
+        { pts: boxPts(L - 0.12, 0, 0.14, W * 0.88), base: 1.5, height: 2.85, color: "#17202c" }, // cabine
+        { pts: boxPts(L - 0.05, -W * 0.6, 0.12, 0.25), base: 1.0, height: 1.5, color: hl },
+        { pts: boxPts(L - 0.05, W * 0.6, 0.12, 0.25), base: 1.0, height: 1.5, color: hl },
+        { pts: boxPts(-L + 0.05, -W * 0.6, 0.12, 0.25), base: 1.0, height: 1.5, color: tl },
+        { pts: boxPts(-L + 0.05, W * 0.6, 0.12, 0.25), base: 1.0, height: 1.5, color: tl },
+      );
+      return parts;
+    }
+    // bicicleta (frente = +x)
+    return [
+      { pts: ellAt(L * 0.68, 0, 0.36, 0.05, 10), base: 0, height: 0.55, color: wheel },
+      { pts: ellAt(-L * 0.68, 0, 0.36, 0.05, 10), base: 0, height: 0.55, color: wheel },
+      { pts: boxPts(0, 0, L * 0.62, 0.05), base: 0.42, height: 0.5, color: d.color },
+      { pts: boxPts(-L * 0.3, 0, 0.05, 0.05), base: 0.42, height: 0.85, color: d.color },
+      { pts: boxPts(-L * 0.32, 0, 0.2, 0.09), base: 0.85, height: 0.93, color: "#1d1d22" },
+      { pts: boxPts(L * 0.62, 0, 0.05, 0.05), base: 0.5, height: 0.98, color: "#555555" },
+      { pts: boxPts(L * 0.62, 0, 0.06, 0.3), base: 0.98, height: 1.05, color: "#333333" },
+      { pts: boxPts(L * 0.74, 0, 0.07, 0.1), base: 0.7, height: 0.88, color: hl },
+      { pts: boxPts(-L * 0.78, 0, 0.05, 0.08), base: 0.55, height: 0.7, color: tl },
+    ];
+  }
+
+  /** Feixe de luz no chão (só visual) à frente do veículo com os faróis acesos. */
+  function vehicleBeams(d) {
+    if (!vehicleLit(d)) return null;
+    const L = d.hx, W = d.hy, B = VEHICLE_SPEC[d.type].beam;
+    const cone = (len, sp, o) => ({
+      type: "Feature",
+      properties: { o },
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          placeRing(d, [[L - 0.2, -W * 0.55], [L + len, -W * 0.55 - len * sp], [L + len, W * 0.55 + len * sp], [L - 0.2, W * 0.55]]),
+        ],
+      },
+    });
+    return [cone(B, 0.34, 0.14), cone(B * 0.62, 0.16, 0.16)];
+  }
+
+  /** Muro/cerca: caminho livre; cada trecho vira um retângulo fino (pontas quadradas), tudo no mesmo objeto. */
+  function wallParts(d) {
+    const hw = (d.w || 1.2) / 2,
+      pts = d.pts || [],
+      out = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, y1] = pts[i],
+        [x2, y2] = pts[i + 1];
+      const len = Math.hypot(x2 - x1, y2 - y1) || 1e-6;
+      const ux = (x2 - x1) / len,
+        uy = (y2 - y1) / len;
+      const ax = x1 - ux * hw, ay = y1 - uy * hw, bx = x2 + ux * hw, by = y2 + uy * hw;
+      const nx = -uy * hw, ny = ux * hw;
+      out.push({
+        pts: [[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]],
+        base: 0,
+        height: d.height,
+        color: d.color,
+      });
+    }
+    return out;
+  }
+
+  function hutParts(d) {
+    const H = d.height, wallH = H * 0.55, hx = d.hx, hy = d.hy;
+    const roof = shade(d.color, 0.55);
+    const parts = [{ pts: boxPts(0, 0, hx, hy), base: 0, height: wallH, color: d.color }];
+    // telhado de duas águas em degraus (cumeeira ao longo de x)
+    for (let k = 0; k < 3; k++)
+      parts.push({
+        pts: boxPts(0, 0, hx * 1.12, hy * (1.18 - 0.34 * k)),
+        base: wallH + (k * (H - wallH)) / 3,
+        height: wallH + ((k + 1) * (H - wallH)) / 3,
+        color: shade(roof, 1 + 0.07 * k),
+      });
+    parts.push(
+      { pts: boxPts(hx, 0, 0.14, Math.max(0.35, hy * 0.22)), base: 0, height: wallH * 0.78, color: "#3b2414" }, // porta (+x)
+      { pts: boxPts(0, hy, Math.max(0.3, hx * 0.18), 0.12), base: wallH * 0.45, height: wallH * 0.82, color: "#cfe9ff" },
+      { pts: boxPts(0, -hy, Math.max(0.3, hx * 0.18), 0.12), base: wallH * 0.45, height: wallH * 0.82, color: "#cfe9ff" },
+      { pts: boxPts(-hx * 0.5, hy * 0.3, 0.45, 0.45), base: wallH, height: H + 0.7, color: "#6b6b73" }, // chaminé
+    );
+    return parts;
+  }
+
+  function campfireParts(d) {
+    const R = Math.max(d.hx, d.hy), rnd = mulberry32(d.seed >>> 0);
+    const parts = [{ pts: ellAt(0, 0, R * 0.5, R * 0.5, 10), base: 0, height: 0.06, color: "#2a2420" }];
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI * 2) / 8 + rnd() * 0.3;
+      parts.push({
+        pts: ellAt(Math.cos(a) * R * 0.88, Math.sin(a) * R * 0.88, R * 0.17, R * 0.15, 6, rnd()),
+        base: 0, height: 0.28 + rnd() * 0.14, color: shade("#8c8c94", 0.85 + rnd() * 0.25),
+      });
+    }
+    const a0 = rnd() * Math.PI;
+    for (let k = 0; k < 4; k++) {
+      const ang = a0 + (k * Math.PI) / 4 * (k % 2 ? 1 : 1) + (k >= 2 ? Math.PI / 2 : 0);
+      parts.push({
+        pts: rotBox(0, 0, R * 0.62, R * 0.09, ang),
+        base: k >= 2 ? 0.26 : 0, height: k >= 2 ? 0.5 : 0.26,
+        color: shade(d.color, 0.85 + (k % 2) * 0.25),
+      });
+    }
+    return parts;
+  }
+
+  /** Chamas (camada própria, atualizada a ~10 Hz só quando há fogueiras). */
+  let fireHad = false;
+  function fireFeatures(d, t) {
+    const R = Math.max(d.hx, d.hy), sc = R / 1.3;
+    const ph = Math.abs(d.cx * 1e5) % 6.28;
+    const fl = (k) => 0.78 + 0.22 * Math.sin(t * (7 + k * 2.3) + ph * (1 + k)) + 0.08 * Math.sin(t * 13 + ph + k);
+    return [
+      [0.4, "#ff6a1a", 1.5, 0],
+      [0.28, "#ffa81f", 1.2, 1],
+      [0.15, "#fff0a0", 0.8, 2],
+    ].map(([rf, color, hh, k]) => {
+      const r = R * rf, ox = 0.1 * Math.sin(t * 5 + k + ph) * sc, oy = 0.1 * Math.cos(t * 4.3 + k) * sc;
+      return {
+        type: "Feature",
+        properties: { color, base: 0.3, height: 0.3 + hh * sc * fl(k) },
+        geometry: { type: "Polygon", coordinates: [placeRing(d, ellAt(ox, oy, r, r, 8, k * 0.4))] },
+      };
+    });
+  }
+  function tickFire(now) {
+    if (!mapLoaded) return;
+    const src = map.getSource("fire-source");
+    if (!src) return;
+    const list = state.drawings.filter((d) => d.type === "campfire");
+    if (!list.length) {
+      if (fireHad) {
+        fireHad = false;
+        src.setData(EMPTY_FC);
+      }
+      return;
+    }
+    fireHad = true;
+    if (map.getZoom() < 15) return;
+    const t = now / 1000;
+    src.setData(fcOf(list.flatMap((d) => fireFeatures(d, t))));
+  }
+
+  /** Palmeira: tronco curvado em 3 segmentos + coroa de folhas (2 níveis + pontas caídas) + cocos. */
+  function palmParts(d) {
+    const H = d.height, R = Math.max(d.hx, d.hy), rnd = mulberry32(d.seed >>> 0);
+    const u = H / 9;
+    const tr = clamp(H * 0.035, 0.2, 0.7);
+    const la = rnd() * Math.PI * 2, lean = H * 0.1;
+    const off = (t) => [Math.cos(la) * lean * t * t, Math.sin(la) * lean * t * t];
+    const parts = [];
+    const segs = [[0, 0.36, 0], [0.34, 0.68, 0.45], [0.66, 0.93, 0.8]];
+    segs.forEach(([b, t, o], i) => {
+      const [ox, oy] = off(o);
+      parts.push({ pts: ellAt(ox, oy, tr * (1 - 0.13 * i), tr * (1 - 0.13 * i), 8), base: b * H, height: t * H, color: i % 2 ? "#9b7a50" : "#8b6a43" });
+    });
+    const H0 = H * 0.93, [cx, cy] = off(1);
+    parts.push({ pts: ellAt(cx, cy, tr * 1.7, tr * 1.7, 8), base: Math.max(0.05, H0 - 0.5 * u), height: H0 + 0.1 * u, color: "#5b3a1e" }); // cocos
+    const n = 8, a0 = rnd() * Math.PI;
+    for (let k = 0; k < n; k++) {
+      const ang = a0 + (k * Math.PI * 2) / n + (rnd() - 0.5) * 0.25;
+      const Lf = R * (0.92 + rnd() * 0.2);
+      const upper = k % 2 === 0;
+      const col = shade(d.color, upper ? 1.15 : 0.82);
+      const c = Math.cos(ang), s = Math.sin(ang);
+      const place = (loc) => loc.map(([x, y]) => [cx + x * c - y * s, cy + x * s + y * c]);
+      const w0 = R * 0.1, w1 = R * 0.26;
+      const b = Math.max(0.05, H0 - (upper ? 0.15 : 0.7) * u);
+      parts.push({
+        pts: place([[0, -w0], [Lf * 0.38, -w1], [Lf * 0.78, -w1 * 0.6], [Lf, 0], [Lf * 0.78, w1 * 0.6], [Lf * 0.38, w1], [0, w0]]),
+        base: b, height: b + 0.42 * u, color: col, sway: 3,
+      });
+      const tb = Math.max(0.05, H0 - (upper ? 1.35 : 1.9) * u); // ponta caída
+      parts.push({
+        pts: place([[Lf * 0.6, -w1 * 0.7], [Lf * 1.04, 0], [Lf * 0.6, w1 * 0.7]]),
+        base: tb, height: tb + 0.4 * u, color: shade(col, 0.9), sway: 3,
+      });
+    }
+    parts.push({ pts: ellAt(cx, cy, R * 0.14, R * 0.14, 8), base: H0 + 0.1 * u, height: H0 + 0.5 * u, color: shade(d.color, 1.3), sway: 3 });
+    return parts;
+  }
+
+  /** Mato: tufos em estrela sobre uma mancha escura. Baixo / médio / alto mudam altura, tamanho e quantidade. */
+  function grassParts(d) {
+    const rnd = mulberry32(d.seed >>> 0);
+    const n = { grassL: 9, grassM: 11, grassH: 14 }[d.type];
+    const rBase = { grassL: 0.55, grassM: 0.5, grassH: 0.4 }[d.type] * (Math.max(d.hx, d.hy) / 3);
+    const sway = d.type === "grassL" ? 0 : 4;
+    const parts = [
+      { pts: ellAt(0, 0, d.hx, d.hy, 10, rnd()), base: 0, height: Math.min(0.12, d.height * 0.3), color: shade(d.color, 0.7) },
+    ];
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * 0.85;
+      const px = Math.cos(a) * d.hx * rr, py = Math.sin(a) * d.hy * rr;
+      const r = rBase * (0.7 + rnd() * 0.6), spikes = 5, rot = rnd() * Math.PI;
+      const pts = [];
+      for (let k = 0; k < spikes * 2; k++) {
+        const ang = rot + (k * Math.PI) / spikes;
+        const q = k % 2 ? r * 0.38 : r;
+        pts.push([px + Math.cos(ang) * q, py + Math.sin(ang) * q]);
+      }
+      const h = Math.max(0.1, d.height * (0.5 + rnd() * 0.5));
+      parts.push({ pts, base: 0, height: h, color: shade(d.color, 0.85 + rnd() * 0.3), sway });
+    }
+    return parts;
+  }
+
   function objectFeatures(d) {
     const preview = d.id === "preview";
     return objectParts(d).map((p, i) => ({
@@ -1178,8 +1536,9 @@
         base: preview ? 0 : p.base,
         height: preview ? 1 : p.height,
         color: p.color,
-        // copas das árvores construídas balançam com a ventania (1 = baixa, 2 = alta)
-        sway: d.type === "tree" && !preview && i > 0 ? i : 0,
+        // copas das árvores construídas balançam com a ventania (1 = baixa, 2 = alta; 3 = palmeira; 4 = mato)
+        sway: preview ? 0 : p.sway || (d.type === "tree" && i > 0 ? i : 0),
+        tier: d.alpha || 0,
       },
       geometry: { type: "Polygon", coordinates: [placeRing(d, p.pts)] },
     }));
@@ -1190,7 +1549,8 @@
       const r = Math.max(poleRadius(d) * 3, 2.5);
       return ellipsePts(r, r, 16);
     }
-    if (d.type === "rock" || d.type === "tree") return ellipsePts(d.hx, d.hy, 20);
+    if (["rock", "tree", "palm", "campfire", "grassL", "grassM", "grassH"].includes(d.type)) return ellipsePts(d.hx, d.hy, 20);
+    if (d.type === "wall") return [...d.pts, ...d.pts.slice(0, -1).reverse()];
     return localRing(d);
   }
   const outlineRing = (d) => placeRing(d, outlinePts(d));
@@ -1201,27 +1561,79 @@
     ],
   });
 
+  // Cache das peças 3D por estrutura (só recalcula o que mudou) e junta várias chamadas
+  // seguidas num único envio ao mapa: arrastar/redimensionar com muitas estruturas fica leve.
+  const featCache = new Map(); // id -> { sig, feats }
+  function objSig(d) {
+    return [
+      d.type, d.cx, d.cy, d.hx, d.hy, d.rot, d.fx, d.fy, d.height, d.color, d.seed,
+      d.faulty ? 1 : 0, d.lights ? 1 : 0, d.alpha || 0, d.w || 0,
+      d.pts ? d.pts.length : 0, isVehicle(d) && vehicleLit(d) ? 1 : 0,
+    ].join("|");
+  }
+  function cachedFeatures(d) {
+    const sig = objSig(d);
+    const c = featCache.get(d.id);
+    if (c && c.sig === sig) return c.feats;
+    const feats = objectFeatures(d);
+    featCache.set(d.id, { sig, feats });
+    return feats;
+  }
+  const cloneSway = (f) => ({
+    type: "Feature",
+    properties: f.properties,
+    geometry: { type: "Polygon", coordinates: [f.geometry.coordinates[0].map((q) => [q[0], q[1]])] },
+  });
+
+  let drawTimer = 0,
+    drawPreview = null;
   function refreshDrawings(preview = null) {
+    if (!mapLoaded) return;
+    drawPreview = preview;
+    if (drawTimer) return;
+    drawTimer = setTimeout(() => {
+      drawTimer = 0;
+      const pv = drawPreview;
+      drawPreview = null;
+      refreshDrawingsNow(pv);
+    }, 16);
+  }
+  function refreshDrawingsNow(preview = null) {
     if (!mapLoaded) return;
     const shapes = [],
       props = [],
-      cars = [];
-    for (const d of state.drawings) {
-      const list = d.type === "car" ? cars : ["pole", "rock", "tree", "building"].includes(d.type) ? props : shapes;
-      list.push(...objectFeatures(d));
+      sway = [],
+      ghost = [];
+    if (featCache.size > state.drawings.length + 60) {
+      const ids = new Set(state.drawings.map((d) => d.id));
+      for (const k of featCache.keys()) if (!ids.has(k)) featCache.delete(k);
     }
-    if (preview) shapes.push(...objectFeatures(preview));
-    const cs = map.getSource("cars-source");
-    if (cs) cs.setData({ type: "FeatureCollection", features: cars });
-    const fc = (features) => ({ type: "FeatureCollection", features });
+    for (const d of state.drawings) {
+      if (isVehicle(d)) continue; // veículos vão por refreshCars
+      const feats = cachedFeatures(d);
+      if (d.alpha > 0 && d.type !== "pole") ghost.push(...feats);
+      else if (PROP_TYPES.includes(d.type))
+        for (const f of feats) (f.properties.sway ? sway : props).push(f.properties.sway ? cloneSway(f) : f);
+      else shapes.push(...feats);
+    }
     const a = map.getSource("drawings-source");
-    if (a) a.setData(fc(shapes));
+    if (preview) {
+      // pré-visualização durante o arrasto: só a camada das formas muda
+      if (a) a.setData(fcOf([...shapes, ...objectFeatures(preview)]));
+      return;
+    }
+    refreshCars();
+    if (a) a.setData(fcOf(shapes));
     const b = map.getSource("props-source");
-    if (!preview) buildPropsWind(props);
-    if (!preview && state.wind && propsWind.length) propsWindStep(performance.now() / 1000, false);
-    propsFC = fc(props);
-    if (b) b.setData(propsFC);
-    if (!preview) refreshPoleVisuals();
+    if (b) b.setData(fcOf(props));
+    const g = map.getSource("ghost-source");
+    if (g) g.setData(fcOf(ghost));
+    buildPropsWind(sway);
+    if (state.wind && propsWind.length) propsWindStep(performance.now() / 1000, false);
+    propsFC = fcOf(sway); // fonte própria das copas/folhas/mato: o vento só reenvia isto
+    const s = map.getSource("sway-source");
+    if (s) s.setData(propsFC);
+    refreshPoleVisuals();
   }
 
   // ---------- ventania nas árvores CONSTRUÍDAS (mesma ondulação das árvores do mapa) ----------
@@ -1249,7 +1661,7 @@
         cx,
         cy,
         n,
-        amp: sw === 1 ? 0.9 : 1.8,
+        amp: sw === 1 ? 0.9 : sw === 3 ? 0.6 : sw === 4 ? 0.3 : 1.8,
         phase: Math.abs(cx * 1e5 * 0.37 + cy * 1e5 * 0.71) % (Math.PI * 2),
       });
     }
@@ -1284,7 +1696,7 @@
     else if (propsWindWasOn) propsWindWasOn = false;
     else return;
     propsWindStep(state.wind ? performance.now() / 1000 : 0, !state.wind);
-    const src = map.getSource("props-source");
+    const src = map.getSource("sway-source");
     if (src && propsFC) src.setData(propsFC);
   }
 
@@ -1294,6 +1706,14 @@
     const lamps = [],
       glow = [];
     for (const d of state.drawings) {
+      if (d.type === "campfire")
+        [[1, 0.1], [0.6, 0.12], [0.3, 0.16]].forEach(([k, o]) =>
+          glow.push({
+            type: "Feature",
+            properties: { o },
+            geometry: { type: "Polygon", coordinates: circlePolygon(d.cx, d.cy, 9 * k, 28) },
+          }),
+        );
       if (d.type !== "pole") continue;
       const on = poleIsOn(d),
         r = poleRadius(d);
@@ -1324,6 +1744,8 @@
     if (!mapLoaded || !map.getLayer("pole-glow")) return;
     const k = { day: 0.5, dusk: 1.3, night: 2.2 }[state.lightPreset] || 1;
     map.setPaintProperty("pole-glow", "fill-opacity", ["*", ["get", "o"], k]);
+    if (map.getLayer("beam-glow"))
+      map.setPaintProperty("beam-glow", "fill-opacity", ["*", ["get", "o"], { day: 0.6, dusk: 1.3, night: 2.2 }[state.lightPreset] || 1]);
   }
 
   // ---------- mecânica dos postes: luz só aparece para quem chega perto ----------
@@ -1370,9 +1792,10 @@
   function tickPoleFlicker() {
     if (!mapLoaded) return;
     const now = performance.now();
-    let changed = false;
+    let changed = false,
+      vchanged = false;
     for (const d of state.drawings) {
-      if (d.type !== "pole" || !d.faulty) continue;
+      if ((d.type !== "pole" && !isVehicle(d)) || !d.faulty) continue;
       let rt = poleRuntime.get(d.id);
       if (!rt) {
         rt = { on: true, next: now + 500 + Math.random() * 3000 };
@@ -1385,13 +1808,15 @@
           (rt.on
             ? Math.random() < 0.55 ? 60 + Math.random() * 200 : 1200 + Math.random() * 4500
             : Math.random() < 0.6 ? 70 + Math.random() * 220 : 500 + Math.random() * 2800);
-        changed = true;
+        if (d.type === "pole") changed = true;
+        else vchanged = true;
       }
     }
     if (changed) {
       refreshPoleVisuals();
       updatePoleLighting();
     }
+    if (vchanged) refreshCars();
   }
 
   // ---------- criação ----------
@@ -1434,6 +1859,30 @@
     return o;
   }
 
+  /** Muro/cerca a partir do caminho do mouse (lng/lat): o centro é o meio da caixa; os pontos ficam em metros locais. */
+  function makeWallObj(path, preview = false) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of path) {
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const pts = path.map(([x, y]) => [(x - cx) * METERS_PER_DEG_LON, (y - cy) * METERS_PER_DEG_LAT]);
+    return {
+      id: preview ? "preview" : newObjId(),
+      type: "wall", cx, cy, rot: 0, fx: 1, fy: 1,
+      hx: Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[0]))),
+      hy: Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[1]))),
+      height: OBJ_DEF_H.wall, color: OBJ_COLOR.wall, w: 1.2, alpha: 0, pts,
+    };
+  }
+  const wallLenM = (path) => {
+    let s = 0;
+    for (let i = 1; i < path.length; i++)
+      s += Math.hypot((path[i][0] - path[i - 1][0]) * METERS_PER_DEG_LON, (path[i][1] - path[i - 1][1]) * METERS_PER_DEG_LAT);
+    return s;
+  };
+
   function placePointObject(type, lngLat) {
     if (state.drawings.length >= MAX_OBJECTS) {
       showToast(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
@@ -1445,20 +1894,31 @@
       type,
       cx,
       cy,
-      rot: type === "rock" || type === "tree" ? Math.random() * Math.PI * 2 : 0,
+      rot: ["rock", "tree", "palm", "grassL", "grassM", "grassH", "campfire"].includes(type)
+        ? Math.random() * Math.PI * 2
+        : type === "hut" ? viewRot() : 0,
       fx: 1,
       fy: 1,
-      height: { pole: 9, rock: 5, tree: 18, car: 1.8 }[type],
+      height: OBJ_DEF_H[type],
       color: OBJ_COLOR[type],
+      alpha: 0,
     };
     if (type === "pole") {
       o.faulty = state.poleFaulty;
       o.hx = o.hy = poleRadius(o);
-    } else if (type === "car") {
-      o.hx = 2.3;
-      o.hy = 1;
+    } else if (VEHICLE_SPEC[type]) {
+      o.hx = VEHICLE_SPEC[type].hx;
+      o.hy = VEHICLE_SPEC[type].hy;
+      o.faulty = state.vehFaulty;
+      o.lights = state.vehLights;
+    } else if (type === "hut") {
+      o.hx = 3.5;
+      o.hy = 3;
+    } else if (type === "campfire") {
+      o.hx = o.hy = 1.3;
+      o.seed = Math.floor(Math.random() * 4294967295);
     } else {
-      o.hx = o.hy = type === "tree" ? 8 : 4;
+      o.hx = o.hy = { tree: 8, palm: 4.5, grassL: 3, grassM: 3, grassH: 3 }[type] || 4;
       o.seed = Math.floor(Math.random() * 4294967295);
     }
     state.drawings.push(o);
@@ -1473,7 +1933,7 @@
     if (i === -1) return;
     const [removed] = state.drawings.splice(i, 1);
     poleRuntime.delete(id);
-    if (removed.type === "car") releasePassengers(removed);
+    if (isVehicle(removed)) releasePassengers(removed);
     if (state.selectedObjectIds.includes(id))
       setObjSelection(state.selectedObjectIds.filter((x) => x !== id));
     setObjHover(null);
@@ -1501,7 +1961,11 @@
     const ang = viewRot() - Math.PI / 4; // direita + baixo na tela
     const dx = (Math.cos(ang) * off) / METERS_PER_DEG_LON,
       dy = (Math.sin(ang) * off) / METERS_PER_DEG_LAT;
-    const copies = ds.map((d, i) => ({ ...d, id: `${newObjId()}-${i}`, cx: d.cx + dx, cy: d.cy + dy }));
+    const copies = ds.map((d, i) => {
+      const c = { ...d, id: `${newObjId()}-${i}`, cx: d.cx + dx, cy: d.cy + dy };
+      if (d.pts) c.pts = d.pts.map((q) => q.slice());
+      return c;
+    });
     state.drawings.push(...copies);
     refreshDrawings();
     setObjSelection(copies.map((c) => c.id));
@@ -1517,9 +1981,19 @@
       const r = Math.max(poleRadius(d) * 3, 2.5);
       return u * u + v * v <= r * r;
     }
-    if (d.type === "car")
+    if (isVehicle(d))
       return Math.abs(u) <= d.hx + 1.5 && Math.abs(v) <= d.hy + 1.5;
-    if (d.type === "circle" || d.type === "rock" || d.type === "tree")
+    if (d.type === "wall") {
+      const hw = (d.w || 1.2) / 2 + 1;
+      for (let i = 0; i < d.pts.length - 1; i++) {
+        const [x1, y1] = d.pts[i], [x2, y2] = d.pts[i + 1];
+        const ex = x2 - x1, ey = y2 - y1, l2 = ex * ex + ey * ey || 1e-9;
+        const t = clamp(((u - x1) * ex + (v - y1) * ey) / l2, 0, 1);
+        if (Math.hypot(u - (x1 + ex * t), v - (y1 + ey * t)) <= hw) return true;
+      }
+      return false;
+    }
+    if (["circle", "rock", "tree", "palm", "campfire", "grassL", "grassM", "grassH"].includes(d.type))
       return (u * u) / (d.hx * d.hx) + (v * v) / (d.hy * d.hy) <= 1;
     return Math.abs(u) <= d.hx && Math.abs(v) <= d.hy;
   }
@@ -1614,14 +2088,14 @@
     const d = gizmoId ? getObject(gizmoId) : null;
     if (!d || !mapLoaded) return;
     const defs = [];
-    if (d.type !== "pole" && d.type !== "car")
+    if (d.type !== "pole" && d.type !== "wall" && !isVehicle(d))
       defs.push(
         { kind: "edge", axis: "x", side: 1 },
         { kind: "edge", axis: "x", side: -1 },
         { kind: "edge", axis: "y", side: 1 },
         { kind: "edge", axis: "y", side: -1 },
       );
-    if (d.type !== "car") defs.push({ kind: "height" });
+    if (!isVehicle(d)) defs.push({ kind: "height" });
     for (const def of defs) {
       const el = document.createElement("div");
       if (def.kind === "height") {
@@ -1839,12 +2313,22 @@
     $("obj-title").textContent = multi ? `${ds.length} estruturas` : OBJ_LABEL[d.type];
     setIfIdle("obj-color", d.color);
     setIfIdle("obj-height", Math.round(d.height * 10) / 10);
-    $("obj-height").closest("label").hidden = ds.every((x) => x.type === "car");
+    $("obj-height").closest("label").hidden = ds.every((x) => isVehicle(x));
+    const noAlpha = ds.some((x) => isVehicle(x) || x.type === "pole");
+    $("obj-alpha").closest("label").hidden = noAlpha;
+    setIfIdle("obj-alpha", d.alpha || 0);
+    $("obj-alpha-out").textContent = `${d.alpha || 0}%`;
+    const allWalls = ds.every((x) => x.type === "wall");
+    $("obj-thick-wrap").hidden = !allWalls;
+    if (allWalls) setIfIdle("obj-thick", Math.round((d.w || 1.2) * 10) / 10);
+    const allVeh = ds.every((x) => isVehicle(x));
+    $("obj-lights-wrap").hidden = !allVeh;
+    $("obj-lights").checked = allVeh && ds.every((x) => x.lights);
     setIfIdle("obj-rot", Math.round(rotDeg(d)));
     $("obj-rot").closest("label").hidden = multi; // no grupo, o giro é pela roda (R)
-    const allPoles = ds.every((x) => x.type === "pole");
-    $("obj-faulty-wrap").hidden = !allPoles;
-    $("obj-faulty").checked = allPoles && ds.every((x) => x.faulty);
+    const allDefect = ds.every((x) => x.type === "pole" || isVehicle(x));
+    $("obj-faulty-wrap").hidden = !allDefect;
+    $("obj-faulty").checked = allDefect && ds.every((x) => x.faulty);
   }
 
   let persistTimer = null;
@@ -1871,8 +2355,9 @@
   }
 
   function cancelBuildDrag() {
-    if (state.drawStart) {
+    if (state.drawStart || state.drawPath) {
       state.drawStart = null;
+      state.drawPath = null;
       refreshDrawings();
     }
     if (state.moveDrag) {
@@ -1889,6 +2374,11 @@
     if (!state.drawMode || state.placing) return false;
     if (oe.button !== 0 || oe.altKey || state.spaceHeld) return false;
     if ((oe.ctrlKey || oe.metaKey) && state.drawMode !== "select") return false;
+    if (PATH_MODES.includes(state.drawMode)) {
+      state.drawPath = [[e.lngLat.lng, e.lngLat.lat]];
+      map.dragPan.disable();
+      return true;
+    }
     if (SHAPE_MODES.includes(state.drawMode)) {
       state.drawStart = [e.lngLat.lng, e.lngLat.lat];
       state.drawRot = viewRot(); // a forma nasce alinhada com a tela
@@ -1944,6 +2434,14 @@
       if (moved.length) afterObjectsChange(moved);
       return true;
     }
+    if (state.drawPath) {
+      const last = state.drawPath[state.drawPath.length - 1];
+      const dm = Math.hypot((e.lngLat.lng - last[0]) * METERS_PER_DEG_LON, (e.lngLat.lat - last[1]) * METERS_PER_DEG_LAT);
+      if (dm >= 2.5 && state.drawPath.length < 150) state.drawPath.push([e.lngLat.lng, e.lngLat.lat]);
+      const shown = dm >= 0.5 && dm < 2.5 ? [...state.drawPath, [e.lngLat.lng, e.lngLat.lat]] : state.drawPath;
+      if (shown.length >= 2) refreshDrawings(makeWallObj(shown, true));
+      return true;
+    }
     if (!state.drawStart) return false;
     refreshDrawings(makeShape(state.drawMode, state.drawStart, [e.lngLat.lng, e.lngLat.lat], true, state.drawRot));
     return true;
@@ -1956,6 +2454,22 @@
       if (!md.moved && md.collapse) selectObject(md.id0);
       persistState();
       updatePoleLighting();
+      return true;
+    }
+    if (state.drawPath) {
+      const path = state.drawPath;
+      state.drawPath = null;
+      map.dragPan.enable();
+      const end = [e.lngLat.lng, e.lngLat.lat];
+      const last = path[path.length - 1];
+      if (Math.hypot((end[0] - last[0]) * METERS_PER_DEG_LON, (end[1] - last[1]) * METERS_PER_DEG_LAT) >= 0.5 && path.length < 150) path.push(end);
+      if (path.length >= 2 && wallLenM(path) >= 2 && state.drawings.length < MAX_OBJECTS) {
+        const o = makeWallObj(path);
+        state.drawings.push(o);
+        refreshDrawings();
+        selectObject(o.id);
+        persistState();
+      } else refreshDrawings();
       return true;
     }
     if (!state.drawStart) return false;
@@ -1976,9 +2490,13 @@
     return true;
   }
 
+  let hoverLast = 0;
   function updateBuildHover(e) {
     const mode = state.drawMode;
     if (mode !== "select" && mode !== "erase") return;
+    const nowT = performance.now();
+    if (nowT - hoverLast < 45) return; // limita a consulta (pesada) a ~20x por segundo
+    hoverLast = nowT;
     const o = pickObject(e.point, e.lngLat);
     setObjHover(o, mode);
     $("map").classList.toggle("cursor-pick", !!o);
@@ -2037,6 +2555,8 @@
 
   function syncBuildUI() {
     $("chk-pole-faulty").checked = state.poleFaulty;
+    $("chk-veh-faulty").checked = state.vehFaulty;
+    $("chk-veh-lights").checked = state.vehLights;
   }
   function afterPayloadBuild() {
     poleRuntime.clear();
@@ -2076,7 +2596,7 @@
     $("obj-height").addEventListener(
       "change",
       withObj((d) => {
-        if (d.type === "car") return;
+        if (isVehicle(d)) return;
         d.height = clamp(Number($("obj-height").value) || d.height, 0.5, 300);
         if (d.type === "pole") d.hx = d.hy = poleRadius(d);
         afterObjectChange(d);
@@ -2097,11 +2617,48 @@
       withObj((d) => {
         d.faulty = $("obj-faulty").checked;
         poleRuntime.delete(d.id);
+        if (isVehicle(d)) refreshDrawings();
         refreshPoleVisuals();
         updatePoleLighting();
         persistState();
       }),
     );
+    $("obj-lights").addEventListener(
+      "change",
+      withObj((d) => {
+        if (!isVehicle(d)) return;
+        d.lights = $("obj-lights").checked;
+        refreshDrawings();
+        persistState();
+      }),
+    );
+    $("obj-alpha").addEventListener(
+      "input",
+      withObj((d) => {
+        if (isVehicle(d) || d.type === "pole") return;
+        d.alpha = Number($("obj-alpha").value) || 0;
+        $("obj-alpha-out").textContent = `${d.alpha}%`;
+        refreshDrawings();
+        persistSoon();
+      }),
+    );
+    $("obj-thick").addEventListener(
+      "change",
+      withObj((d) => {
+        if (d.type !== "wall") return;
+        d.w = clamp(Number($("obj-thick").value) || d.w, 0.3, 8);
+        afterObjectChange(d);
+        persistState();
+      }),
+    );
+    $("chk-veh-faulty").addEventListener("change", (e) => {
+      state.vehFaulty = e.target.checked;
+      persistState();
+    });
+    $("chk-veh-lights").addEventListener("change", (e) => {
+      state.vehLights = e.target.checked;
+      persistState();
+    });
     $("btn-obj-rotate").addEventListener("click", toggleWheel);
     $("btn-obj-delete").addEventListener("click", deleteSelectedObjects);
     bindWheel();
@@ -2122,7 +2679,7 @@
     // Se soltar o botão fora do mapa, não deixa um arrasto "preso".
     window.addEventListener("mouseup", () =>
       setTimeout(() => {
-        if (state.drawStart || state.moveDrag) cancelBuildDrag();
+        if (state.drawStart || state.drawPath || state.moveDrag) cancelBuildDrag();
         if (boxSel) finishBoxSelect();
       }, 60),
     );
@@ -2131,11 +2688,8 @@
   // ==========================================================================
   // 5b. CARRO (passageiros, direção com WASD, fumaça) E MULTI-SELEÇÃO DE TOKENS
   // ==========================================================================
-  const CAR_CAPACITY = 8;
-  const CAR_SPEED = 18; // m/s
-  const CAR_TURN = 7; // rad/s
   const SMOKE_LIFE = 1700; // ms
-  const SMOKE_MAX = 24; // total na cena, para não pesar
+  const SMOKE_MAX = 40; // total na cena, para não pesar
   const SPIRAL = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [-2, 0], [0, 2], [0, -2]];
   const DRIVE_KEYS = {
     w: [0, 1], arrowup: [0, 1], s: [0, -1], arrowdown: [0, -1],
@@ -2147,12 +2701,13 @@
   const puffs = [];
   let driveRAF = 0, driveLast = 0, driveRender = 0, driveEmit = 0, driveCell = "", driveDirty = false;
   let smokeHad = false;
+  let faultyWarn = 0;
   let boxSel = null;
 
   const selectedCar = () => {
     if (state.selectedObjectIds.length > 1) return null;
     const d = getObject(state.selectedObjectId);
-    return d && d.type === "car" ? d : null;
+    return isVehicle(d) ? d : null; // carro, ônibus, metrô ou bicicleta
   };
   const carPassengers = (car) => state.tokens.filter((t) => t.inCar === car.id);
 
@@ -2160,10 +2715,17 @@
     if (!mapLoaded) return;
     const src = map.getSource("cars-source");
     if (!src) return;
-    src.setData({
-      type: "FeatureCollection",
-      features: state.drawings.filter((d) => d.type === "car").flatMap(objectFeatures),
-    });
+    const feats = [],
+      beams = [];
+    for (const d of state.drawings) {
+      if (!isVehicle(d)) continue;
+      feats.push(...cachedFeatures(d));
+      const b = vehicleBeams(d);
+      if (b) beams.push(...b);
+    }
+    src.setData(fcOf(feats));
+    const bs = map.getSource("beams-source");
+    if (bs) bs.setData(fcOf(beams));
   }
 
   function pickCar(point, lngLat) {
@@ -2175,12 +2737,12 @@
         );
         for (const f of feats) {
           const o = getObject(f.properties && f.properties.id);
-          if (o && o.type === "car") return o;
+          if (o && isVehicle(o)) return o;
         }
       } catch (_) {}
     }
     for (const d of state.drawings)
-      if (d.type === "car" && hitFootprint(d, lngLat.lng, lngLat.lat)) return d;
+      if (isVehicle(d) && hitFootprint(d, lngLat.lng, lngLat.lat)) return d;
     return null;
   }
 
@@ -2208,7 +2770,7 @@
       const t = sel[0];
       setStatus(
         t.inCar
-          ? `${t.name} está no carro · clique fora do carro para sair.`
+          ? `${t.name} está no veículo · clique fora dele para sair.`
           : `${t.name} selecionado · alcance ${t.range} m`,
       );
     }
@@ -2330,9 +2892,10 @@
 
   // ---------- entrar e sair do carro ----------
   function boardCar(tokens, car) {
-    const free = CAR_CAPACITY - carPassengers(car).length;
+    const spec = VEHICLE_SPEC[car.type];
+    const free = spec.cap - carPassengers(car).length;
     if (free <= 0) {
-      showToast("Carro lotado.", "warn");
+      showToast(`${spec.label}: lotação máxima de ${spec.cap}.`, "warn");
       return;
     }
     const going = tokens.filter((t) => !t.inCar).slice(0, free);
@@ -2350,7 +2913,7 @@
     selectObject(car.id);
     persistState();
     drawMinimap();
-    const msg = `${going.length} dentro do carro · WASD dirige · selecione um passageiro e clique fora para sair.`;
+    const msg = `${going.length} ${spec.em} · WASD conduz · selecione um passageiro e clique fora para sair.`;
     setStatus(msg);
     showToast(msg, "ok");
   }
@@ -2382,7 +2945,7 @@
     syncCarBadges();
     persistState();
     drawMinimap();
-    showToast(tokens.length > 1 ? `${tokens.length} saíram do carro.` : `${tokens[0].name} saiu do carro.`, "ok");
+    showToast(tokens.length > 1 ? `${tokens.length} saíram do veículo.` : `${tokens[0].name} saiu do veículo.`, "ok");
   }
 
   function releasePassengers(car) {
@@ -2397,7 +2960,7 @@
     if (going.length) boardCar(going, car);
     else {
       selectObject(car.id);
-      setStatus("Carro selecionado: use WASD para dirigir · Esc solta o carro.");
+      setStatus(`${VEHICLE_SPEC[car.type].label} selecionado: use WASD para conduzir · Esc solta.`);
     }
   }
 
@@ -2407,11 +2970,12 @@
     if (!mapLoaded) return;
     const live = new Set();
     for (const car of state.drawings) {
-      if (car.type !== "car") continue;
+      if (!isVehicle(car)) continue;
       const pass = carPassengers(car);
       if (!pass.length) continue;
       live.add(car.id);
-      const sig = pass.map((t) => `${t.id}:${t.color}:${t.name}:${isTokenSelected(t.id) ? 1 : 0}`).join("|");
+      const photo = !!VEHICLE_SPEC[car.type].photo;
+      const sig = pass.map((t) => `${t.id}:${t.color}:${t.name}:${isTokenSelected(t.id) ? 1 : 0}:${photo && validImage(t.image) ? t.image.length : 0}`).join("|");
       let b = carBadges.get(car.id);
       if (!b) {
         const el = document.createElement("div");
@@ -2432,11 +2996,16 @@
       if (b.sig !== sig) {
         b.sig = sig;
         b.el.innerHTML = pass
-          .map(
-            (t) =>
-              `<button type="button" class="cb-chip${isTokenSelected(t.id) ? " selected" : ""}" data-tk="${escapeHTML(t.id)}" style="--c:${t.color}" title="${escapeHTML(t.name)}: clique para selecionar, depois clique fora do carro para sair">${escapeHTML(initials(t.name))}</button>`,
-          )
+          .map((t) => {
+            const img = photo && validImage(t.image);
+            return `<button type="button" class="cb-chip${img ? " has-img" : ""}${isTokenSelected(t.id) ? " selected" : ""}" data-tk="${escapeHTML(t.id)}" style="--c:${t.color}" title="${escapeHTML(t.name)}: clique para selecionar, depois clique fora do veículo para sair">${img ? "" : escapeHTML(initials(t.name))}</button>`;
+          })
           .join("");
+        if (photo)
+          b.el.querySelectorAll(".cb-chip.has-img").forEach((chip) => {
+            const t = pass.find((x) => x.id === chip.dataset.tk);
+            if (t) chip.style.backgroundImage = `url("${t.image.replace(/"/g, "%22")}")`;
+          });
       }
       b.marker.setLngLat([car.cx, car.cy]);
     }
@@ -2452,6 +3021,15 @@
     const k = e.key.toLowerCase();
     if (!DRIVE_KEYS[k] || !selectedCar()) return false;
     e.preventDefault();
+    const veh = selectedCar();
+    if (veh.faulty) {
+      const nowT = performance.now();
+      if (nowT - faultyWarn > 2500) {
+        faultyWarn = nowT;
+        showToast(`${VEHICLE_SPEC[veh.type].label} com defeito: não anda.`, "warn");
+      }
+      return true;
+    }
     driveKeys.add(k);
     if (!driveRAF) {
       driveLast = performance.now();
@@ -2477,10 +3055,11 @@
   function driveLoop() {
     const now = performance.now();
     const car = selectedCar();
-    if (!car || !driveKeys.size) {
+    if (!car || !driveKeys.size || car.faulty) {
       stopDrive();
       return;
     }
+    const spec = VEHICLE_SPEC[car.type];
     const dt = clamp((now - driveLast) / 1000, 0, 0.05);
     driveLast = now;
     let dx = 0, dy = 0;
@@ -2494,8 +3073,8 @@
     if (dx || dy) {
       const target = Math.atan2(dy, dx);
       const diff = Math.atan2(Math.sin(target - car.rot), Math.cos(target - car.rot));
-      const step = CAR_TURN * dt;
-      const dist = CAR_SPEED * dt * Math.max(0, Math.cos(diff));
+      const step = spec.turn * dt;
+      const dist = spec.speed * dt * Math.max(0, Math.cos(diff));
       car.rot += clamp(diff, -step, step);
       car.rot = Math.atan2(Math.sin(car.rot), Math.cos(car.rot));
       const [lng, lat] = clampLngLat(
@@ -2542,10 +3121,26 @@
   }
 
   // ---------- fumaça (poucas partículas, uma única fonte) ----------
-  function emitSmoke(car, now) {
+  function emitSmoke(obj, now, mode = "rear") {
+    const spec = VEHICLE_SPEC[obj.type];
+    if (spec && spec.smoke === false) return; // bicicleta não solta fumaça
     if (puffs.length >= SMOKE_MAX) puffs.shift();
-    const [lng, lat] = localToLngLat(car, -car.hx * 0.95, (Math.random() - 0.5) * 0.4);
-    puffs.push({ lng, lat, born: now, dx: (Math.random() - 0.5) * 1.6, dy: (Math.random() - 0.5) * 1.6 });
+    let u, v, h0 = 0.2, k = 1, dark = false;
+    const rj = (a) => (Math.random() - 0.5) * a;
+    if (obj.type === "campfire") {
+      u = rj(0.4); v = rj(0.4); h0 = 1.3; k = 0.9; dark = true;
+    } else if (mode === "front") {
+      // veículo com defeito: fumaça escura saindo da frente (capô)
+      u = obj.hx * 0.85; v = rj(0.8); dark = true;
+      h0 = obj.type === "metro" ? 2 : obj.type === "bus" ? 1.6 : 1.2;
+      k = obj.type === "car" ? 1 : 1.3;
+    } else if (obj.type === "metro") {
+      u = -obj.hx + 3; v = rj(0.6); h0 = 3.7; k = 1.4; // do último vagão
+    } else {
+      u = -obj.hx * 0.95; v = rj(0.4); k = obj.type === "bus" ? 1.3 : 1;
+    }
+    const [lng, lat] = localToLngLat(obj, u, v);
+    puffs.push({ lng, lat, born: now, dx: rj(1.6), dy: rj(1.6), h0, k, dark });
   }
   const mixHex = (a, b, t) => {
     const f = (i) => Math.round(a[i] + (b[i] - a[i]) * t);
@@ -2554,16 +3149,21 @@
   function tickSmoke() {
     if (!mapLoaded) return;
     const now = performance.now();
-    // carro parado solta só um fiozinho, e apenas se estiver na tela e com zoom perto
+    tickFire(now);
+    // veículo parado solta só um fiozinho (com defeito: fumaça escura da frente); fogueira solta fumaça.
+    // Apenas se estiver na tela e com zoom perto.
     if (map.getZoom() >= 15.5) {
       const b = map.getBounds();
       const driving = driveKeys.size ? selectedCar() : null;
       for (const car of state.drawings) {
-        if (car.type !== "car" || car === driving) continue;
-        if (now - (lastPuff.get(car.id) || 0) < 1100) continue;
+        const veh = isVehicle(car);
+        if ((!veh && car.type !== "campfire") || car === driving) continue;
+        if (veh && VEHICLE_SPEC[car.type].smoke === false) continue;
+        const every = car.type === "campfire" ? 260 : car.faulty ? 320 : 1100;
+        if (now - (lastPuff.get(car.id) || 0) < every) continue;
         if (car.cx < b.getWest() || car.cx > b.getEast() || car.cy < b.getSouth() || car.cy > b.getNorth()) continue;
         lastPuff.set(car.id, now);
-        emitSmoke(car, now);
+        emitSmoke(car, now, car.faulty ? "front" : "rear");
       }
     }
     for (let i = puffs.length - 1; i >= 0; i--) if (now - puffs[i].born > SMOKE_LIFE) puffs.splice(i, 1);
@@ -2575,7 +3175,8 @@
       type: "FeatureCollection",
       features: puffs.map((p) => {
         const t = (now - p.born) / SMOKE_LIFE;
-        const r = 0.35 + 1.5 * t, rise = 0.9 + 3.4 * t;
+        const r = (0.35 + 1.5 * t) * (p.k || 1),
+          rise = (p.h0 === undefined ? 0.2 : p.h0) + 0.7 + 3.4 * t;
         const ring = [];
         for (let i = 0; i < 6; i++) {
           const a = (i * Math.PI) / 3;
@@ -2587,7 +3188,7 @@
         ring.push(ring[0]);
         return {
           type: "Feature",
-          properties: { base: rise, height: rise + r, color: mixHex([92, 92, 102], [210, 210, 220], t) },
+          properties: { base: rise, height: rise + r, color: p.dark ? mixHex([38, 38, 44], [175, 175, 185], t) : mixHex([92, 92, 102], [210, 210, 220], t) },
           geometry: { type: "Polygon", coordinates: [ring] },
         };
       }),
@@ -3530,7 +4131,7 @@
               ? "#080714"
               : state.lightPreset === "dusk"
                 ? "#241c31"
-                : "#d3c9dd",
+                : GROUND_BG_DAY,
           );
       }
     } catch (_) {}
@@ -3939,6 +4540,8 @@
       maxPitch: 70,
       maxBounds: padded,
       antialias: true,
+      // no mestre limita a resolução a 1,5x (telas retina com 2x-3x pesam muito); na aba dos jogadores mantém a nítida
+      ...(PLAYERS_MODE ? {} : { pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5) }),
       boxZoom: false, // Shift + arrastar passa a selecionar vários tokens
       interactive: !PLAYERS_MODE, // aba dos jogadores: a câmera é do mestre
       preserveDrawingBuffer: PLAYERS_MODE, // permite o "print" do celular
@@ -3976,6 +4579,7 @@
     map.on("load", () => {
       mapLoaded = true;
       enhanceBuildings();
+      stylizeGround();
 
       // Grid de 15 m: some de longe para não virar uma massa de linhas
       map.addSource("grid-source", {
@@ -4072,17 +4676,7 @@
           "fill-extrusion-color": ["get", "color"],
           "fill-extrusion-base": ["get", "base"],
           "fill-extrusion-height": ["get", "height"],
-          "fill-extrusion-opacity": 0.72,
-        },
-      });
-      map.addLayer({
-        id: "drawings-outline",
-        type: "line",
-        source: "drawings-source",
-        paint: {
-          "line-color": "#d9ab3a",
-          "line-width": 1.5,
-          "line-opacity": 0.9,
+          "fill-extrusion-opacity": 1, // cor sólida (sem transparência); sem linha de contorno
         },
       });
 
@@ -4097,6 +4691,17 @@
         },
         "drawings-3d",
       );
+      // feixe dos faróis (só visual, no chão)
+      map.addSource("beams-source", { type: "geojson", data: EMPTY_FC });
+      map.addLayer(
+        {
+          id: "beam-glow",
+          type: "fill",
+          source: "beams-source",
+          paint: { "fill-color": "#fff1b8", "fill-opacity": ["*", ["get", "o"], 1] },
+        },
+        "drawings-3d",
+      );
       map.addSource("props-source", { type: "geojson", data: EMPTY_FC });
       map.addLayer({
         id: "props-3d",
@@ -4106,7 +4711,50 @@
           "fill-extrusion-color": ["get", "color"],
           "fill-extrusion-base": ["get", "base"],
           "fill-extrusion-height": ["get", "height"],
-          "fill-extrusion-opacity": 0.97,
+          "fill-extrusion-opacity": 1, // opaco: o MapLibre desenha 2x quando a opacidade é < 1
+        },
+      });
+      // copas, folhas de palmeira e mato (balançam com a ventania: fonte própria para não reenviar tudo)
+      map.addSource("sway-source", { type: "geojson", data: EMPTY_FC });
+      map.addLayer({
+        id: "sway-3d",
+        type: "fill-extrusion",
+        source: "sway-source",
+        paint: {
+          "fill-extrusion-color": ["get", "color"],
+          "fill-extrusion-base": ["get", "base"],
+          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-opacity": 1,
+        },
+      });
+      // estruturas com transparência ajustada pelo mestre (opacidade não é por feição: 1 camada por nível)
+      map.addSource("ghost-source", { type: "geojson", data: EMPTY_FC });
+      GHOST_TIERS.forEach((a) =>
+        map.addLayer({
+          id: `ghost-${a}`,
+          type: "fill-extrusion",
+          source: "ghost-source",
+          filter: ["==", ["get", "tier"], a],
+          paint: {
+            "fill-extrusion-color": ["get", "color"],
+            "fill-extrusion-base": ["get", "base"],
+            "fill-extrusion-height": ["get", "height"],
+            "fill-extrusion-opacity": 1 - a / 100,
+          },
+        }),
+      );
+      // chamas da fogueira
+      map.addSource("fire-source", { type: "geojson", data: EMPTY_FC });
+      map.addLayer({
+        id: "fire-3d",
+        type: "fill-extrusion",
+        source: "fire-source",
+        paint: {
+          "fill-extrusion-color": ["get", "color"],
+          "fill-extrusion-base": ["get", "base"],
+          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-opacity": 1,
+          "fill-extrusion-vertical-gradient": false,
         },
       });
       map.addSource("lamps-source", { type: "geojson", data: EMPTY_FC });
@@ -4133,7 +4781,7 @@
           "fill-extrusion-color": ["get", "color"],
           "fill-extrusion-base": ["get", "base"],
           "fill-extrusion-height": ["get", "height"],
-          "fill-extrusion-opacity": 0.98,
+          "fill-extrusion-opacity": 1,
         },
       });
       map.addSource("smoke-source", { type: "geojson", data: EMPTY_FC });
@@ -4175,9 +4823,9 @@
             "fill-extrusion-opacity": opacity,
           },
         });
-      treeLayer("trees-trunks", "trees-trunks-src", 0.96);
-      treeLayer("trees-canopy-lower", "trees-lower-src", 0.94);
-      treeLayer("trees-canopy-upper", "trees-upper-src", 0.96);
+      treeLayer("trees-trunks", "trees-trunks-src", 1);
+      treeLayer("trees-canopy-lower", "trees-lower-src", 1);
+      treeLayer("trees-canopy-upper", "trees-upper-src", 1);
 
       // Névoa: mais alta (60 m), mais escura e sem gradiente vertical
       map.addSource("fog-source", { type: "geojson", data: fogGeoJSON() });
@@ -4276,6 +4924,87 @@
     });
   }
 
+  // ---------- visual do chão: paleta mais viva no lugar do estilo padrão (cinza/bege) ----------
+  const GROUND_BG_DAY = "#ece3cc";
+  // [regex do id da camada, cor de preenchimento]; a primeira que casar vale
+  const GROUND_FILL = [
+    [/water|ocean|lake|river|reservoir|canal|stream|pond/i, "#58b8e8"],
+    [/wood|forest|tree/i, "#5fae55"],
+    [/cemetery|grave/i, "#b6d79b"],
+    [/pitch|golf|playground|recreation/i, "#8fd493"],
+    [/grass|meadow|park|garden|greenspace|village_green|zoo|nature|reserve/i, "#a6dc74"],
+    [/scrub|heath|wetland|farm|orchard|vineyard|allotment|agri/i, "#c9df8a"],
+    [/sand|beach/i, "#f3e3ac"],
+    [/rock|bare|quarry|glacier|ice/i, "#d6ccbc"],
+    [/hospital|clinic/i, "#f6d9d6"],
+    [/school|college|university|kindergarten/i, "#f2e5bc"],
+    [/industrial|commercial|retail|railway/i, "#ded7e4"],
+    [/residential|suburb|neighbourhood|neighborhood|landuse|urban/i, "#efe4d2"],
+  ];
+  const ROAD_RE = /road|bridge|tunnel|highway|motorway|trunk|primary|secondary|tertiary|street|service|path|track|rail|transit|aeroway|runway|taxiway|pedestrian/i;
+  function stylizeGround() {
+    try {
+      const layers = map.getStyle().layers || [];
+      for (const layer of layers) {
+        const id = layer.id;
+        if (layer.type === "fill" && !/building|mask|frame/i.test(id)) {
+          const rule = GROUND_FILL.find(([re]) => re.test(id));
+          if (rule) map.setPaintProperty(id, "fill-color", rule[1]);
+        } else if (layer.type === "line") {
+          if (/water|river|stream|canal/i.test(id) && !ROAD_RE.test(id)) map.setPaintProperty(id, "line-color", "#58b8e8");
+          else if (ROAD_RE.test(id)) {
+            const casing = /casing|outline|border/i.test(id);
+            const big = /motorway|trunk|primary/i.test(id);
+            const mid = /secondary|tertiary/i.test(id);
+            const rail = /rail|transit/i.test(id);
+            map.setPaintProperty(
+              id,
+              "line-color",
+              rail ? "#b7aacb" : casing ? (big ? "#d4a95a" : "#d6c8a6") : big ? "#ffd98a" : mid ? "#fff0bf" : "#ffffff",
+            );
+          }
+        }
+      }
+      addGroundPatches(layers);
+    } catch (err) {
+      console.warn("Estilização opcional do chão ignorada:", err);
+    }
+  }
+  /** Manchas largas e suaves de cor (determinísticas) sobre o terreno, para quebrar a monotonia. */
+  function addGroundPatches(layers) {
+    const rnd = mulberry32(20260101);
+    const tints = ["#c6e68a", "#7fbf62", "#e8d9a0", "#a7d99a", "#f1e6b8", "#8fcf7a"];
+    const features = [];
+    const { west, south, east, north } = BOUNDS;
+    for (let i = 0; i < 420; i++) {
+      const lng = west + rnd() * (east - west),
+        lat = south + rnd() * (north - south);
+      const R = 50 + rnd() * 130;
+      const n = 9;
+      const rot = rnd() * Math.PI;
+      const ring = [];
+      for (let k = 0; k < n; k++) {
+        const a = rot + (k * Math.PI * 2) / n;
+        const r = R * (0.65 + rnd() * 0.5);
+        ring.push([lng + (Math.cos(a) * r * (0.8 + rnd() * 0.5)) / METERS_PER_DEG_LON, lat + (Math.sin(a) * r) / METERS_PER_DEG_LAT]);
+      }
+      ring.push(ring[0]);
+      features.push({
+        type: "Feature",
+        properties: { c: tints[Math.floor(rnd() * tints.length)] },
+        geometry: { type: "Polygon", coordinates: [ring] },
+      });
+    }
+    // fica logo abaixo da água/estradas: tinge só o terreno
+    const before = layers.find((l) => /water|waterway/i.test(l.id) || (l.type === "line" && ROAD_RE.test(l.id)));
+    if (!before) return;
+    map.addSource("ground-patches-source", { type: "geojson", data: fcOf(features) });
+    map.addLayer(
+      { id: "ground-patches", type: "fill", source: "ground-patches-source", minzoom: 13, paint: { "fill-color": ["get", "c"], "fill-opacity": 0.2, "fill-antialias": false } },
+      before.id,
+    );
+  }
+
   function enhanceBuildings() {
     try {
       for (const layer of map.getStyle().layers || []) {
@@ -4284,7 +5013,12 @@
           layer.id.toLowerCase().includes("building")
         ) {
           map.setLayerZoomRange(layer.id, 13.2, 24);
-          map.setPaintProperty(layer.id, "fill-extrusion-opacity", 0.9);
+          map.setPaintProperty(layer.id, "fill-extrusion-opacity", 1);
+          // cor por altura: prédios baixos quentes, altos arroxeados (menos monotonia)
+          map.setPaintProperty(layer.id, "fill-extrusion-color", [
+            "interpolate", ["linear"], ["coalesce", ["get", "render_height"], ["get", "height"], 8],
+            0, "#eadfcf", 20, "#dcc9b8", 50, "#c9b5d6", 120, "#a995d1",
+          ]);
         }
       }
     } catch (err) {
@@ -4824,6 +5558,13 @@
   //            "embaixo" na tela e câmera mais colada (a fumaça atrapalha menos)
   //   posRate/angRate — suavidade (maior = acompanha mais rápido)
   const CHASE = { zoom: 20.7, pitch: 66, ahead: 16, posRate: 6, angRate: 3.2 };
+  // ajuste por tipo de veículo (maior = câmera mais afastada; ônibus e metrô são grandes)
+  const CHASE_TYPE = {
+    car: {},
+    bus: { zoom: 20.1, ahead: 24 },
+    metro: { zoom: 19.3, ahead: 40 },
+    bike: { zoom: 21.4, ahead: 8 },
+  };
 
   let syncTimer = null;
   let gmCamBackup = null;
@@ -4921,7 +5662,7 @@
 
   function setCamMode(mode) {
     const car = mode === "free" ? null : getObject(mode);
-    if (mode !== "free" && !(car && car.type === "car")) mode = "free";
+    if (mode !== "free" && !isVehicle(car)) mode = "free";
     if (state.camControl && mode !== "free") setCamControl(false);
     state.camMode = mode;
     sendCam(false);
@@ -4933,23 +5674,25 @@
     if (PLAYERS_MODE) return;
     const box = $("pcam-cars");
     if (!box) return;
-    const cars = state.drawings.filter((d) => d.type === "car");
+    const cars = state.drawings.filter((d) => isVehicle(d));
     const rows = [];
-    cars.forEach((car, i) => {
+    const count = {};
+    cars.forEach((car) => {
+      count[car.type] = (count[car.type] || 0) + 1;
       const pass = carPassengers(car);
       if (!pass.length) return;
-      rows.push({ car, n: i + 1, names: pass.map((t) => t.name).join(", ") });
+      rows.push({ car, n: count[car.type], label: VEHICLE_SPEC[car.type].label, names: pass.map((t) => t.name).join(", ") });
     });
     if (state.camMode !== "free" && !rows.some((r) => r.car.id === state.camMode)) {
       state.camMode = "free"; // o carro sumiu ou ficou sem passageiros
       sendCam(false);
       updatePcamMarker();
     }
-    const sig = rows.map((r) => `${r.car.id}:${r.n}:${r.names}`).join("|") + `#${state.camMode}`;
+    const sig = rows.map((r) => `${r.car.id}:${r.label}${r.n}:${r.names}`).join("|") + `#${state.camMode}`;
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     if (!rows.length) {
-      box.innerHTML = '<p class="hint" style="margin:0">Nenhum carro com passageiros. Coloque um token num carro para poder mostrar a câmera dele.</p>';
+      box.innerHTML = '<p class="hint" style="margin:0">Nenhum veículo com passageiros. Coloque um token num carro, ônibus, metrô ou bicicleta para poder mostrar a câmera dele.</p>';
       return;
     }
     box.innerHTML =
@@ -4957,7 +5700,7 @@
         .map((r) => {
           const on = state.camMode === r.car.id;
           return `<div class="pcam-car${on ? " is-on" : ""}">
-          <div class="pcam-car-info"><b>Carro ${r.n}</b><small>${escapeHTML(r.names)}</small></div>
+          <div class="pcam-car-info"><b>${r.label} ${r.n}</b><small>${escapeHTML(r.names)}</small></div>
           <button type="button" class="btn btn-sm${on ? " btn-primary" : ""}" data-camcar="${escapeHTML(r.car.id)}">${on ? "Câmera ativa" : "Alternar câmera"}</button>
         </div>`;
         })
@@ -4980,7 +5723,7 @@
       h.textContent = state.camControl
         ? "Você está controlando: mover, girar e dar zoom mudam a tela dos jogadores ao vivo."
         : state.camMode !== "free"
-          ? "Os jogadores estão vendo a câmera em 3ª pessoa de um carro."
+          ? "Os jogadores estão vendo a câmera em 3ª pessoa de um veículo."
           : "Os jogadores veem a câmera livre (marcador no mapa).";
     renderCamCars();
   }
@@ -5081,7 +5824,7 @@
     let any = false;
     for (const c of m.cars) {
       const car = getObject(c.id);
-      if (!car || car.type !== "car") continue;
+      if (!isVehicle(car)) continue;
       const moved = car.cx !== c.cx || car.cy !== c.cy;
       car.cx = c.cx;
       car.cy = c.cy;
@@ -5105,10 +5848,11 @@
     chaseLast = now;
     if (!mapLoaded || !map) return;
     const car = state.camMode !== "free" ? getObject(state.camMode) : null;
-    if (!car || car.type !== "car") {
+    if (!isVehicle(car)) {
       chaseOn = false;
       return;
     }
+    const ch = { ...CHASE, ...(CHASE_TYPE[car.type] || {}) };
     if (!chaseOn) {
       const c = map.getCenter();
       chaseCur = { lng: c.lng, lat: c.lat, bearing: map.getBearing(), zoom: map.getZoom(), pitch: map.getPitch() };
@@ -5117,17 +5861,17 @@
       map.stop();
     }
     const heading = 90 - (car.rot * 180) / Math.PI; // rot 0 = leste; bearing 0 = norte
-    const tLng = car.cx + (Math.cos(car.rot) * CHASE.ahead) / METERS_PER_DEG_LON;
-    const tLat = car.cy + (Math.sin(car.rot) * CHASE.ahead) / METERS_PER_DEG_LAT;
+    const tLng = car.cx + (Math.cos(car.rot) * ch.ahead) / METERS_PER_DEG_LON;
+    const tLat = car.cy + (Math.sin(car.rot) * ch.ahead) / METERS_PER_DEG_LAT;
     const ramp = 0.35 + 0.65 * Math.min(1, (now - chaseStart) / 1200); // entrada mais suave
-    const kp = (1 - Math.exp(-CHASE.posRate * dt)) * ramp;
-    const ka = (1 - Math.exp(-CHASE.angRate * dt)) * ramp;
+    const kp = (1 - Math.exp(-ch.posRate * dt)) * ramp;
+    const ka = (1 - Math.exp(-ch.angRate * dt)) * ramp;
     chaseCur.lng += (tLng - chaseCur.lng) * kp;
     chaseCur.lat += (tLat - chaseCur.lat) * kp;
     const db = ((((heading - chaseCur.bearing) % 360) + 540) % 360) - 180; // caminho mais curto
     chaseCur.bearing += db * ka;
-    chaseCur.zoom += (CHASE.zoom - chaseCur.zoom) * ka;
-    chaseCur.pitch += (CHASE.pitch - chaseCur.pitch) * ka;
+    chaseCur.zoom += (ch.zoom - chaseCur.zoom) * ka;
+    chaseCur.pitch += (ch.pitch - chaseCur.pitch) * ka;
     map.jumpTo({
       center: [chaseCur.lng, chaseCur.lat],
       bearing: chaseCur.bearing,
