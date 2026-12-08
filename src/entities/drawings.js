@@ -1,0 +1,267 @@
+/**
+ * Xandre — src/entities/drawings.js
+ * PR 3 (Entidades: estruturas, postes e veículos)
+ *
+ * Desenho das estruturas no mapa, extraído VERBATIM da seção 5a
+ * de `mapa3d.js` (linhas 1564–1820, mais `afterPayloadBuild()`,
+ * linhas 2561–2575): `featCache`, `objSig`, `cachedFeatures`,
+ * `cloneSway`, `refreshDrawings`/`refreshDrawingsNow`,
+ * `buildPropsWind`, `propsWindStep`, `swayProps`, e o
+ * orquestrador `afterPayloadBuild()`.
+ *
+ * O que era global virou argumento/closure de
+ * `createDrawings({ state, geo, runtime, hooks, poles })`:
+ * - `featCache`, `propsWind`, `propsFC`, `drawTimer`,
+ *   `drawPreview`, `fire` (estado do `tickFire`) vivem dentro
+ *   do factory — um factory por mesa, como um `state` por mesa.
+ * - `refreshCars()` (vehicles.js) → `hooks.refreshCars`
+ *   (default no-op; ligar no PR 7 — o objeto `hooks` é guardado
+ *   por referência, então atribuir depois funciona).
+ * - `refreshPoleVisuals()` → `poles.refreshPoleVisuals` quando
+ *   o factory de postes é passado, senão `hooks.refreshPoleVisuals`.
+ * - Fontes do mapa (`drawings-source`, `props-source`,
+ *   `ghost-source`, `sway-source`) → `runtime.map` ou
+ *   `hooks.<name>Source`; sem mapa carregado, as funções saem
+ *   cedo — igual ao original (`if (!mapLoaded) return`).
+ * - `setTimeout` do debounce de 16 ms → `hooks.setTimeout`
+ *   (default global), para os testes controlarem o relógio.
+ * - `afterPayloadBuild()` chama funções de UI do PR 5
+ *   (`clearGizmo`, `closeWheel`, `syncBuildUI`,
+ *   `refreshSelectionOutline`, `$("obj-panel").hidden`) — todas
+ *   viram hooks com default no-op (e `objPanelEl` opcional).
+ *   `poleRuntime.clear()` é feito no `poleRuntime` passado ao
+ *   factory (ou ao de `poles`, se fornecido).
+ *
+ * Cache das peças 3D por estrutura (só recalcula o que mudou) e
+ * junta várias chamadas seguidas num único envio ao mapa:
+ * arrastar/redimensionar com muitas estruturas fica leve.
+ * A regra de limpeza do cache (só quando `featCache.size >
+ * drawings.length + 60`) é a original, verbatim.
+ */
+
+"use strict";
+
+import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
+import { PROP_TYPES, isVehicle } from "./specs.js";
+import { fcOf, objectFeatures } from "./objects.js";
+
+export function createFeatCache() {
+  return new Map();
+}
+
+/** Assinatura de uma estrutura: mudou qualquer campo relevante → recalcula as peças. */
+export function objSig(d, poleRuntime = new Map()) {
+  // `vehicleLit` precisa do poleRuntime; reimplementado aqui sem
+  // importar o ciclo objects→drawings: o valor é o mesmo que
+  // `vehicleLit(d, poleRuntime) ? 1 : 0` para veículos.
+  const lit = isVehicle(d)
+    ? d.faulty
+      ? !poleRuntime.get(d.id) || poleRuntime.get(d.id).on !== false
+      : !!d.lights
+    : false;
+  return [
+    d.type, d.cx, d.cy, d.hx, d.hy, d.rot, d.fx, d.fy, d.height, d.color, d.seed,
+    d.faulty ? 1 : 0, d.lights ? 1 : 0, d.alpha || 0, d.w || 0,
+    d.pts ? d.pts.length : 0, lit ? 1 : 0,
+  ].join("|");
+}
+
+export function createDrawings({ state, geo, runtime = {}, poleRuntime = new Map(), poles = null, hooks = {} } = {}) {
+  if (!state) throw new Error("createDrawings({ state }): state é obrigatório.");
+  const featCache = hooks.featCache || new Map();
+  const setTimeoutFn = hooks.setTimeout || ((fn, ms) => setTimeout(fn, ms));
+  const nowFn = hooks.now || (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
+  const refreshCars = () => {
+    if (typeof hooks.refreshCars === "function") hooks.refreshCars();
+  };
+  const refreshPoleVisuals = () => {
+    if (poles && typeof poles.refreshPoleVisuals === "function") poles.refreshPoleVisuals();
+    else if (typeof hooks.refreshPoleVisuals === "function") hooks.refreshPoleVisuals();
+  };
+  const updatePoleLighting = () => {
+    if (poles && typeof poles.updatePoleLighting === "function") return poles.updatePoleLighting();
+    if (typeof hooks.updatePoleLighting === "function") return hooks.updatePoleLighting();
+    return false;
+  };
+
+  function mapSource(name) {
+    if (hooks[`${name}Source`]) return hooks[`${name}Source`];
+    const map = hooks.map || runtime.map;
+    return map && typeof map.getSource === "function" ? map.getSource(name) : null;
+  }
+
+  function cachedFeatures(d) {
+    const sig = objSig(d, poleRuntime);
+    const c = featCache.get(d.id);
+    if (c && c.sig === sig) return c.feats;
+    const feats = objectFeatures(d, poleRuntime);
+    featCache.set(d.id, { sig, feats });
+    return feats;
+  }
+  const cloneSway = (f) => ({
+    type: "Feature",
+    properties: f.properties,
+    geometry: { type: "Polygon", coordinates: [f.geometry.coordinates[0].map((q) => [q[0], q[1]])] },
+  });
+
+  let drawTimer = 0,
+    drawPreview = null;
+  function refreshDrawings(preview = null) {
+    if (!runtime.mapLoaded) return;
+    drawPreview = preview;
+    if (drawTimer) return;
+    drawTimer = setTimeoutFn(() => {
+      drawTimer = 0;
+      const pv = drawPreview;
+      drawPreview = null;
+      refreshDrawingsNow(pv);
+    }, 16);
+  }
+  function refreshDrawingsNow(preview = null) {
+    if (!runtime.mapLoaded) return;
+    const shapes = [],
+      props = [],
+      sway = [],
+      ghost = [];
+    if (featCache.size > state.drawings.length + 60) {
+      const ids = new Set(state.drawings.map((d) => d.id));
+      for (const k of featCache.keys()) if (!ids.has(k)) featCache.delete(k);
+    }
+    for (const d of state.drawings) {
+      if (isVehicle(d)) continue; // veículos vão por refreshCars
+      const feats = cachedFeatures(d);
+      if (d.alpha > 0 && d.type !== "pole") ghost.push(...feats);
+      else if (PROP_TYPES.includes(d.type))
+        for (const f of feats) (f.properties.sway ? sway : props).push(f.properties.sway ? cloneSway(f) : f);
+      else shapes.push(...feats);
+    }
+    const a = mapSource("drawings-source");
+    if (preview) {
+      // pré-visualização durante o arrasto: só a camada das formas muda
+      if (a) a.setData(fcOf([...shapes, ...objectFeatures(preview, poleRuntime)]));
+      return;
+    }
+    refreshCars();
+    if (a) a.setData(fcOf(shapes));
+    const b = mapSource("props-source");
+    if (b) b.setData(fcOf(props));
+    const g = mapSource("ghost-source");
+    if (g) g.setData(fcOf(ghost));
+    buildPropsWind(sway);
+    if (state.wind && propsWind.length) propsWindStep(nowFn() / 1000, false);
+    propsFC = fcOf(sway); // fonte própria das copas/folhas/mato: o vento só reenvia isto
+    const s = mapSource("sway-source");
+    if (s) s.setData(propsFC);
+    refreshPoleVisuals();
+  }
+
+  // ---------- ventania nas árvores CONSTRUÍDAS (mesma ondulação das árvores do mapa) ----------
+  let propsWind = [],
+    propsFC = null,
+    propsWindWasOn = false;
+  function buildPropsWind(props) {
+    propsWind = [];
+    for (const f of props) {
+      const sw = f.properties.sway;
+      if (!sw) continue;
+      const ring = f.geometry.coordinates[0];
+      const n = ring.length - 1;
+      let cx = 0,
+        cy = 0;
+      for (let k = 0; k < n; k++) {
+        cx += ring[k][0];
+        cy += ring[k][1];
+      }
+      cx /= n;
+      cy /= n;
+      propsWind.push({
+        base: ring.map((q) => [q[0], q[1]]),
+        work: ring, // é o próprio anel da feature: alterá-lo move a copa
+        cx,
+        cy,
+        n,
+        amp: sw === 1 ? 0.9 : sw === 3 ? 0.6 : sw === 4 ? 0.3 : 1.8,
+        phase: Math.abs(cx * 1e5 * 0.37 + cy * 1e5 * 0.71) % (Math.PI * 2),
+      });
+    }
+  }
+  function propsWindStep(t, still) {
+    const wx = Math.cos(0.5),
+      wy = Math.sin(0.5);
+    for (const it of propsWind) {
+      const gust = 0.55 + 0.45 * Math.sin(t * 0.6 + it.cx * 4000 + it.cy * 3000);
+      const sway = 0.6 * Math.sin(t * 1.9 + it.phase) + 0.4 * Math.sin(t * 3.1 + it.phase * 1.7);
+      const lean = still ? 0 : it.amp * gust * (0.5 + 0.5 * sway);
+      const side = still ? 0 : it.amp * gust * 0.18 * Math.sin(t * 1.3 + it.phase);
+      for (let k = 0; k <= it.n; k++) {
+        const kk = k === it.n ? 0 : k;
+        const bx = it.base[kk][0],
+          by = it.base[kk][1];
+        const rx = (bx - it.cx) * METERS_PER_DEG_LON,
+          ry = (by - it.cy) * METERS_PER_DEG_LAT;
+        const rl = Math.hypot(rx, ry) || 1;
+        const fl = still ? 0 : 0.3 * gust * Math.sin(t * 4.2 + it.phase + kk * 1.3);
+        it.work[k][0] = bx + (lean * wx - side * wy + (fl * rx) / rl) / METERS_PER_DEG_LON;
+        it.work[k][1] = by + (lean * wy + side * wx + (fl * ry) / rl) / METERS_PER_DEG_LAT;
+      }
+    }
+  }
+  function swayProps() {
+    if (!propsWind.length) {
+      propsWindWasOn = false;
+      return;
+    }
+    if (state.wind) propsWindWasOn = true;
+    else if (propsWindWasOn) propsWindWasOn = false;
+    else return;
+    propsWindStep(state.wind ? nowFn() / 1000 : 0, !state.wind);
+    const src = mapSource("sway-source");
+    if (src && propsFC) src.setData(propsFC);
+  }
+
+  /**
+   * Orquestrador fino chamado depois de carregar/aplicar um save
+   * (original, linhas 2561–2575). As chamadas de UI do PR 5
+   * (`clearGizmo`, `closeWheel`, `syncBuildUI`,
+   * `refreshSelectionOutline`) são hooks no-op por padrão; as de
+   * entidades (`refreshDrawings`, `updatePoleLighting`,
+   * `syncCarBadges`) são reais — `syncCarBadges` vem de
+   * `hooks.syncCarBadges` (vehicles.js, ligado no PR 7).
+   */
+  function afterPayloadBuild() {
+    poleRuntime.clear();
+    state.selectedObjectId = null;
+    state.selectedObjectIds = [];
+    if (typeof hooks.clearGizmo === "function") hooks.clearGizmo();
+    if (typeof hooks.closeWheel === "function") hooks.closeWheel();
+    const panel = hooks.objPanelEl !== undefined ? hooks.objPanelEl : null;
+    if (panel) panel.hidden = true;
+    if (typeof hooks.syncBuildUI === "function") hooks.syncBuildUI();
+    refreshDrawings();
+    if (typeof hooks.refreshSelectionOutline === "function") hooks.refreshSelectionOutline();
+    updatePoleLighting();
+    if (typeof hooks.syncCarBadges === "function") hooks.syncCarBadges();
+  }
+
+  return {
+    featCache,
+    poleRuntime,
+    objSig: (d) => objSig(d, poleRuntime),
+    cachedFeatures,
+    cloneSway,
+    refreshDrawings,
+    refreshDrawingsNow,
+    buildPropsWind,
+    propsWindStep,
+    swayProps,
+    afterPayloadBuild,
+    // Introspecção para testes (não faz parte da API do mapa).
+    _debug: {
+      get propsWind() { return propsWind; },
+      get propsFC() { return propsFC; },
+      get drawTimer() { return drawTimer; },
+    },
+  };
+}
+
+export default createDrawings;

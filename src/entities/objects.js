@@ -1,0 +1,595 @@
+/**
+ * Xandre — src/entities/objects.js
+ * PR 3 (Entidades: estruturas, postes e veículos)
+ *
+ * Geometria e validação das estruturas, extraídas VERBATIM da
+ * seção 5a de `mapa3d.js` (linhas 1020–1562). Só o que era
+ * global virou argumento:
+ * - `state` → `getObject(state, id)` / `sanitizeObject` não lê
+ *   `state` (só `d` e `idx`).
+ * - `poleRuntime` (Map do pisca, seção 5a) → argumento de
+ *   `poleIsOn(d, poleRuntime)` / `vehicleLit(d, poleRuntime)` /
+ *   `objectParts(d, poleRuntime)` / `objectFeatures(d, poleRuntime)`.
+ *   Sem ele, o comportamento é o do original quando o mapa ainda
+ *   não registrou o pisca (`!rt` → aceso).
+ * - `METERS_PER_DEG_*` vêm de `src/config/constants.js` (PR 1).
+ * - `shade()` e `treeParts()` vêm de `src/map/trees.js` (PR 2)
+ *   — NÃO duplicados aqui. `shade()` já vivia na seção 5a do
+ *   original (linha 1038) e foi copiada para `trees.js` no PR 2
+ *   porque `treeParts()` depende dela; o PR 3 a importa de lá.
+ * - `mulberry32()` vem de `src/core/rng.js` (PR 2).
+ *
+ * `sanitizeObject()` é a dependência que o PR 1 injetava como
+ * stub em `createStore({ deps })`: a partir deste PR ela existe
+ * de verdade (ver o teste de integração em
+ * `tests/entities.test.mjs`).
+ *
+ * Nada aqui toca no DOM ou no mapa: são funções puras (ou quase
+ * puras — `newObjId()` usa `Date.now()`/`Math.random()`, como o
+ * original). `tickFire()` é a única que fala com o mapa, e o faz
+ * por hooks (ver o rodapé deste arquivo).
+ */
+
+"use strict";
+
+import { clamp } from "../core/utils.js";
+import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
+import { mulberry32 } from "../core/rng.js";
+import { shade, treeParts, circlePolygon } from "../map/trees.js";
+import { EMPTY_FC } from "../map/geojson.js";
+import {
+  OBJ_TYPES, VEHICLE_SPEC, isVehicle, OBJ_COLOR, OBJ_DEF_H,
+  GHOST_TIERS, MIN_HALF, POLE_LIGHT_FACTOR, HL_ON, HL_OFF, TL_ON, TL_OFF,
+} from "./specs.js";
+
+export const getObject = (state, id) => state.drawings.find((d) => d.id === id) || null;
+export const newObjId = () =>
+  `obj-${Date.now().toString(36)}${Math.floor(Math.random() * 1e5).toString(36)}`;
+export const poleRadius = (d) => clamp(d.height * 0.04, 0.3, 1.2);
+export const poleLightRadius = (d) => d.height * POLE_LIGHT_FACTOR;
+
+/** Faróis acesos? Veículo com defeito pisca (usa o mesmo relógio do poste); senão vale o botão "Faróis". */
+export function vehicleLit(d, poleRuntime = new Map()) {
+  if (d.faulty) {
+    const rt = poleRuntime.get(d.id);
+    return !rt || rt.on !== false;
+  }
+  return !!d.lights;
+}
+
+export const poleIsOn = (d, poleRuntime = new Map()) =>
+  !d.faulty || !poleRuntime.has(d.id) || poleRuntime.get(d.id).on !== false;
+
+export const rotDeg = (d) => (d.rot * 180) / Math.PI;
+export const fcOf = (features) => ({ type: "FeatureCollection", features });
+
+/** Valida/normaliza uma estrutura. Também converte o formato antigo (a/b). */
+export function sanitizeObject(d, idx) {
+  if (!d || !OBJ_TYPES.includes(d.type)) return null;
+  const num = (v, def) => (Number.isFinite(Number(v)) ? Number(v) : def);
+  let cx, cy, hx, hy, fx = 1, fy = 1, rot = 0;
+
+  if (Number.isFinite(Number(d.cx)) && Number.isFinite(Number(d.cy))) {
+    cx = Number(d.cx);
+    cy = Number(d.cy);
+    hx = num(d.hx, 4);
+    hy = num(d.hy, 4);
+    rot = num(d.rot, 0);
+    fx = d.fx === -1 ? -1 : 1;
+    fy = d.fy === -1 ? -1 : 1;
+  } else if (Array.isArray(d.a) && Array.isArray(d.b)) {
+    // formato antigo: dois cantos em lng/lat
+    const [x1, y1, x2, y2] = [d.a[0], d.a[1], d.b[0], d.b[1]].map(Number);
+    if (![x1, y1, x2, y2].every(Number.isFinite)) return null;
+    const dxm = Math.abs(x2 - x1) * METERS_PER_DEG_LON;
+    const dym = Math.abs(y2 - y1) * METERS_PER_DEG_LAT;
+    if (d.type === "circle") {
+      cx = x1;
+      cy = y1;
+      hx = dxm;
+      hy = dym;
+    } else {
+      cx = (x1 + x2) / 2;
+      cy = (y1 + y2) / 2;
+      hx = dxm / 2;
+      hy = dym / 2;
+    }
+    fx = x2 >= x1 ? 1 : -1;
+    fy = y2 >= y1 ? 1 : -1;
+  } else return null;
+
+  const defH = OBJ_DEF_H[d.type] || 12;
+  const out = {
+    id: String(d.id || `obj-${Date.now().toString(36)}-${idx}`),
+    type: d.type,
+    cx,
+    cy,
+    hx: clamp(hx, MIN_HALF, 2000),
+    hy: clamp(hy, MIN_HALF, 2000),
+    rot,
+    fx,
+    fy,
+    height: clamp(num(d.height, defH), 0.5, 300),
+    color: /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : OBJ_COLOR[d.type],
+  };
+  if (d.type === "pole") {
+    out.faulty = !!d.faulty;
+    out.hx = out.hy = poleRadius(out);
+  }
+  if (["rock", "tree", "building", "palm", "campfire", "grassL", "grassM", "grassH"].includes(d.type))
+    out.seed = (Number(d.seed) >>> 0) || ((idx + 1) * 2654435761) >>> 0;
+  const vs = VEHICLE_SPEC[d.type];
+  if (vs) {
+    out.hx = vs.hx;
+    out.hy = vs.hy;
+    out.height = vs.h;
+    out.faulty = !!d.faulty;
+    out.lights = !!d.lights;
+  }
+  // transparência (0 = sólido); vale para estruturas comuns, não para veículos
+  const al = Number(d.alpha);
+  out.alpha = GHOST_TIERS.includes(al) && !vs && d.type !== "pole" ? al : 0;
+  if (d.type === "wall") {
+    if (!Array.isArray(d.pts)) return null;
+    const pts = d.pts
+      .slice(0, 150)
+      .map((q) => (Array.isArray(q) ? [Number(q[0]), Number(q[1])] : null))
+      .filter((q) => q && Number.isFinite(q[0]) && Number.isFinite(q[1]));
+    if (pts.length < 2) return null;
+    out.pts = pts;
+    out.w = clamp(num(d.w, 1.2), 0.3, 8);
+    out.hx = Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[0])));
+    out.hy = Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[1])));
+  }
+  return out;
+}
+
+// ---------- geometria local (metros, girada) <-> lng/lat ----------
+export function localToLngLat(d, u, v) {
+  const c = Math.cos(d.rot),
+    s = Math.sin(d.rot);
+  return [
+    d.cx + (u * c - v * s) / METERS_PER_DEG_LON,
+    d.cy + (u * s + v * c) / METERS_PER_DEG_LAT,
+  ];
+}
+export function lngLatToLocal(d, lng, lat) {
+  const dx = (lng - d.cx) * METERS_PER_DEG_LON,
+    dy = (lat - d.cy) * METERS_PER_DEG_LAT;
+  const c = Math.cos(d.rot),
+    s = Math.sin(d.rot);
+  return [dx * c + dy * s, -dx * s + dy * c];
+}
+export function placeRing(d, pts) {
+  const r = pts.map(([u, v]) => localToLngLat(d, u, v));
+  r.push(r[0]);
+  return r;
+}
+export const boxPts = (cx, cy, hx, hy) => [
+  [cx - hx, cy - hy],
+  [cx + hx, cy - hy],
+  [cx + hx, cy + hy],
+  [cx - hx, cy + hy],
+];
+export function ellipsePts(rx, ry, n = 20, off = 0) {
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = off + (i * Math.PI * 2) / n;
+    pts.push([Math.cos(a) * rx, Math.sin(a) * ry]);
+  }
+  return pts;
+}
+export function localRing(d) {
+  const { hx, hy, fx, fy } = d;
+  if (d.type === "rect" || d.type === "building" || d.type === "hut" || isVehicle(d))
+    return [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]];
+  if (d.type === "triangle")
+    return [[-fx * hx, -fy * hy], [fx * hx, fy * hy], [-fx * hx, fy * hy]];
+  return ellipsePts(hx, hy, 20);
+}
+
+/** Peças 3D de cada estrutura (polígonos extrudados low-poly). */
+export function objectParts(d, poleRuntime = new Map()) {
+  if (d.type === "pole") {
+    const r = poleRadius(d);
+    return [
+      { pts: ellipsePts(r * 2.2, r * 2.2, 8, Math.PI / 8), base: 0, height: 0.5, color: shade(d.color, 0.8) },
+      { pts: ellipsePts(r, r, 8, Math.PI / 8), base: 0.4, height: d.height, color: d.color },
+    ];
+  }
+  if (d.type === "tree") {
+    const R = Math.max(d.hx, d.hy),
+      H = d.height;
+    return treeParts(
+      {
+        trunkH: Math.max(1.5, H * 0.26), lowerH: H * 0.78, upperH: H,
+        trunkR: clamp(R * 0.2, 0.5, 2.6), lowerR: R, upperR: R * 0.6,
+        trunkColor: "#5c3a21", lowerColor: shade(d.color, 0.8), upperColor: shade(d.color, 1.2),
+        fitH: H,
+      },
+      mulberry32(d.seed >>> 0),
+      d.hx / R,
+      d.hy / R,
+    ).map(({ pts, base, height, color }) => ({ pts, base, height, color }));
+  }
+  if (d.type === "building") {
+    const rnd = mulberry32(d.seed >>> 0),
+      H = d.height;
+    const parts = [{ pts: boxPts(0, 0, d.hx, d.hy), base: 0, height: H, color: d.color }];
+    let top;
+    if (rnd() < 0.5) {
+      const th = H * (0.18 + rnd() * 0.18);
+      parts.push({
+        pts: boxPts((rnd() - 0.5) * d.hx * 0.3, (rnd() - 0.5) * d.hy * 0.3, d.hx * 0.62, d.hy * 0.62),
+        base: H * 0.98, height: H + th, color: shade(d.color, 1.08),
+      });
+      top = H + th;
+    } else {
+      parts.push({ pts: boxPts(0, 0, d.hx * 1.03, d.hy * 1.03), base: H, height: H + 0.7, color: shade(d.color, 0.75) });
+      top = H + 0.7;
+    }
+    parts.push({
+      pts: boxPts(
+        (rnd() - 0.5) * d.hx * 0.8, (rnd() - 0.5) * d.hy * 0.8,
+        Math.max(0.8, d.hx * (0.12 + rnd() * 0.1)), Math.max(0.8, d.hy * (0.12 + rnd() * 0.1)),
+      ),
+      base: top - 0.1, height: top + 2 + rnd() * 2, color: shade(d.color, 0.6),
+    });
+    return parts;
+  }
+  if (isVehicle(d)) return vehicleParts(d, poleRuntime);
+  if (d.type === "wall") return wallParts(d);
+  if (d.type === "hut") return hutParts(d);
+  if (d.type === "campfire") return campfireParts(d);
+  if (d.type === "palm") return palmParts(d);
+  if (d.type === "grassL" || d.type === "grassM" || d.type === "grassH") return grassParts(d);
+  if (d.type === "rock") {
+    const rnd = mulberry32(d.seed >>> 0);
+    const parts = [];
+    const mk = (scale, ox, oy, base, h, f, n) => {
+      const a0 = rnd() * Math.PI,
+        pts = [];
+      for (let i = 0; i < n; i++) {
+        const ang = a0 + (i * Math.PI * 2) / n,
+          r = 0.72 + rnd() * 0.28;
+        pts.push([
+          ox + Math.cos(ang) * d.hx * scale * r,
+          oy + Math.sin(ang) * d.hy * scale * r,
+        ]);
+      }
+      parts.push({ pts, base, height: h, color: shade(d.color, f) });
+    };
+    mk(1, 0, 0, 0, d.height * 0.62, 1, 8);
+    mk(0.62, (rnd() - 0.5) * d.hx * 0.5, (rnd() - 0.5) * d.hy * 0.5, d.height * 0.5, d.height, 1.12, 7);
+    mk(0.4, d.hx * 0.65 * (rnd() < 0.5 ? -1 : 1), d.hy * 0.55 * (rnd() < 0.5 ? -1 : 1), 0, d.height * 0.36, 0.88, 6);
+    return parts;
+  }
+  return [{ pts: localRing(d), base: 0, height: d.height, color: d.color }];
+}
+
+// ---------- modelos novos: veículos, muro, cabana, fogueira, palmeira, mato ----------
+export const ellAt = (cx, cy, rx, ry, n = 10, off = 0) =>
+  ellipsePts(rx, ry, n, off).map(([u, v]) => [u + cx, v + cy]);
+/** Caixa girada (centro, meio-comprimento, meia-largura, ângulo) em metros locais. */
+export function rotBox(cx, cy, hl, hw, ang) {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  return [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([u, v]) => [cx + u * c - v * s, cy + u * s + v * c]);
+}
+
+export function vehicleParts(d, poleRuntime = new Map()) {
+  const L = d.hx, W = d.hy, on = vehicleLit(d, poleRuntime);
+  const hl = on ? HL_ON : HL_OFF, tl = on ? TL_ON : TL_OFF;
+  const wheel = "#15151a";
+  const parts = [];
+  if (d.type === "car") {
+    // frente do carro = +x local
+    parts.push(
+      { pts: boxPts(0, 0, L, W * 0.95), base: 0.4, height: 1.15, color: d.color },
+      { pts: boxPts(-L * 0.12, 0, L * 0.5, W * 0.82), base: 1.15, height: 1.8, color: "#26303f" },
+      { pts: boxPts(-L * 0.12, 0, L * 0.44, W * 0.74), base: 1.8, height: 1.95, color: shade(d.color, 1.1) },
+      { pts: boxPts(L * 0.93, -W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: hl },
+      { pts: boxPts(L * 0.93, W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: hl },
+      { pts: boxPts(-L * 0.95, -W * 0.6, 0.1, 0.2), base: 0.65, height: 0.95, color: tl },
+      { pts: boxPts(-L * 0.95, W * 0.6, 0.1, 0.2), base: 0.65, height: 0.95, color: tl },
+    );
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        parts.push({ pts: boxPts(sx * L * 0.58, sy * W * 0.95, 0.45, 0.18), base: 0, height: 0.55, color: wheel });
+    return parts;
+  }
+  if (d.type === "bus") {
+    const win = on ? "#ffe8a3" : "#1f2937";
+    parts.push(
+      { pts: boxPts(0, 0, L, W), base: 0.45, height: 1.4, color: d.color },
+      { pts: boxPts(0, 0, L * 0.985, W * 0.95), base: 1.4, height: 2.7, color: win }, // faixa de janelas (recuada)
+      { pts: boxPts(0, 0, L, W), base: 2.7, height: 3.1, color: shade(d.color, 1.1) },
+      { pts: boxPts(L - 0.12, 0, 0.14, W * 0.9), base: 1.2, height: 2.75, color: "#17202c" }, // para-brisa
+      { pts: boxPts(-L * 0.2, 0, L * 0.28, W * 0.5), base: 3.1, height: 3.4, color: shade(d.color, 0.8) },
+      { pts: boxPts(L - 0.05, -W * 0.7, 0.12, 0.22), base: 0.7, height: 1.1, color: hl },
+      { pts: boxPts(L - 0.05, W * 0.7, 0.12, 0.22), base: 0.7, height: 1.1, color: hl },
+      { pts: boxPts(-L + 0.05, -W * 0.7, 0.12, 0.2), base: 0.7, height: 1.1, color: tl },
+      { pts: boxPts(-L + 0.05, W * 0.7, 0.12, 0.2), base: 0.7, height: 1.1, color: tl },
+    );
+    for (const sx of [-0.62, 0.55])
+      for (const sy of [-1, 1])
+        parts.push({ pts: boxPts(sx * L, sy * W * 0.98, 0.7, 0.18), base: 0, height: 0.8, color: wheel });
+    return parts;
+  }
+  if (d.type === "metro") {
+    // 3 vagões ligados por engates. Frente = +x; o último vagão fica em -x.
+    const wl = 6, gap = 1.4, pitch = wl * 2 + gap;
+    const win = on ? "#ffe8a3" : "#1f2937";
+    for (let i = 0; i < 3; i++) {
+      const ox = (1 - i) * pitch;
+      parts.push(
+        { pts: boxPts(ox, 0, wl, W * 0.97), base: 0.45, height: 1.1, color: shade(d.color, 0.6) },
+        { pts: boxPts(ox, 0, wl, W), base: 1.1, height: 1.7, color: d.color },
+        { pts: boxPts(ox, 0, wl * 0.985, W * 0.93), base: 1.7, height: 2.9, color: win },
+        { pts: boxPts(ox, 0, wl, W), base: 2.9, height: 3.4, color: shade(d.color, 1.1) },
+        { pts: boxPts(ox, 0, wl * 0.35, W * 0.45), base: 3.4, height: 3.7, color: shade(d.color, 0.8) },
+        { pts: boxPts(ox + wl * 0.62, 0, 1.3, W * 0.7), base: 0.1, height: 0.6, color: wheel },
+        { pts: boxPts(ox - wl * 0.62, 0, 1.3, W * 0.7), base: 0.1, height: 0.6, color: wheel },
+      );
+      if (i < 2) {
+        const mid = ox - pitch / 2; // meio do vão entre este vagão e o seguinte
+        parts.push(
+          { pts: boxPts(mid, 0, gap / 2 + 0.55, W * 0.62), base: 0.7, height: 3.0, color: "#2c2c36" }, // fole
+          { pts: boxPts(mid, 0, gap / 2 + 0.55, 0.22), base: 0.35, height: 0.7, color: "#5a5a66" }, // engate
+        );
+      }
+    }
+    parts.push(
+      { pts: boxPts(L - 0.12, 0, 0.14, W * 0.88), base: 1.5, height: 2.85, color: "#17202c" }, // cabine
+      { pts: boxPts(L - 0.05, -W * 0.6, 0.12, 0.25), base: 1.0, height: 1.5, color: hl },
+      { pts: boxPts(L - 0.05, W * 0.6, 0.12, 0.25), base: 1.0, height: 1.5, color: hl },
+      { pts: boxPts(-L + 0.05, -W * 0.6, 0.12, 0.25), base: 1.0, height: 1.5, color: tl },
+      { pts: boxPts(-L + 0.05, W * 0.6, 0.12, 0.25), base: 1.0, height: 1.5, color: tl },
+    );
+    return parts;
+  }
+  // bicicleta (frente = +x)
+  return [
+    { pts: ellAt(L * 0.68, 0, 0.36, 0.05, 10), base: 0, height: 0.55, color: wheel },
+    { pts: ellAt(-L * 0.68, 0, 0.36, 0.05, 10), base: 0, height: 0.55, color: wheel },
+    { pts: boxPts(0, 0, L * 0.62, 0.05), base: 0.42, height: 0.5, color: d.color },
+    { pts: boxPts(-L * 0.3, 0, 0.05, 0.05), base: 0.42, height: 0.85, color: d.color },
+    { pts: boxPts(-L * 0.32, 0, 0.2, 0.09), base: 0.85, height: 0.93, color: "#1d1d22" },
+    { pts: boxPts(L * 0.62, 0, 0.05, 0.05), base: 0.5, height: 0.98, color: "#555555" },
+    { pts: boxPts(L * 0.62, 0, 0.06, 0.3), base: 0.98, height: 1.05, color: "#333333" },
+    { pts: boxPts(L * 0.74, 0, 0.07, 0.1), base: 0.7, height: 0.88, color: hl },
+    { pts: boxPts(-L * 0.78, 0, 0.05, 0.08), base: 0.55, height: 0.7, color: tl },
+  ];
+}
+
+/** Feixe de luz no chão (só visual) à frente do veículo com os faróis acesos. */
+export function vehicleBeams(d, poleRuntime = new Map()) {
+  if (!vehicleLit(d, poleRuntime)) return null;
+  const L = d.hx, W = d.hy, B = VEHICLE_SPEC[d.type].beam;
+  const cone = (len, sp, o) => ({
+    type: "Feature",
+    properties: { o },
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        placeRing(d, [[L - 0.2, -W * 0.55], [L + len, -W * 0.55 - len * sp], [L + len, W * 0.55 + len * sp], [L - 0.2, W * 0.55]]),
+      ],
+    },
+  });
+  return [cone(B, 0.34, 0.14), cone(B * 0.62, 0.16, 0.16)];
+}
+
+/** Muro/cerca: caminho livre; cada trecho vira um retângulo fino (pontas quadradas), tudo no mesmo objeto. */
+export function wallParts(d) {
+  const hw = (d.w || 1.2) / 2,
+    pts = d.pts || [],
+    out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, y1] = pts[i],
+      [x2, y2] = pts[i + 1];
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1e-6;
+    const ux = (x2 - x1) / len,
+      uy = (y2 - y1) / len;
+    const ax = x1 - ux * hw, ay = y1 - uy * hw, bx = x2 + ux * hw, by = y2 + uy * hw;
+    const nx = -uy * hw, ny = ux * hw;
+    out.push({
+      pts: [[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]],
+      base: 0,
+      height: d.height,
+      color: d.color,
+    });
+  }
+  return out;
+}
+
+export function hutParts(d) {
+  const H = d.height, wallH = H * 0.55, hx = d.hx, hy = d.hy;
+  const roof = shade(d.color, 0.55);
+  const parts = [{ pts: boxPts(0, 0, hx, hy), base: 0, height: wallH, color: d.color }];
+  // telhado de duas águas em degraus (cumeeira ao longo de x)
+  for (let k = 0; k < 3; k++)
+    parts.push({
+      pts: boxPts(0, 0, hx * 1.12, hy * (1.18 - 0.34 * k)),
+      base: wallH + (k * (H - wallH)) / 3,
+      height: wallH + ((k + 1) * (H - wallH)) / 3,
+      color: shade(roof, 1 + 0.07 * k),
+    });
+  parts.push(
+    { pts: boxPts(hx, 0, 0.14, Math.max(0.35, hy * 0.22)), base: 0, height: wallH * 0.78, color: "#3b2414" }, // porta (+x)
+    { pts: boxPts(0, hy, Math.max(0.3, hx * 0.18), 0.12), base: wallH * 0.45, height: wallH * 0.82, color: "#cfe9ff" },
+    { pts: boxPts(0, -hy, Math.max(0.3, hx * 0.18), 0.12), base: wallH * 0.45, height: wallH * 0.82, color: "#cfe9ff" },
+    { pts: boxPts(-hx * 0.5, hy * 0.3, 0.45, 0.45), base: wallH, height: H + 0.7, color: "#6b6b73" }, // chaminé
+  );
+  return parts;
+}
+
+export function campfireParts(d) {
+  const R = Math.max(d.hx, d.hy), rnd = mulberry32(d.seed >>> 0);
+  const parts = [{ pts: ellAt(0, 0, R * 0.5, R * 0.5, 10), base: 0, height: 0.06, color: "#2a2420" }];
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI * 2) / 8 + rnd() * 0.3;
+    parts.push({
+      pts: ellAt(Math.cos(a) * R * 0.88, Math.sin(a) * R * 0.88, R * 0.17, R * 0.15, 6, rnd()),
+      base: 0, height: 0.28 + rnd() * 0.14, color: shade("#8c8c94", 0.85 + rnd() * 0.25),
+    });
+  }
+  const a0 = rnd() * Math.PI;
+  for (let k = 0; k < 4; k++) {
+    const ang = a0 + (k * Math.PI) / 4 * (k % 2 ? 1 : 1) + (k >= 2 ? Math.PI / 2 : 0);
+    parts.push({
+      pts: rotBox(0, 0, R * 0.62, R * 0.09, ang),
+      base: k >= 2 ? 0.26 : 0, height: k >= 2 ? 0.5 : 0.26,
+      color: shade(d.color, 0.85 + (k % 2) * 0.25),
+    });
+  }
+  return parts;
+}
+
+/** Chamas (camada própria, atualizada a ~10 Hz só quando há fogueiras). */
+export function fireFeatures(d, t) {
+  const R = Math.max(d.hx, d.hy), sc = R / 1.3;
+  const ph = Math.abs(d.cx * 1e5) % 6.28;
+  const fl = (k) => 0.78 + 0.22 * Math.sin(t * (7 + k * 2.3) + ph * (1 + k)) + 0.08 * Math.sin(t * 13 + ph + k);
+  return [
+    [0.4, "#ff6a1a", 1.5, 0],
+    [0.28, "#ffa81f", 1.2, 1],
+    [0.15, "#fff0a0", 0.8, 2],
+  ].map(([rf, color, hh, k]) => {
+    const r = R * rf, ox = 0.1 * Math.sin(t * 5 + k + ph) * sc, oy = 0.1 * Math.cos(t * 4.3 + k) * sc;
+    return {
+      type: "Feature",
+      properties: { color, base: 0.3, height: 0.3 + hh * sc * fl(k) },
+      geometry: { type: "Polygon", coordinates: [placeRing(d, ellAt(ox, oy, r, r, 8, k * 0.4))] },
+    };
+  });
+}
+
+/**
+ * Atualiza a camada de chamas das fogueiras.
+ * Original (seção 5a): lia `mapLoaded`, `map` e `state` globais e
+ * guardava `fireHad` num `let` do módulo. Aqui o estado do
+ * "já tinha fogo" vive no objeto `fire` passado pelo chamador
+ * (runtime de `createDrawings()`), e o mapa vem de `runtime.map`
+ * ou de `hooks.fireSource`/`hooks.map`. Sem mapa carregado, não
+ * faz nada — igual ao original.
+ */
+export function tickFire({ state, runtime = {}, hooks = {}, fire = null }, now) {
+  const mapLoaded = runtime.mapLoaded || false;
+  if (!mapLoaded) return;
+  const map = hooks.map || runtime.map;
+  const src = hooks.fireSource || (map && typeof map.getSource === "function" ? map.getSource("fire-source") : null);
+  if (!src) return;
+  const st = fire || { had: false };
+  const list = state.drawings.filter((d) => d.type === "campfire");
+  if (!list.length) {
+    if (st.had) {
+      st.had = false;
+      src.setData(EMPTY_FC);
+    }
+    return;
+  }
+  st.had = true;
+  const zoom = hooks.getZoom ? hooks.getZoom() : map && typeof map.getZoom === "function" ? map.getZoom() : 99;
+  if (zoom < 15) return;
+  const t = now / 1000;
+  src.setData(fcOf(list.flatMap((d) => fireFeatures(d, t))));
+}
+
+/** Palmeira: tronco curvado em 3 segmentos + coroa de folhas (2 níveis + pontas caídas) + cocos. */
+export function palmParts(d) {
+  const H = d.height, R = Math.max(d.hx, d.hy), rnd = mulberry32(d.seed >>> 0);
+  const u = H / 9;
+  const tr = clamp(H * 0.035, 0.2, 0.7);
+  const la = rnd() * Math.PI * 2, lean = H * 0.1;
+  const off = (t) => [Math.cos(la) * lean * t * t, Math.sin(la) * lean * t * t];
+  const parts = [];
+  const segs = [[0, 0.36, 0], [0.34, 0.68, 0.45], [0.66, 0.93, 0.8]];
+  segs.forEach(([b, t, o], i) => {
+    const [ox, oy] = off(o);
+    parts.push({ pts: ellAt(ox, oy, tr * (1 - 0.13 * i), tr * (1 - 0.13 * i), 8), base: b * H, height: t * H, color: i % 2 ? "#9b7a50" : "#8b6a43" });
+  });
+  const H0 = H * 0.93, [cx, cy] = off(1);
+  parts.push({ pts: ellAt(cx, cy, tr * 1.7, tr * 1.7, 8), base: Math.max(0.05, H0 - 0.5 * u), height: H0 + 0.1 * u, color: "#5b3a1e" }); // cocos
+  const n = 8, a0 = rnd() * Math.PI;
+  for (let k = 0; k < n; k++) {
+    const ang = a0 + (k * Math.PI * 2) / n + (rnd() - 0.5) * 0.25;
+    const Lf = R * (0.92 + rnd() * 0.2);
+    const upper = k % 2 === 0;
+    const col = shade(d.color, upper ? 1.15 : 0.82);
+    const c = Math.cos(ang), s = Math.sin(ang);
+    const place = (loc) => loc.map(([x, y]) => [cx + x * c - y * s, cy + x * s + y * c]);
+    const w0 = R * 0.1, w1 = R * 0.26;
+    const b = Math.max(0.05, H0 - (upper ? 0.15 : 0.7) * u);
+    parts.push({
+      pts: place([[0, -w0], [Lf * 0.38, -w1], [Lf * 0.78, -w1 * 0.6], [Lf, 0], [Lf * 0.78, w1 * 0.6], [Lf * 0.38, w1], [0, w0]]),
+      base: b, height: b + 0.42 * u, color: col, sway: 3,
+    });
+    const tb = Math.max(0.05, H0 - (upper ? 1.35 : 1.9) * u); // ponta caída
+    parts.push({
+      pts: place([[Lf * 0.6, -w1 * 0.7], [Lf * 1.04, 0], [Lf * 0.6, w1 * 0.7]]),
+      base: tb, height: tb + 0.4 * u, color: shade(col, 0.9), sway: 3,
+    });
+  }
+  parts.push({ pts: ellAt(cx, cy, R * 0.14, R * 0.14, 8), base: H0 + 0.1 * u, height: H0 + 0.5 * u, color: shade(d.color, 1.3), sway: 3 });
+  return parts;
+}
+
+/** Mato: tufos em estrela sobre uma mancha escura. Baixo / médio / alto mudam altura, tamanho e quantidade. */
+export function grassParts(d) {
+  const rnd = mulberry32(d.seed >>> 0);
+  const n = { grassL: 9, grassM: 11, grassH: 14 }[d.type];
+  const rBase = { grassL: 0.55, grassM: 0.5, grassH: 0.4 }[d.type] * (Math.max(d.hx, d.hy) / 3);
+  const sway = d.type === "grassL" ? 0 : 4;
+  const parts = [
+    { pts: ellAt(0, 0, d.hx, d.hy, 10, rnd()), base: 0, height: Math.min(0.12, d.height * 0.3), color: shade(d.color, 0.7) },
+  ];
+  for (let i = 0; i < n; i++) {
+    const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * 0.85;
+    const px = Math.cos(a) * d.hx * rr, py = Math.sin(a) * d.hy * rr;
+    const r = rBase * (0.7 + rnd() * 0.6), spikes = 5, rot = rnd() * Math.PI;
+    const pts = [];
+    for (let k = 0; k < spikes * 2; k++) {
+      const ang = rot + (k * Math.PI) / spikes;
+      const q = k % 2 ? r * 0.38 : r;
+      pts.push([px + Math.cos(ang) * q, py + Math.sin(ang) * q]);
+    }
+    const h = Math.max(0.1, d.height * (0.5 + rnd() * 0.5));
+    parts.push({ pts, base: 0, height: h, color: shade(d.color, 0.85 + rnd() * 0.3), sway });
+  }
+  return parts;
+}
+
+export function objectFeatures(d, poleRuntime = new Map()) {
+  const preview = d.id === "preview";
+  return objectParts(d, poleRuntime).map((p, i) => ({
+    type: "Feature",
+    properties: {
+      id: d.id,
+      base: preview ? 0 : p.base,
+      height: preview ? 1 : p.height,
+      color: p.color,
+      // copas das árvores construídas balançam com a ventania (1 = baixa, 2 = alta; 3 = palmeira; 4 = mato)
+      sway: preview ? 0 : p.sway || (d.type === "tree" && i > 0 ? i : 0),
+      tier: d.alpha || 0,
+    },
+    geometry: { type: "Polygon", coordinates: [placeRing(d, p.pts)] },
+  }));
+}
+
+export function outlinePts(d) {
+  if (d.type === "pole") {
+    const r = Math.max(poleRadius(d) * 3, 2.5);
+    return ellipsePts(r, r, 16);
+  }
+  if (["rock", "tree", "palm", "campfire", "grassL", "grassM", "grassH"].includes(d.type)) return ellipsePts(d.hx, d.hy, 20);
+  if (d.type === "wall") return [...d.pts, ...d.pts.slice(0, -1).reverse()];
+  return localRing(d);
+}
+export const outlineRing = (d) => placeRing(d, outlinePts(d));
+export const lineFC = (ring) => ({
+  type: "FeatureCollection",
+  features: [
+    { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: ring } },
+  ],
+});
+
+export default sanitizeObject;
