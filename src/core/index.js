@@ -3,14 +3,18 @@
  * PR 1 (Config + Geo + Estado + Store) + PR 2 (Mapa / GeoJSON / Névoa / Árvores)
  * + PR 3 (Entidades: estruturas, postes e veículos)
  * + PR 4 (Tokens + Pins)
+ * + PR 5 (UI de construção/edição + Seção 9)
  *
  * Barrel: re-exporta Config + Geo + Estado + Store + Mapa + Entidades
- * para o `main.js` futuro (PR 7+). Importar daqui é o mesmo que importar
+ * + UI para o `main.js` futuro (PR 7+). Importar daqui é o mesmo que importar
  * de cada módulo — não há lógica nova neste arquivo.
  *
  * Atualização do PR 4: acrescenta `history.js` (undo/redo dos
- * movimentos, seção 7). O restante é idêntico ao arquivo do
- * PR 3, que está na main.
+ * movimentos, seção 7).
+ *
+ * Atualização do PR 5: acrescenta o barrel de `src/ui/` (construção,
+ * gizmo, iniciativa, hover, minimapa). O restante é idêntico ao arquivo
+ * do PR 4, que está na main.
  */
 
 "use strict";
@@ -26,6 +30,7 @@ export * from "./store.js";
 export * from "./history.js";
 export * from "../map/index.js";
 export * from "../entities/index.js";
+export * from "../ui/index.js";
 // `MAX_OBJECTS` existe nos dois lugares com o MESMO valor (800):
 // em `config/constants.js` (PR 1, só referência) e em
 // `entities/specs.js` (PR 3, o valor real, onde o original o usava).

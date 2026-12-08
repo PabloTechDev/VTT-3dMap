@@ -1,0 +1,336 @@
+/**
+ * Xandre — tests/fakes.mjs (PR 5)
+ *
+ * Fakes de DOM/MapLibre e um `makeCtx()` que monta a mesa inteira
+ * com os módulos reais dos PRs 1–5, para os testes do PR 5.
+ * Nada disto vai para o jogo — só para os testes Node.
+ */
+
+import { getRegion } from "../src/config/regions.js";
+import { createGeo } from "../src/core/geo.js";
+import { createState, createRuntime } from "../src/core/state.js";
+import { createStore, createMemoryStorage } from "../src/core/store.js";
+import { sanitizeObject } from "../src/entities/objects.js";
+import { isVehicle, MAX_OBJECTS } from "../src/entities/specs.js";
+import { createPoleRuntime, createPoles } from "../src/entities/poles.js";
+import { createDrawings } from "../src/entities/drawings.js";
+import { createVehicles } from "../src/entities/vehicles.js";
+import { createFog } from "../src/map/fog.js";
+import { createTokens } from "../src/entities/tokens.js";
+import { createPins } from "../src/entities/pins.js";
+import { createGizmo, hitFootprint } from "../src/ui/gizmo.js";
+import { createBuild } from "../src/ui/build.js";
+import { createInitiative } from "../src/ui/initiative.js";
+import { createMinimap } from "../src/ui/minimap.js";
+import { createWind } from "../src/map/wind.js";
+import { createHover } from "../src/ui/hover.js";
+
+export class FakeEl {
+  constructor(tag = "div") {
+    this.tagName = tag.toUpperCase();
+    this.style = {};
+    this.className = "";
+    this.hidden = false;
+    this.textContent = "";
+    this.innerHTML = "";
+    this.value = "";
+    this.checked = false;
+    this.title = "";
+    this.dataset = {};
+    this.attributes = {};
+    this.listeners = {};
+    this.children = [];
+    this.firstChild = { style: {} };
+    this._label = { hidden: false };
+  }
+  addEventListener(type, fn) {
+    (this.listeners[type] ||= []).push(fn);
+  }
+  removeEventListener(type, fn) {
+    if (!this.listeners[type]) return;
+    this.listeners[type] = this.listeners[type].filter((f) => f !== fn);
+  }
+  fire(type, ev = {}) {
+    for (const fn of this.listeners[type] || []) fn({ ...ev, target: this, currentTarget: this });
+  }
+  setAttribute(k, v) { this.attributes[k] = String(v); }
+  getAttribute(k) { return this.attributes[k]; }
+  closest() { return this._label; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
+  setPointerCapture() {}
+  blur() { this._blurred = true; }
+  get classList() {
+    const self = this;
+    return {
+      toggle(name, force) {
+        const has = self._classes?.has(name);
+        const on = force !== undefined ? force : !has;
+        if (!self._classes) self._classes = new Set();
+        if (on) self._classes.add(name); else self._classes.delete(name);
+      },
+      add(name) { (self._classes ||= new Set()).add(name); },
+      remove(name) { self._classes?.delete(name); },
+      contains(name) { return !!self._classes?.has(name); },
+    };
+  }
+}
+
+export class FakeWindow {
+  constructor() { this.listeners = {}; }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  removeEventListener(type, fn) {
+    if (!this.listeners[type]) return;
+    this.listeners[type] = this.listeners[type].filter((f) => f !== fn);
+  }
+  fire(type, ev = {}) {
+    for (const fn of this.listeners[type] || []) fn({ ...ev, target: this });
+  }
+}
+
+/** Contexto 2D falso: grava as operações para os testes do minimapa. */
+export class FakeContext {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ops = [];
+    this._fillStyle = "#000000";
+    this._strokeStyle = "#000000";
+    this._lineWidth = 1;
+  }
+  set fillStyle(v) { this._fillStyle = v; }
+  get fillStyle() { return this._fillStyle; }
+  set strokeStyle(v) { this._strokeStyle = v; }
+  get strokeStyle() { return this._strokeStyle; }
+  set lineWidth(v) { this._lineWidth = v; }
+  get lineWidth() { return this._lineWidth; }
+  fillRect(x, y, w, h) { this.ops.push({ op: "fillRect", x, y, w, h, style: this._fillStyle }); }
+  clearRect(x, y, w, h) { this.ops.push({ op: "clearRect", x, y, w, h }); }
+  beginPath() { this.ops.push({ op: "beginPath" }); }
+  moveTo(x, y) { this.ops.push({ op: "moveTo", x, y }); }
+  lineTo(x, y) { this.ops.push({ op: "lineTo", x, y }); }
+  closePath() { this.ops.push({ op: "closePath" }); }
+  arc(x, y, r, start, end) { this.ops.push({ op: "arc", x, y, r, start, end }); }
+  fill() { this.ops.push({ op: "fill", style: this._fillStyle }); }
+  stroke() { this.ops.push({ op: "stroke", style: this._strokeStyle, lineWidth: this._lineWidth }); }
+  strokeRect(x, y, w, h) { this.ops.push({ op: "strokeRect", x, y, w, h, style: this._strokeStyle }); }
+  setLineDash(d) { this.ops.push({ op: "setLineDash", dash: d }); }
+  save() { this.ops.push({ op: "save" }); }
+  restore() { this.ops.push({ op: "restore" }); }
+}
+
+export class FakeCanvas {
+  constructor(width = 100, height = 100) {
+    this.width = width;
+    this.height = height;
+    this.ctx = new FakeContext(this);
+  }
+  getContext() { return this.ctx; }
+}
+
+export class FakeDocument {
+  constructor() {
+    this.els = new Map();
+    this.activeElement = null;
+    this.drawButtons = [];
+  }
+  getElementById(id) {
+    if (!this.els.has(id)) this.els.set(id, new FakeEl());
+    return this.els.get(id);
+  }
+  createElement(tag) { return new FakeEl(tag); }
+  querySelectorAll(sel) {
+    if (sel === "[data-draw]") return this.drawButtons;
+    return [];
+  }
+}
+
+export class FakeSource {
+  constructor() { this.data = null; this.sets = 0; }
+  setData(d) { this.data = d; this.sets++; }
+}
+
+export class FakeMarker {
+  constructor(el, opts = {}) {
+    this.el = el;
+    this.opts = opts;
+    this.lngLat = opts.lngLat || null;
+    this.removed = false;
+  }
+  setLngLat(ll) { this.lngLat = ll; return this; }
+  addTo() { return this; }
+  remove() { this.removed = true; }
+}
+
+export class FakeMap {
+  constructor() {
+    this.sources = new Map();
+    this.layers = new Set();
+    this.paint = {};
+    this.layout = {};
+    this.light = null;
+    this.styleLayers = [];
+    this.dragPanDisabled = 0;
+    this.dragPanEnabled = 0;
+    this.easeToCalls = [];
+    this.bearing = -15;
+    this.zoom = 15;
+    this.pitch = 55;
+    this.center = { lat: -23.6575, lng: -46.62 };
+    this.dragPan = {
+      disable: () => { this.dragPanDisabled++; },
+      enable: () => { this.dragPanEnabled++; },
+    };
+  }
+  getSource(name) {
+    if (!this.sources.has(name)) this.sources.set(name, new FakeSource());
+    return this.sources.get(name);
+  }
+  getLayer(id) { return this.layers.has(id); }
+  setPaintProperty(layer, prop, value) { (this.paint[layer] ||= {})[prop] = value; }
+  setLayoutProperty(layer, prop, value) { (this.layout[layer] ||= {})[prop] = value; }
+  setLight(light) { this.light = light; }
+  getStyle() { return { layers: this.styleLayers }; }
+  getCanvas() { return { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) }; }
+  project([lng, lat]) {
+    // Como no mapa real: x cresce para leste, y cresce para o sul.
+    return { x: (lng + 46.6345) * 100000, y: (-23.6358 - lat) * 100000 };
+  }
+  unproject([x, y]) {
+    return { lng: x / 100000 - 46.6345, lat: -23.6358 - y / 100000 };
+  }
+  getCenter() { return this.center; }
+  getZoom() { return this.zoom; }
+  getPitch() { return this.pitch; }
+  getBearing() { return this.bearing; }
+  easeTo(opts) { this.easeToCalls.push(opts); }
+  getBounds() {
+    return {
+      getWest: () => -46.63, getSouth: () => -23.67,
+      getEast: () => -46.61, getNorth: () => -23.64,
+      getCenter: () => ({ lng: -46.62, lat: -23.6575 }),
+    };
+  }
+  queryRenderedFeatures() { return []; }
+  on() {}
+}
+
+/** Evento de mapa falso (mousemove / click / mousedown). */
+export function mapEvent(overrides = {}) {
+  return {
+    point: { x: 400, y: 300 },
+    lngLat: { lng: -46.62, lat: -23.6575 },
+    originalEvent: {
+      button: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+      clientX: 400, clientY: 300,
+      preventDefault() {}, stopPropagation() {},
+    },
+    ...overrides,
+  };
+}
+
+export function token(id, over = {}) {
+  return {
+    id, name: `Token ${id}`, stand: "", type: "player", color: "#8f63d9",
+    size: "M", image: "", initiative: true, freeCoords: null,
+    range: 50, vision: 3, col: 10, row: 10, inCar: null, ...over,
+  };
+}
+
+export function rectObj(id, over = {}) {
+  return {
+    id, type: "rect", cx: -46.62, cy: -23.6575, hx: 10, hy: 8, rot: 0,
+    fx: 1, fy: 1, height: 12, color: "#6f5a8d", alpha: 0, ...over,
+  };
+}
+
+/**
+ * Monta a mesa com os módulos reais. `now` é o relógio injetado
+ * (o teste avança `ctx.clock.now` para testar throttles).
+ * `hooks.setTimeout` roda na hora (debounce de 16 ms do
+ * `refreshDrawings` vira síncrono nos testes).
+ */
+export function makeCtx() {
+  const region = getRegion("diadema");
+  const geo = createGeo(region);
+  const state = createState(region);
+  const runtime = createRuntime(region);
+  runtime.mapLoaded = true;
+  // Rascunho de pin (o `endPlacing` do PR 4 escreve `coords` nele;
+  // no jogo ele nasce em `openPinDialog`, antes do placing).
+  runtime.pinDraft = { id: null, name: "Pin de teste", desc: "", icon: "pin", color: "#d9ab3a", gmOnly: false };
+  const map = new FakeMap();
+  runtime.map = map;
+  const doc = new FakeDocument();
+  const fakeWindow = new FakeWindow();
+  const getEl = (id) => doc.getElementById(id);
+  const clock = { now: 100000 };
+  const calls = { persist: 0, persistSoon: 0, notify: [], status: [], renderTokenList: 0, drawMinimap: 0 };
+  const hooks = {
+    document: doc,
+    window: fakeWindow,
+    getEl,
+    map,
+    now: () => clock.now,
+    setTimeout: (fn) => { fn(); return 0; },
+    notify: (m, v) => calls.notify.push([m, v || ""]),
+    setStatus: (t) => calls.status.push(t),
+    createMarker: (el, opts) => new FakeMarker(el, opts),
+  };
+  const storage = createMemoryStorage();
+  const store = createStore({
+    state, geo, region,
+    deps: { sanitizeObject, isVehicle, maxObjects: MAX_OBJECTS },
+    storage,
+    hooks: { notify: hooks.notify, onBroadcast: () => {}, saveInfoEl: doc.getElementById("save-info") },
+  });
+  // O store real gravaria no storage; nos testes da UI, contar
+  // chamadas basta — mas manter o store real ligado prova a
+  // integração (persistState de verdade).
+  const realPersist = store.persistState.bind(store);
+  store.persistState = () => { calls.persist++; return realPersist(); };
+  // persistSoon real agendaria um timer de 300 ms (o processo de
+  // teste ficaria vivo e o contador mudaria depois); nos testes
+  // basta contar as chamadas, sem agendar.
+  store.persistSoon = () => { calls.persistSoon++; };
+
+  const poleRuntime = createPoleRuntime();
+  const poles = createPoles({ state, geo, runtime, poleRuntime, hooks });
+  const fog = createFog({ state, geo, runtime, hooks });
+  const drawings = createDrawings({ state, geo, runtime, poleRuntime, poles, hooks });
+  const vehicles = createVehicles({ state, geo, runtime, poleRuntime, fog, poles, hooks });
+  const tokens = createTokens({ state, geo, region, runtime, fog, poles, vehicles, store, hooks });
+  const pins = createPins({ state, geo, region, runtime, hooks });
+  const gizmo = createGizmo({ state, geo, runtime, drawings, poles, store, hooks });
+  const build = createBuild({ state, geo, runtime, drawings, poles, vehicles, gizmo, store, hooks });
+  const initiative = createInitiative({ state, geo, runtime, tokens, hooks });
+  const minimap = createMinimap({ state, geo, runtime, hooks });
+  const wind = createWind({ state, geo, runtime, drawings, poles, hooks });
+  const hover = createHover({ state, geo, runtime, fog, tokens, vehicles, build, gizmo, pins, store, hooks });
+
+  // Ligações cruzadas (o `main.js` do PR 7 fará o mesmo).
+  hooks.moveTokenToCell = tokens.moveTokenToCell;
+  hooks.pushHistory = tokens.pushHistory;
+  hooks.selectObject = gizmo.selectObject;
+  hooks.setObjSelection = gizmo.setObjSelection;
+  hooks.hitFootprint = hitFootprint;
+  hooks.selectToken = tokens.selectToken;
+  hooks.getSelectedToken = tokens.getSelectedToken;
+  hooks.updateTokenVisibility = tokens.updateTokenVisibility;
+  hooks.updatePinVisibility = pins.updatePinVisibility;
+  hooks.renderTokenList = () => { calls.renderTokenList++; };
+  hooks.drawMinimap = () => { calls.drawMinimap++; minimap.drawMinimap(); };
+  hooks.renderInitiative = initiative.renderInitiative;
+  hooks.clearHoverHelpers = hover.clearHoverHelpers;
+  hooks.clearGizmo = gizmo.clearGizmo;
+  hooks.closeWheel = gizmo.closeWheel;
+  hooks.refreshSelectionOutline = gizmo.refreshSelectionOutline;
+  hooks.syncBuildUI = build.syncBuildUI;
+  hooks.syncCarBadges = vehicles.syncCarBadges;
+  hooks.refreshCars = vehicles.refreshCars;
+  hooks.updateStandRange = tokens.updateStandRange;
+
+  return {
+    region, geo, state, runtime, map, doc, fakeWindow, getEl, clock, calls, hooks,
+    store, storage, poleRuntime, poles, fog, drawings, vehicles,
+    tokens, pins, gizmo, build, initiative, minimap, wind, hover,
+  };
+}

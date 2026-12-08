@@ -1,0 +1,772 @@
+/**
+ * Xandre — src/ui/build.js
+ * PR 5 (UI de construção/edição + Seção 9)
+ *
+ * Construção de estruturas, extraída VERBATIM da seção 5a de
+ * `mapa3d.js` (linhas 1828–1930, 1931–1977, 2341–2575 e
+ * 2576–2687, `bindBuildEvents`): `makeShape`, `makeWallObj`,
+ * `wallLenM`, `placePointObject`, `deleteObject`,
+ * `deleteSelectedObjects`, `duplicateSelected`, `setDrawMode`,
+ * `cancelBuildDrag`, `beginDraw`, `updateDraw`, `finishDraw`,
+ * `updateBuildHover`, `handleBuildClick`, `handleBuildKey`,
+ * `syncBuildUI` e `bindBuildEvents`.
+ *
+ * O que era global virou argumento/closure de
+ * `createBuild({ state, geo, runtime, drawings, poles, vehicles,
+ * gizmo, store, hooks })`:
+ * - `makeShape`/`makeWallObj`/`wallLenM` são funções puras e
+ *   exportadas (o id novo e o aleatório entram por injeção).
+ * - `viewRot()` vive em `gizmo.js` (PR 5); aqui ele é lido de
+ *   `gizmo.viewRot` quando o factory do gizmo é passado, senão
+ *   de `hooks.viewRot`, senão do mapa (`hooks.map`/`runtime.map`).
+ * - `selectObject`/`setObjSelection`/`pickObject`/`setObjHover`/
+ *   `clearHoverHelpers` vivem no gizmo / no hover (PR 5): são
+ *   lidos de `gizmo` (caixa mutável, preenchida pelo `main.js`
+ *   depois — mesmo padrão de `vehiclesBox` no PR 4) ou de
+ *   `hooks.*`, a cada chamada, nunca fotografados na criação.
+ * - `refreshDrawings()` vem de `drawings` (PR 3) ou de
+ *   `hooks.refreshDrawings`; `updatePoleLighting()` de `poles`
+ *   (PR 3) ou de `hooks.updatePoleLighting`; `releasePassengers`
+ *   de `vehicles` (PR 3) ou de `hooks.releasePassengers`.
+ * - `persistState()` vem de `store` (PR 1, `createStore()`) ou
+ *   de `hooks.persistState`; `persistSoon()` é o do `store` —
+ *   NÃO é duplicado aqui (o `persistSoon` local das linhas
+ *   2334–2337 do original já vivia no PR 1).
+ * - `setStatus`/`showToast` (→ `notify`) são hooks (PR 6).
+ * - `setTokenSelection`/`finishBoxSelect`/`driveKeys` vêm de
+ *   `vehicles` (PR 3) ou de `hooks.*`.
+ * - `document`/`window` passam por `hooks.document`/
+ *   `hooks.window` (default: os globais quando existem; sem
+ *   eles, `bindBuildEvents` não faz nada) e o relógio por
+ *   `hooks.now` (default `performance.now()`).
+ *
+ * A caixa de seleção de estruturas (`boxSel` com `objs: true`)
+ * era UM global compartilhado com a caixa de tokens do PR 3
+ * (`vehicles.js`): este factory guarda a sua própria caixa e
+ * expõe `updateBoxSelect`/`finishBoxSelect` para ela — o
+ * `handleMouseMove`/`finishMeasure` do hover (PR 5) drena as
+ * duas caixas, nesta ordem: veículos, depois construção. Só uma
+ * das duas está ativa por vez, como no original.
+ */
+
+"use strict";
+
+import { clamp, $ } from "../core/utils.js";
+import {
+  CELL_METERS,
+  METERS_PER_DEG_LAT,
+  METERS_PER_DEG_LON,
+} from "../config/constants.js";
+import {
+  BUILD_STATUS,
+  MAX_OBJECTS,
+  MIN_HALF,
+  OBJ_COLOR,
+  OBJ_DEF_H,
+  OBJ_LABEL,
+  PATH_MODES,
+  POINT_MODES,
+  SHAPE_MODES,
+  VEHICLE_SPEC,
+  isVehicle,
+} from "../entities/specs.js";
+import {
+  getObject as getObjectFromState,
+  newObjId as newObjIdDefault,
+  poleRadius,
+} from "../entities/objects.js";
+
+/**
+ * Cria uma forma arrastada (retângulo/círculo/triângulo/prédio).
+ * Pura — o id e o aleatório entram por injeção para os testes
+ * não dependerem de `Date.now()`/`Math.random()`.
+ * O arrasto é medido nos eixos da tela (giro = câmera), não nos
+ * eixos leste/norte.
+ */
+export function makeShape(type, a, b, preview = false, rot = 0, opts = {}) {
+  const newObjId = opts.newObjId || newObjIdDefault;
+  const randomFn = opts.random || Math.random;
+  const dxm = (b[0] - a[0]) * METERS_PER_DEG_LON,
+    dym = (b[1] - a[1]) * METERS_PER_DEG_LAT;
+  const o = {
+    id: preview ? "preview" : newObjId(),
+    type,
+    rot,
+    fx: 1,
+    fy: 1,
+    height: type === "building" ? 24 : 12,
+    color: OBJ_COLOR[type],
+  };
+  if (type === "building") o.seed = Math.floor(randomFn() * 4294967295);
+  if (type === "circle") {
+    const r = Math.hypot(dxm, dym);
+    Object.assign(o, { cx: a[0], cy: a[1], hx: r, hy: r });
+  } else {
+    const c = Math.cos(rot),
+      sn = Math.sin(rot);
+    const u = dxm * c + dym * sn,
+      v = -dxm * sn + dym * c;
+    Object.assign(o, {
+      cx: (a[0] + b[0]) / 2,
+      cy: (a[1] + b[1]) / 2,
+      hx: Math.abs(u) / 2,
+      hy: Math.abs(v) / 2,
+      fx: u >= 0 ? 1 : -1,
+      fy: v >= 0 ? 1 : -1,
+    });
+  }
+  return o;
+}
+
+/**
+ * Muro/cerca a partir do caminho do mouse (lng/lat): o centro é
+ * o meio da caixa; os pontos ficam em metros locais. Pura.
+ */
+export function makeWallObj(path, preview = false, opts = {}) {
+  const newObjId = opts.newObjId || newObjIdDefault;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of path) {
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const pts = path.map(([x, y]) => [(x - cx) * METERS_PER_DEG_LON, (y - cy) * METERS_PER_DEG_LAT]);
+  return {
+    id: preview ? "preview" : newObjId(),
+    type: "wall", cx, cy, rot: 0, fx: 1, fy: 1,
+    hx: Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[0]))),
+    hy: Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[1]))),
+    height: OBJ_DEF_H.wall, color: OBJ_COLOR.wall, w: 1.2, alpha: 0, pts,
+  };
+}
+
+/** Comprimento de um caminho em metros. Pura. */
+export const wallLenM = (path) => {
+  let s = 0;
+  for (let i = 1; i < path.length; i++)
+    s += Math.hypot((path[i][0] - path[i - 1][0]) * METERS_PER_DEG_LON, (path[i][1] - path[i - 1][1]) * METERS_PER_DEG_LAT);
+  return s;
+};
+
+export function createBuild({
+  state,
+  geo,
+  runtime = {},
+  drawings = null,
+  poles = null,
+  vehicles = null,
+  gizmo = null,
+  store = null,
+  hooks = {},
+} = {}) {
+  if (!state || !geo) {
+    throw new Error("createBuild({ state, geo }): state e geo são obrigatórios.");
+  }
+
+  // --- resolvers (lidos a cada chamada; ver cabeçalho) -------------------
+  const nowFn =
+    hooks.now || (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
+  const setTimeoutFn = hooks.setTimeout || ((fn, ms) => setTimeout(fn, ms));
+  const notify =
+    hooks.notify || ((message, variant = "") => console.warn(`[toast ${variant}] ${message}`));
+  const setStatus = hooks.setStatus || (() => {});
+  const doc =
+    hooks.document !== undefined
+      ? hooks.document
+      : typeof document !== "undefined"
+        ? document
+        : null;
+  const win =
+    hooks.window !== undefined
+      ? hooks.window
+      : typeof window !== "undefined"
+        ? window
+        : null;
+  const getEl = hooks.getEl || $;
+  const map = () => hooks.map || runtime.map || null;
+  const getObject = (id) => getObjectFromState(state, id);
+  const newObjId = hooks.newObjId || newObjIdDefault;
+  const randomFn = hooks.random || Math.random;
+  const viewRot = () => {
+    if (gizmo && typeof gizmo.viewRot === "function") return gizmo.viewRot();
+    if (typeof hooks.viewRot === "function") return hooks.viewRot();
+    const m = map();
+    if (m && typeof m.getBearing === "function") {
+      const r = -(m.getBearing() * Math.PI) / 180;
+      return Math.atan2(Math.sin(r), Math.cos(r));
+    }
+    return 0;
+  };
+  const refreshDrawings = (preview = null) => {
+    if (drawings && typeof drawings.refreshDrawings === "function") return drawings.refreshDrawings(preview);
+    if (typeof hooks.refreshDrawings === "function") return hooks.refreshDrawings(preview);
+  };
+  const updatePoleLighting = () => {
+    if (poles && typeof poles.updatePoleLighting === "function") return poles.updatePoleLighting();
+    if (typeof hooks.updatePoleLighting === "function") return hooks.updatePoleLighting();
+  };
+  const persistState = () => {
+    if (store && typeof store.persistState === "function") return store.persistState();
+    if (typeof hooks.persistState === "function") return hooks.persistState();
+  };
+  const persistSoon = () => {
+    if (store && typeof store.persistSoon === "function") return store.persistSoon();
+    if (typeof hooks.persistSoon === "function") return hooks.persistSoon();
+    persistState();
+  };
+  const releasePassengers = (car) => {
+    if (vehicles && typeof vehicles.releasePassengers === "function") return vehicles.releasePassengers(car);
+    if (typeof hooks.releasePassengers === "function") return hooks.releasePassengers(car);
+  };
+  const selectObject = (id) => {
+    if (gizmo && typeof gizmo.selectObject === "function") return gizmo.selectObject(id);
+    if (typeof hooks.selectObject === "function") return hooks.selectObject(id);
+  };
+  const setObjSelection = (ids, primary = null) => {
+    if (gizmo && typeof gizmo.setObjSelection === "function") return gizmo.setObjSelection(ids, primary);
+    if (typeof hooks.setObjSelection === "function") return hooks.setObjSelection(ids, primary);
+  };
+  const selectedObjects = () => {
+    if (gizmo && typeof gizmo.selectedObjects === "function") return gizmo.selectedObjects();
+    if (typeof hooks.selectedObjects === "function") return hooks.selectedObjects();
+    return state.selectedObjectIds.map(getObject).filter(Boolean);
+  };
+  const pickObject = (point, lngLat) => {
+    if (gizmo && typeof gizmo.pickObject === "function") return gizmo.pickObject(point, lngLat);
+    if (typeof hooks.pickObject === "function") return hooks.pickObject(point, lngLat);
+    return null;
+  };
+  const setObjHover = (d, mode) => {
+    if (gizmo && typeof gizmo.setObjHover === "function") return gizmo.setObjHover(d, mode);
+    if (typeof hooks.setObjHover === "function") return hooks.setObjHover(d, mode);
+  };
+  const clearHoverHelpers = () => {
+    if (typeof hooks.clearHoverHelpers === "function") return hooks.clearHoverHelpers();
+  };
+  const setTokenSelection = (ids) => {
+    if (vehicles && typeof vehicles.setTokenSelection === "function") return vehicles.setTokenSelection(ids);
+    if (typeof hooks.setTokenSelection === "function") return hooks.setTokenSelection(ids);
+  };
+  const finishBoxSelectTokens = () => {
+    if (vehicles && typeof vehicles.finishBoxSelect === "function") return vehicles.finishBoxSelect();
+    if (typeof hooks.finishBoxSelect === "function") return hooks.finishBoxSelect();
+    return false;
+  };
+  const driveKeysSet = () => {
+    if (vehicles && vehicles._debug && vehicles._debug.driveKeys) return vehicles._debug.driveKeys;
+    if (hooks.driveKeys instanceof Set) return hooks.driveKeys;
+    return null;
+  };
+
+  // --- caixa de seleção de estruturas (ver cabeçalho) --------------------
+  let boxSel = null;
+  function updateBoxSelect(e) {
+    if (!boxSel) return false;
+    boxSel.x1 = e.originalEvent.clientX;
+    boxSel.y1 = e.originalEvent.clientY;
+    const el = hooks.selBoxEl !== undefined ? hooks.selBoxEl : doc ? getEl("sel-box") : null;
+    if (el) {
+      el.hidden = false;
+      el.style.left = `${Math.min(boxSel.x0, boxSel.x1)}px`;
+      el.style.top = `${Math.min(boxSel.y0, boxSel.y1)}px`;
+      el.style.width = `${Math.abs(boxSel.x1 - boxSel.x0)}px`;
+      el.style.height = `${Math.abs(boxSel.y1 - boxSel.y0)}px`;
+    }
+    return true;
+  }
+  function finishBoxSelect() {
+    if (!boxSel) return false;
+    const b = boxSel;
+    boxSel = null;
+    const el = hooks.selBoxEl !== undefined ? hooks.selBoxEl : doc ? getEl("sel-box") : null;
+    if (el) el.hidden = true;
+    const m = map();
+    if (m && m.dragPan) m.dragPan.enable();
+    const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1);
+    const y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+    if (x1 - x0 < 5 && y1 - y0 < 5) return true; // foi só um clique
+    if (!m || typeof m.getCanvas !== "function") return true;
+    const r = m.getCanvas().getBoundingClientRect();
+    const oids = state.drawings
+      .filter((d) => {
+        const p = m.project([d.cx, d.cy]);
+        const x = r.left + p.x,
+          y = r.top + p.y;
+        return x >= x0 && x <= x1 && y >= y0 && y <= y1;
+      })
+      .map((d) => d.id);
+    setObjSelection(oids);
+    if (!oids.length) setStatus("Nenhuma estrutura dentro da caixa.");
+    return true;
+  }
+
+  // --- criação / remoção / duplicação --------------------------------------
+  function placePointObject(type, lngLat) {
+    if (state.drawings.length >= MAX_OBJECTS) {
+      notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
+      return;
+    }
+    const [cx, cy] = geo.clampLngLat(lngLat.lng, lngLat.lat);
+    const o = {
+      id: newObjId(),
+      type,
+      cx,
+      cy,
+      rot: ["rock", "tree", "palm", "grassL", "grassM", "grassH", "campfire"].includes(type)
+        ? randomFn() * Math.PI * 2
+        : type === "hut" ? viewRot() : 0,
+      fx: 1,
+      fy: 1,
+      height: OBJ_DEF_H[type],
+      color: OBJ_COLOR[type],
+      alpha: 0,
+    };
+    if (type === "pole") {
+      o.faulty = state.poleFaulty;
+      o.hx = o.hy = poleRadius(o);
+    } else if (VEHICLE_SPEC[type]) {
+      o.hx = VEHICLE_SPEC[type].hx;
+      o.hy = VEHICLE_SPEC[type].hy;
+      o.faulty = state.vehFaulty;
+      o.lights = state.vehLights;
+    } else if (type === "hut") {
+      o.hx = 3.5;
+      o.hy = 3;
+    } else if (type === "campfire") {
+      o.hx = o.hy = 1.3;
+      o.seed = Math.floor(randomFn() * 4294967295);
+    } else {
+      o.hx = o.hy = { tree: 8, palm: 4.5, grassL: 3, grassM: 3, grassH: 3 }[type] || 4;
+      o.seed = Math.floor(randomFn() * 4294967295);
+    }
+    state.drawings.push(o);
+    refreshDrawings();
+    selectObject(o.id);
+    updatePoleLighting();
+    persistState();
+  }
+
+  function deleteObject(id, quiet = false) {
+    const i = state.drawings.findIndex((d) => d.id === id);
+    if (i === -1) return;
+    const [removed] = state.drawings.splice(i, 1);
+    const pr = poles && poles.poleRuntime ? poles.poleRuntime : drawings ? drawings.poleRuntime : null;
+    if (pr) pr.delete(id);
+    if (isVehicle(removed)) releasePassengers(removed);
+    if (state.selectedObjectIds.includes(id))
+      setObjSelection(state.selectedObjectIds.filter((x) => x !== id));
+    setObjHover(null);
+    refreshDrawings();
+    updatePoleLighting();
+    persistState();
+    if (!quiet) notify(`${OBJ_LABEL[removed.type]} removido.`, "warn");
+  }
+  function deleteSelectedObjects() {
+    const ids = state.selectedObjectIds.slice();
+    if (!ids.length) return;
+    ids.forEach((id) => deleteObject(id, true));
+    notify(ids.length === 1 ? "Estrutura removida." : `${ids.length} estruturas removidas.`, "warn");
+  }
+  /** Ctrl+D: duplica as estruturas selecionadas (ao lado, para a direita/baixo da tela) e passa a seleção para as cópias. */
+  function duplicateSelected() {
+    const ds = selectedObjects();
+    if (!ds.length) return;
+    if (state.drawings.length + ds.length > MAX_OBJECTS) {
+      notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
+      return;
+    }
+    const ext = Math.max(...ds.map((d) => Math.max(d.hx, d.hy)));
+    const off = clamp(ext * 2.2, 5, 60);
+    const ang = viewRot() - Math.PI / 4; // direita + baixo na tela
+    const dx = (Math.cos(ang) * off) / METERS_PER_DEG_LON,
+      dy = (Math.sin(ang) * off) / METERS_PER_DEG_LAT;
+    const copies = ds.map((d, i) => {
+      const c = { ...d, id: `${newObjId()}-${i}`, cx: d.cx + dx, cy: d.cy + dy };
+      if (d.pts) c.pts = d.pts.map((q) => q.slice());
+      return c;
+    });
+    state.drawings.push(...copies);
+    refreshDrawings();
+    setObjSelection(copies.map((c) => c.id));
+    if (copies.some((c) => c.type === "pole")) updatePoleLighting();
+    persistState();
+    notify(copies.length === 1 ? "Estrutura duplicada." : `${copies.length} estruturas duplicadas.`, "ok");
+  }
+
+  // --- modos de construção e interação com o mouse -------------------------
+  function setDrawMode(mode) {
+    state.drawMode = state.drawMode === mode ? null : mode;
+    cancelBuildDrag();
+    if (state.drawMode === "erase" || !state.drawMode) selectObject(null);
+    clearHoverHelpers();
+    setObjHover(null);
+    if (doc) {
+      doc
+        .querySelectorAll("[data-draw]")
+        .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.draw === state.drawMode)));
+    }
+    const m = getEl("map");
+    if (m) {
+      m.classList.toggle("cursor-build", !!state.drawMode && state.drawMode !== "select" && state.drawMode !== "erase");
+      m.classList.toggle("cursor-erase", state.drawMode === "erase");
+      m.classList.remove("cursor-pick");
+    }
+    setStatus(state.drawMode ? BUILD_STATUS[state.drawMode] : "Construção desligada.");
+  }
+
+  function cancelBuildDrag() {
+    if (state.drawStart || state.drawPath) {
+      state.drawStart = null;
+      state.drawPath = null;
+      refreshDrawings();
+    }
+    if (state.moveDrag) {
+      state.moveDrag = null;
+      persistState();
+      updatePoleLighting();
+    }
+    const m = map();
+    if (m && !runtime.measureStart) m.dragPan.enable();
+  }
+
+  /** Só o botão ESQUERDO cria/move. O direito continua girando a câmera. */
+  function beginDraw(e) {
+    const oe = e.originalEvent;
+    if (!state.drawMode || state.placing) return false;
+    if (oe.button !== 0 || oe.altKey || state.spaceHeld) return false;
+    if ((oe.ctrlKey || oe.metaKey) && state.drawMode !== "select") return false;
+    if (PATH_MODES.includes(state.drawMode)) {
+      state.drawPath = [[e.lngLat.lng, e.lngLat.lat]];
+      map().dragPan.disable();
+      return true;
+    }
+    if (SHAPE_MODES.includes(state.drawMode)) {
+      state.drawStart = [e.lngLat.lng, e.lngLat.lat];
+      state.drawRot = viewRot(); // a forma nasce alinhada com a tela
+      map().dragPan.disable();
+      return true;
+    }
+    if (state.drawMode === "select") {
+      const additive = oe.shiftKey || oe.ctrlKey || oe.metaKey;
+      const o = pickObject(e.point, e.lngLat);
+      if (!o) {
+        if (oe.shiftKey) {
+          // Shift + arrastar no vazio: caixa de seleção de estruturas
+          boxSel = { x0: oe.clientX, y0: oe.clientY, x1: oe.clientX, y1: oe.clientY, objs: true };
+          map().dragPan.disable();
+          return true;
+        }
+        return false;
+      }
+      let collapse = false;
+      if (additive) {
+        if (state.selectedObjectIds.includes(o.id)) {
+          setObjSelection(state.selectedObjectIds.filter((x) => x !== o.id));
+          return true; // tirou da seleção: sem arrasto
+        }
+        setObjSelection([...state.selectedObjectIds, o.id], o.id);
+      } else if (!state.selectedObjectIds.includes(o.id)) selectObject(o.id);
+      else collapse = state.selectedObjectIds.length > 1; // clique simples num do grupo vira seleção única
+      state.moveDrag = {
+        items: selectedObjects().map((d) => ({ id: d.id, dx: d.cx - e.lngLat.lng, dy: d.cy - e.lngLat.lat })),
+        px: e.point.x,
+        py: e.point.y,
+        moved: false,
+        collapse,
+        id0: o.id,
+      };
+      map().dragPan.disable();
+      return true;
+    }
+    return false;
+  }
+  function updateDraw(e) {
+    if (state.moveDrag) {
+      const md = state.moveDrag;
+      if (!md.moved && Math.hypot(e.point.x - md.px, e.point.y - md.py) > 3) md.moved = true;
+      const moved = [];
+      for (const it of md.items) {
+        const d = getObject(it.id);
+        if (!d) continue;
+        d.cx = e.lngLat.lng + it.dx;
+        d.cy = e.lngLat.lat + it.dy;
+        moved.push(d);
+      }
+      if (moved.length) {
+        if (gizmo && typeof gizmo.afterObjectsChange === "function") gizmo.afterObjectsChange(moved);
+        else if (typeof hooks.afterObjectsChange === "function") hooks.afterObjectsChange(moved);
+      }
+      return true;
+    }
+    if (state.drawPath) {
+      const last = state.drawPath[state.drawPath.length - 1];
+      const dm = Math.hypot((e.lngLat.lng - last[0]) * METERS_PER_DEG_LON, (e.lngLat.lat - last[1]) * METERS_PER_DEG_LAT);
+      if (dm >= 2.5 && state.drawPath.length < 150) state.drawPath.push([e.lngLat.lng, e.lngLat.lat]);
+      const shown = dm >= 0.5 && dm < 2.5 ? [...state.drawPath, [e.lngLat.lng, e.lngLat.lat]] : state.drawPath;
+      if (shown.length >= 2) refreshDrawings(makeWallObj(shown, true, { newObjId, random: randomFn }));
+      return true;
+    }
+    if (!state.drawStart) return false;
+    refreshDrawings(makeShape(state.drawMode, state.drawStart, [e.lngLat.lng, e.lngLat.lat], true, state.drawRot, { newObjId, random: randomFn }));
+    return true;
+  }
+  function finishDraw(e) {
+    if (state.moveDrag) {
+      const md = state.moveDrag;
+      state.moveDrag = null;
+      map().dragPan.enable();
+      if (!md.moved && md.collapse) selectObject(md.id0);
+      persistState();
+      updatePoleLighting();
+      return true;
+    }
+    if (state.drawPath) {
+      const path = state.drawPath;
+      state.drawPath = null;
+      map().dragPan.enable();
+      const end = [e.lngLat.lng, e.lngLat.lat];
+      const last = path[path.length - 1];
+      if (Math.hypot((end[0] - last[0]) * METERS_PER_DEG_LON, (end[1] - last[1]) * METERS_PER_DEG_LAT) >= 0.5 && path.length < 150) path.push(end);
+      if (path.length >= 2 && wallLenM(path) >= 2 && state.drawings.length < MAX_OBJECTS) {
+        const o = makeWallObj(path, false, { newObjId, random: randomFn });
+        state.drawings.push(o);
+        refreshDrawings();
+        selectObject(o.id);
+        persistState();
+      } else refreshDrawings();
+      return true;
+    }
+    if (!state.drawStart) return false;
+    const a = state.drawStart,
+      b = [e.lngLat.lng, e.lngLat.lat];
+    state.drawStart = null;
+    map().dragPan.enable();
+    const o = makeShape(state.drawMode, a, b, false, state.drawRot, { newObjId, random: randomFn });
+    const big = state.drawMode === "circle" ? o.hx > MIN_HALF : o.hx > MIN_HALF / 2 && o.hy > MIN_HALF / 2;
+    if (big && state.drawings.length < MAX_OBJECTS) {
+      o.hx = Math.max(o.hx, MIN_HALF);
+      o.hy = Math.max(o.hy, MIN_HALF);
+      state.drawings.push(o);
+      refreshDrawings();
+      selectObject(o.id);
+      persistState();
+    } else refreshDrawings();
+    return true;
+  }
+
+  let hoverLast = 0;
+  function updateBuildHover(e) {
+    const mode = state.drawMode;
+    if (mode !== "select" && mode !== "erase") return;
+    const nowT = nowFn();
+    if (nowT - hoverLast < 45) return; // limita a consulta (pesada) a ~20x por segundo
+    hoverLast = nowT;
+    const o = pickObject(e.point, e.lngLat);
+    setObjHover(o, mode);
+    const m = getEl("map");
+    if (m) m.classList.toggle("cursor-pick", !!o);
+  }
+  function handleBuildClick(e) {
+    const mode = state.drawMode;
+    if (mode === "select") {
+      const oe = e.originalEvent;
+      if (oe && (oe.shiftKey || oe.ctrlKey || oe.metaKey)) return; // soma/tira já tratado no mousedown
+      const o = pickObject(e.point, e.lngLat);
+      selectObject(o ? o.id : null);
+    } else if (mode === "erase") {
+      const o = pickObject(e.point, e.lngLat);
+      if (o) deleteObject(o.id);
+    } else if (POINT_MODES.includes(mode)) placePointObject(mode, e.lngLat);
+  }
+
+  /** Atalhos: V selecionar · R roda de giro · Delete apagar · Esc sair · Espaço move a câmera. */
+  function handleBuildKey(e) {
+    const key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && key === "d" && (state.drawMode || state.selectedObjectIds.length)) {
+      e.preventDefault(); // não deixa o navegador salvar a página nos favoritos
+      if (state.selectedObjectIds.length) duplicateSelected();
+      else notify("Selecione uma ou mais estruturas para duplicar (Ctrl+D).", "warn");
+      return true;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (key === " " && state.drawMode) {
+      if (doc && doc.activeElement && doc.activeElement.tagName === "BUTTON")
+        doc.activeElement.blur();
+      state.spaceHeld = true;
+      return false;
+    }
+    if (key === "v") {
+      if (state.drawMode !== "select") setDrawMode("select");
+      return true;
+    }
+    if (key === "r" && state.selectedObjectIds.length) {
+      if (gizmo && typeof gizmo.toggleWheel === "function") gizmo.toggleWheel();
+      else if (typeof hooks.toggleWheel === "function") hooks.toggleWheel();
+      return true;
+    }
+    if ((key === "delete" || key === "backspace") && state.selectedObjectIds.length) {
+      e.preventDefault();
+      deleteSelectedObjects();
+      return true;
+    }
+    if (key === "escape") {
+      const wheelOpen = gizmo && typeof gizmo.isWheelOpen === "function" ? gizmo.isWheelOpen() : state.wheelOpen;
+      if (wheelOpen) {
+        if (gizmo && typeof gizmo.closeWheel === "function") gizmo.closeWheel();
+        else if (typeof hooks.closeWheel === "function") hooks.closeWheel();
+      } else if (state.selectedObjectIds.length) selectObject(null);
+      else if (state.drawMode) setDrawMode(state.drawMode);
+      else return false;
+      return true;
+    }
+    return false;
+  }
+
+  function syncBuildUI() {
+    const setChecked = (id, value) => {
+      const el = getEl(id);
+      if (el) el.checked = value;
+    };
+    setChecked("chk-pole-faulty", state.poleFaulty);
+    setChecked("chk-veh-faulty", state.vehFaulty);
+    setChecked("chk-veh-lights", state.vehLights);
+  }
+
+  function bindBuildEvents() {
+    if (!doc || !win) return;
+    doc
+      .querySelectorAll("[data-draw]")
+      .forEach((b) => b.addEventListener("click", () => setDrawMode(b.dataset.draw)));
+    const on = (id, event, fn) => {
+      const el = getEl(id);
+      if (el) el.addEventListener(event, fn);
+    };
+    on("chk-pole-faulty", "change", (e) => {
+      state.poleFaulty = e.target.checked;
+      persistState();
+    });
+
+    const withObj = (fn) => () => {
+      selectedObjects().forEach(fn);
+    };
+    on("obj-color", "input", withObj((d) => {
+      d.color = getEl("obj-color").value;
+      refreshDrawings();
+      persistSoon();
+    }));
+    on("obj-height", "change", withObj((d) => {
+      if (isVehicle(d)) return;
+      d.height = clamp(Number(getEl("obj-height").value) || d.height, 0.5, 300);
+      if (d.type === "pole") d.hx = d.hy = poleRadius(d);
+      if (gizmo && typeof gizmo.afterObjectChange === "function") gizmo.afterObjectChange(d);
+      else if (typeof hooks.afterObjectChange === "function") hooks.afterObjectChange(d);
+      persistState();
+    }));
+    on("obj-rot", "change", withObj((d) => {
+      const r = ((Number(getEl("obj-rot").value) || 0) * Math.PI) / 180;
+      d.rot = Math.atan2(Math.sin(r), Math.cos(r));
+      if (gizmo && typeof gizmo.afterObjectChange === "function") gizmo.afterObjectChange(d);
+      else if (typeof hooks.afterObjectChange === "function") hooks.afterObjectChange(d);
+      persistState();
+    }));
+    on("obj-faulty", "change", withObj((d) => {
+      d.faulty = getEl("obj-faulty").checked;
+      const pr = poles && poles.poleRuntime ? poles.poleRuntime : drawings ? drawings.poleRuntime : null;
+      if (pr) pr.delete(d.id);
+      if (isVehicle(d)) refreshDrawings();
+      if (poles && typeof poles.refreshPoleVisuals === "function") poles.refreshPoleVisuals();
+      else if (typeof hooks.refreshPoleVisuals === "function") hooks.refreshPoleVisuals();
+      updatePoleLighting();
+      persistState();
+    }));
+    on("obj-lights", "change", withObj((d) => {
+      if (!isVehicle(d)) return;
+      d.lights = getEl("obj-lights").checked;
+      refreshDrawings();
+      persistState();
+    }));
+    on("obj-alpha", "input", withObj((d) => {
+      if (isVehicle(d) || d.type === "pole") return;
+      d.alpha = Number(getEl("obj-alpha").value) || 0;
+      const out = getEl("obj-alpha-out");
+      if (out) out.textContent = `${d.alpha}%`;
+      refreshDrawings();
+      persistSoon();
+    }));
+    on("obj-thick", "change", withObj((d) => {
+      if (d.type !== "wall") return;
+      d.w = clamp(Number(getEl("obj-thick").value) || d.w, 0.3, 8);
+      if (gizmo && typeof gizmo.afterObjectChange === "function") gizmo.afterObjectChange(d);
+      else if (typeof hooks.afterObjectChange === "function") hooks.afterObjectChange(d);
+      persistState();
+    }));
+    on("chk-veh-faulty", "change", (e) => {
+      state.vehFaulty = e.target.checked;
+      persistState();
+    });
+    on("chk-veh-lights", "change", (e) => {
+      state.vehLights = e.target.checked;
+      persistState();
+    });
+    on("btn-obj-rotate", "click", () => {
+      if (gizmo && typeof gizmo.toggleWheel === "function") gizmo.toggleWheel();
+      else if (typeof hooks.toggleWheel === "function") hooks.toggleWheel();
+    });
+    on("btn-obj-delete", "click", deleteSelectedObjects);
+    if (gizmo && typeof gizmo.bindWheel === "function") gizmo.bindWheel();
+    else if (typeof hooks.bindWheel === "function") hooks.bindWheel();
+
+    win.addEventListener("keyup", (e) => {
+      if (e.key === " ") state.spaceHeld = false;
+      const dk = driveKeysSet();
+      if (dk) dk.delete(e.key.toLowerCase());
+    });
+    win.addEventListener("blur", () => {
+      state.spaceHeld = false;
+      const dk = driveKeysSet();
+      if (dk) dk.clear();
+    });
+    on("btn-select-players", "click", () => {
+      const ids = state.tokens.filter((t) => t.type === "player" && !t.inCar).map((t) => t.id);
+      setTokenSelection(ids);
+      if (!ids.length) notify("Nenhum jogador fora do carro.", "warn");
+    });
+    // Se soltar o botão fora do mapa, não deixa um arrasto "preso".
+    win.addEventListener("mouseup", () =>
+      setTimeoutFn(() => {
+        if (state.drawStart || state.drawPath || state.moveDrag) cancelBuildDrag();
+        if (boxSel) finishBoxSelect();
+        else finishBoxSelectTokens();
+      }, 60),
+    );
+  }
+
+  return {
+    makeShape: (type, a, b, preview, rot) => makeShape(type, a, b, preview, rot, { newObjId, random: randomFn }),
+    makeWallObj: (path, preview) => makeWallObj(path, preview, { newObjId, random: randomFn }),
+    wallLenM,
+    placePointObject,
+    deleteObject,
+    deleteSelectedObjects,
+    duplicateSelected,
+    setDrawMode,
+    cancelBuildDrag,
+    beginDraw,
+    updateDraw,
+    finishDraw,
+    updateBuildHover,
+    handleBuildClick,
+    handleBuildKey,
+    syncBuildUI,
+    bindBuildEvents,
+    updateBoxSelect,
+    finishBoxSelect,
+    // Introspecção para testes (não faz parte da API do mapa).
+    _debug: {
+      get boxSel() { return boxSel; },
+      get hoverLast() { return hoverLast; },
+    },
+  };
+}
+
+export default createBuild;
