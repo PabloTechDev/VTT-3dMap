@@ -7,11 +7,12 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 2 — Mapa / GeoJSON / Névoa / Árvores.**
-> Seções 4, 5 (GeoJSON) e 6 do `mapa3d.js` extraídas, somando às
-> seções 1–3 do PR 1. O `mapa3d.html` atual continua carregando o
-> `mapa3d.js` antigo; nada destes PRs está integrado ao mapa ainda.
-> Ver `docs/PR1.md` e `docs/PR2.md`.
+> **Estado atual: PR 3 — Entidades: estruturas, postes e veículos.**
+> Seções 5a e 5b do `mapa3d.js` extraídas, somando às seções 1–3
+> do PR 1 e 4, 5 (GeoJSON) e 6 do PR 2. O `mapa3d.html` atual
+> continua carregando o `mapa3d.js` antigo; nada destes PRs está
+> integrado ao mapa ainda. Ver `docs/PR1.md`, `docs/PR2.md` e
+> `docs/PR3.md`.
 
 ## Estrutura
 
@@ -33,27 +34,37 @@ src/
     geojson.js            # máscara, moldura, grade, névoa, cellPolygon
     fog.js                # createFog(): névoa de guerra
     index.js              # barrel do mapa
+  entities/
+    specs.js              # VEHICLE_SPEC, OBJ_COLOR, OBJ_DEF_H, MAX_OBJECTS
+    objects.js            # sanitizeObject, geometria, objectParts/Features
+    poles.js              # luz dos postes, flicker (createPoles)
+    drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild
+    vehicles.js           # carros, passageiros, WASD, fumaça, seleção
+    index.js              # barrel das entidades
   adapter.js              # documentação executável de como integrar (PR 7)
 tests/
   store.test.mjs          # 21 testes Node, sem dependências (PR 1)
   map.test.mjs            # 13 testes Node, sem dependências (PR 2)
+  entities.test.mjs       # 26 testes Node, sem dependências (PR 3)
 docs/
   PR1.md                  # o que entra, decisões, invariantes, testes
   PR2.md                  # idem, com a prova de determinismo das árvores
+  PR3.md                  # idem, com hooks e PRs futuros
 ```
 
 ## Como rodar os testes
 
 ```sh
-node --test tests/map.test.mjs tests/store.test.mjs
+node --test tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
 Sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 2 importam os módulos do PR 1 (`src/config`,
-`src/core/geo.js`, `src/core/state.js`), que já estão na `main`.
-Para rodar fora do repositório, sobreponha esta pasta sobre uma
-cópia da `main` (ou do diretório do PR 1) — ver `docs/PR2.md`.
+Os testes do PR 3 importam os módulos do PR 1 e do PR 2
+(`src/config`, `src/core/*`, `src/map/*`), que já estão na
+`main`. Para rodar fora do repositório, sobreponha esta pasta
+sobre uma cópia da `main` (ou dos diretórios do PR 1 e do PR 2)
+— ver `docs/PR3.md`.
 
 ## Como adicionar uma região nova
 
