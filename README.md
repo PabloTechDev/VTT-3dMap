@@ -7,12 +7,12 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 3 — Entidades: estruturas, postes e veículos.**
-> Seções 5a e 5b do `mapa3d.js` extraídas, somando às seções 1–3
-> do PR 1 e 4, 5 (GeoJSON) e 6 do PR 2. O `mapa3d.html` atual
-> continua carregando o `mapa3d.js` antigo; nada destes PRs está
-> integrado ao mapa ainda. Ver `docs/PR1.md`, `docs/PR2.md` e
-> `docs/PR3.md`.
+> **Estado atual: PR 4 — Tokens + Pins.**
+> Seções 7 e 8 do `mapa3d.js` extraídas, somando às seções 1–3
+> do PR 1, 4, 5 (GeoJSON) e 6 do PR 2 e 5a e 5b do PR 3. O
+> `mapa3d.html` atual continua carregando o `mapa3d.js` antigo;
+> nada destes PRs está integrado ao mapa ainda. Ver
+> `docs/PR1.md`, `docs/PR2.md`, `docs/PR3.md` e `docs/PR4.md`.
 
 ## Estrutura
 
@@ -28,6 +28,7 @@ src/
     geo.js                # createGeo(region): grid, células, tokenPosition
     state.js              # createState() / createRuntime()
     store.js              # createStore(): save v3, RLE, migração v1
+    history.js            # pushHistory, undo/redo dos movimentos
     index.js              # barrel para o main futuro
   map/
     trees.js              # generateTrees(), treeParts() — RNG intocável
@@ -40,31 +41,36 @@ src/
     poles.js              # luz dos postes, flicker (createPoles)
     drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild
     vehicles.js           # carros, passageiros, WASD, fumaça, seleção
+    tokens.js             # tokens: marcadores, movimento, alcance, diálogo
+    pins.js               # pins editáveis: marcadores, lista, placing
     index.js              # barrel das entidades
   adapter.js              # documentação executável de como integrar (PR 7)
 tests/
   store.test.mjs          # 21 testes Node, sem dependências (PR 1)
   map.test.mjs            # 13 testes Node, sem dependências (PR 2)
   entities.test.mjs       # 26 testes Node, sem dependências (PR 3)
+  tokens.test.mjs         # 29 testes Node, sem dependências (PR 4)
+  pins.test.mjs           # 13 testes Node, sem dependências (PR 4)
 docs/
   PR1.md                  # o que entra, decisões, invariantes, testes
   PR2.md                  # idem, com a prova de determinismo das árvores
   PR3.md                  # idem, com hooks e PRs futuros
+  PR4.md                  # idem, com hooks de tokens/pins e o wiring
 ```
 
 ## Como rodar os testes
 
 ```sh
-node --test tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
 Sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 3 importam os módulos do PR 1 e do PR 2
-(`src/config`, `src/core/*`, `src/map/*`), que já estão na
-`main`. Para rodar fora do repositório, sobreponha esta pasta
-sobre uma cópia da `main` (ou dos diretórios do PR 1 e do PR 2)
-— ver `docs/PR3.md`.
+Os testes do PR 4 importam os módulos dos PRs 1, 2 e 3
+(`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`),
+que já estão na `main`. Para rodar fora do repositório,
+sobreponha esta pasta sobre uma cópia da `main` (ou dos
+diretórios dos PRs 1, 2 e 3) — ver `docs/PR4.md`.
 
 ## Como adicionar uma região nova
 
