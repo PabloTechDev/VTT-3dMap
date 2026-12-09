@@ -1,0 +1,53 @@
+/* ==========================================================================
+   Xandre — styles/tokens.css
+   PR 12 (Painel / portal — rebrand preto e branco)
+   --------------------------------------------------------------------------
+   Fonte ÚNICA de verdade de cor, tipografia, espaçamento e raio
+   do portal — e, no futuro, do mapa (ver docs/PR12.md).
+   O `portal.css` original tinha a paleta roxa + dourada do mapa
+   antigo (`--bg: #0d0818`, `--gold: #d9ab3a`, `--violet: #8f63d9`);
+   aqui não há roxo nem dourado: a identidade Xandre é
+   minimalista em preto e branco, de alto contraste, como a
+   referência XPRpg do Pablo — fundo claro, texto quase preto,
+   uma única cor de destaque (preto) e cores funcionais
+   contidas só para perigo/ok.
+   --------------------------------------------------------------------------
+   Como usar: importe este arquivo ANTES de `portal.css`
+   (e, no futuro, antes de `mapa3d.css`).
+   Para mudar a identidade, mude SÓ este arquivo.
+   ========================================================================== */
+:root {
+  /* --- superfícies (claro, alto contraste) --- */
+  --bg: #fafafa;
+  --bg-2: #f0f0f0;
+  --panel: #ffffff;
+  --panel-2: #f5f5f5;
+  --field: #ffffff;
+
+  /* --- linhas --- */
+  --line: #e5e5e5;
+  --line-strong: #a3a3a3;
+
+  /* --- texto --- */
+  --text: #111111;
+  --muted: #6b6b6b;
+
+  /* --- destaque (a única "cor" da marca: preto) --- */
+  --accent: #111111;
+  --accent-2: #000000;
+  --accent-ink: #ffffff;
+
+  /* --- funcionais (só perigo/ok, contidos) --- */
+  --danger: #b91c1c;
+  --ok: #15803d;
+
+  /* --- forma --- */
+  --radius: 12px;
+
+  /* --- tipografia --- */
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-title: "Oswald", "Inter", sans-serif;
+
+  /* --- layout --- */
+  --maxw: 1120px;
+}

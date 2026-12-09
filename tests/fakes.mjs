@@ -33,6 +33,13 @@
  * Atualização do PR 10: `FakeEl` ganhou `contains(el)` —
  * o `renderGmPhones` do online (12e) não refaz a lista
  * enquanto o mestre mexe num controle.
+ *
+ * Atualização do PR 12: `FakeEl` ganhou `elements` (o
+ * `form.elements[name]` dos modais do portal); `FakeDocument`
+ * ganhou `addEventListener`/`removeEventListener`/`fire` e os
+ * registros de botões `[data-open-auth]` / `[data-tab]` /
+ * `.tab` (o `bind`/`setTab` do portal); `FakeWindow` ganhou
+ * `scrollTo` (o `setTab` rola para o topo).
  */
 
 import { getRegion } from "../src/config/regions.js";
@@ -70,7 +77,7 @@ export class FakeEl {
     };
     this.className = "";
     this.hidden = false;
-    this.textContent = "";
+    this._textContent = "";
     this.innerHTML = "";
     this.value = "";
     this.checked = false;
@@ -87,7 +94,12 @@ export class FakeEl {
     this.removed = false;
     this.files = [];
     this.open = false;
+    this.elements = {};
   }
+  // Como no DOM real: atribuir a `textContent` vira string
+  // (o `bind` do portal faz `textContent = ano`, número).
+  get textContent() { return this._textContent; }
+  set textContent(v) { this._textContent = String(v); }
   addEventListener(type, fn) {
     (this.listeners[type] ||= []).push(fn);
   }
@@ -187,6 +199,7 @@ export class FakeWindow {
     this.intervals.push({ fn, ms });
     return this.intervals.length;
   }
+  scrollTo() {}
 }
 
 /** BroadcastChannel falso com barramento estático: `postMessage`
@@ -276,6 +289,17 @@ export class FakeDocument {
     this.lightPresetButtons = [];
     this.dialogCloseButtons = [];
     this.openDialog = null; // devolvido por querySelector("dialog[open]")
+    this.listeners = {};
+    this.authButtons = [];
+    this.tabButtons = [];
+  }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  removeEventListener(type, fn) {
+    if (!this.listeners[type]) return;
+    this.listeners[type] = this.listeners[type].filter((f) => f !== fn);
+  }
+  fire(type, ev = {}) {
+    for (const fn of this.listeners[type] || []) fn({ ...ev, target: this });
   }
   getElementById(id) {
     if (!this.els.has(id)) this.els.set(id, new FakeEl());
@@ -292,6 +316,9 @@ export class FakeDocument {
     if (sel === "#brush-box button") return this.brushButtons;
     if (sel === ".light-preset") return this.lightPresetButtons;
     if (sel === "dialog [data-close]") return this.dialogCloseButtons;
+    if (sel === "[data-open-auth]") return this.authButtons;
+    if (sel === "[data-tab]") return this.tabButtons;
+    if (sel === ".tab") return this.tabButtons;
     return [];
   }
 }

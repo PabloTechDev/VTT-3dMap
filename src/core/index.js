@@ -35,6 +35,10 @@
  * Atualização do PR 10: acrescenta o barrel de `src/online/`
  * (online/Firebase, seção 12e) e o seam de planos
  * (`plans.js`). Sem colisão de nomes com os demais barrels.
+ *
+ * Atualização do PR 12: acrescenta o barrel de `src/portal/`
+ * (painel: auth, campanhas, personagens, shell, UI).
+ * Sem colisão de nomes com os demais barrels.
  */
 
 "use strict";
@@ -54,6 +58,7 @@ export * from "../ui/index.js";
 export * from "../camera/index.js";
 export * from "../phone/index.js";
 export * from "../online/index.js";
+export * from "../portal/index.js";
 // `MAX_OBJECTS` existe nos dois lugares com o MESMO valor (800):
 // em `config/constants.js` (PR 1, só referência) e em
 // `entities/specs.js` (PR 3, o valor real, onde o original o usava).
