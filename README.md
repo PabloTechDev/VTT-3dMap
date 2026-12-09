@@ -7,24 +7,17 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 10 — Online/Firebase (seção 12e).**
-> `createCloud(ctx)` traz o online (conta, sala por código,
-> estado/câmera/carros, chat, pedidos de contato, ligações
-> WebRTC) e o liga de verdade no `main.js` (`hooks.cloud` /
-> `cloudSend` / `bindOnlineEvents` / `cloudPlayerBoot` agora
-> delegam para o cloud real), somando a seção 12e às seções
-> 1–3 do PR 1, 4, 5 (GeoJSON) e 6 do PR 2, 5a e 5b do PR 3,
-> 7 e 8 do PR 4, à UI de construção/edição e à seção 9 do
-> PR 5, à interface geral + eventos do PR 6, ao `main.js`
-> do PR 7 (seção 10, 12b e 13), ao celular do PR 8 (seção
-> 12c) e à névoa de visão do PR 9 (seção 12d). É o último
-> pedaço do `mapa3d.js` — falta só a integração ao
-> `mapa3d.html` (PR 11). O `mapa3d.html` atual continua
-> carregando o `mapa3d.js` antigo; nada destes PRs está
-> integrado ao mapa ainda. Ver `docs/PR1.md`,
-> `docs/PR2.md`, `docs/PR3.md`, `docs/PR4.md`,
-> `docs/PR5.md`, `docs/PR6.md`, `docs/PR7.md`,
-> `docs/PR8.md`, `docs/PR9.md` e `docs/PR10.md`.
+> **Estado atual: PR 11 — Integração (mapa ao vivo).**
+> O `mapa3d.html` agora carrega `src/main.js` como
+> `<script type="module">` no lugar do `mapa3d.js` antigo —
+> o mapa refatorado (PRs 1–10: seções 1–13 inteiras) está ao
+> vivo no mapa. O `mapa3d.js` continua no repo como rollback
+> de uma linha (ver `docs/PR11.md`). O `main.js` monta o app
+> sozinho no navegador e resolve o MapLibre do global
+> `window.maplibregl`. Ver `docs/PR1.md`, `docs/PR2.md`,
+> `docs/PR3.md`, `docs/PR4.md`, `docs/PR5.md`, `docs/PR6.md`,
+> `docs/PR7.md`, `docs/PR8.md`, `docs/PR9.md`,
+> `docs/PR10.md` e `docs/PR11.md`.
 
 ## Estrutura
 
@@ -101,6 +94,7 @@ tests/
   phone.test.mjs          # 44 testes Node, sem dependências (PR 8)
   vision-fog.test.mjs     # 26 testes Node, sem dependências (PR 9)
   cloud.test.mjs          # 42 testes Node, sem dependências (PR 10)
+  integration.test.mjs    # 8 testes Node de integração estática (PR 11)
   fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5 + PR 6 + PR 7 + PR 8 + PR 9 + PR 10)
 docs/
   PR1.md                  # o que entra, decisões, invariantes, testes
@@ -113,12 +107,13 @@ docs/
   PR8.md                  # idem, com o inventário da seção 12c e os hooks do cloud
   PR9.md                  # idem, com o inventário da seção 12d e a preparação para o futuro
   PR10.md                 # idem, com o inventário da seção 12e, o seam de planos e a preparação para o futuro
+  PR11.md                 # idem, com a cobertura de ids, o grafo de imports, o rollback e o roteiro de teste manual
 ```
 
 ## Como rodar os testes
 
 ```sh
-node --test tests/cloud.test.mjs tests/vision-fog.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
 Sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).

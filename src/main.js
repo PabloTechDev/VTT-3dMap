@@ -65,6 +65,20 @@
  *    `toasts` → `dialogs` → `tokenList` → `events`;
  * 6. `camera` → `mapApp` (PR 7) → `phone` (PR 8) → `cloud` (PR 10).
  *
+ * Atualização do PR 11 (INTEGRAÇÃO): o `mapa3d.html` passa a
+ * carregar este `main.js` como `<script type="module">`. Duas
+ * mudanças mínimas de ponto de entrada, só neste arquivo:
+ * (1) o MapLibre agora é resolvido também do global
+ * `window.maplibregl` criado pelo `<script>` clássico do
+ * MapLibre no `<head>` do HTML — antes, `hooks.mapLib` só
+ * vinha de `ctx.mapLib`, e no navegador seria `null`, ou
+ * seja, `initMap()` não faria nada; (2) no fim do arquivo,
+ * quando há `document`/`window` reais (navegador), o módulo
+ * monta o app sozinho com `createApp()` — como o IIFE do
+ * `mapa3d.js` original fazia. Em Node/testes não há
+ * `document`/`window` globais, então nada muda lá: quem
+ * importa `createApp` continua no controle.
+ *
  * O que AINDA NÃO está ligado (ver docs/PR7.md): nada — a
  * seção 12e era o último pedaço do `mapa3d.js` e agora é
  * real. Falta só a INTEGRAÇÃO (PR 11): o `mapa3d.html`
@@ -80,6 +94,9 @@
  * `mapa3d.js` antigo — este PR NÃO muda o HTML e NÃO integra
  * o novo `main.js` ao mapa ainda. A integração é o próximo
  * passo, o PR 11.
+ *
+ * (PR 11: feito — ver o bloco de ponto de entrada no fim
+ * deste arquivo e `docs/PR11.md`.)
  */
 
 "use strict";
@@ -204,6 +221,17 @@ export function createApp(ctx = {}) {
             : null,
     });
 
+  // MapLibre (PR 11): no navegador ele chega pelo `<script>`
+  // clássico do `<head>` do HTML e vira o global
+  // `window.maplibregl`. Antes, `hooks.mapLib` só vinha de
+  // `ctx.mapLib` — sem ele, `initMap()` não faria nada no
+  // navegador. O `ctx.mapLib` continua tendo prioridade
+  // (testes o injetam).
+  const mapLibResolved =
+    ctx.mapLib ||
+    (win && win.maplibregl) ||
+    (typeof maplibregl !== "undefined" ? maplibregl : null);
+
   const geo = createGeo(region);
   const state = createState(region);
   const runtime = createRuntime(region);
@@ -247,7 +275,7 @@ export function createApp(ctx = {}) {
         ? (id) => win.cancelAnimationFrame(id)
         : (id) => clearTimeout(id)),
     now: nowFn,
-    mapLib: ctx.mapLib || null,
+    mapLib: mapLibResolved,
     // Pins/tokens criam marcadores por `hooks.createMarker(el, opts)`;
     // sem injeção, adapta o `Marker` do MapLibre (forma
     // `new Marker({ element, ...opts })`). Sem nenhum dos dois,
@@ -255,8 +283,8 @@ export function createApp(ctx = {}) {
     // ele, ignoram os marcadores em vez de lançar.
     createMarker:
       ctx.createMarker ||
-      (ctx.mapLib && ctx.mapLib.Marker
-        ? (el, opts = {}) => new ctx.mapLib.Marker({ element: el, ...opts })
+      (mapLibResolved && mapLibResolved.Marker
+        ? (el, opts = {}) => new mapLibResolved.Marker({ element: el, ...opts })
         : null),
     BroadcastChannel:
       ctx.BroadcastChannel !== undefined
@@ -452,7 +480,7 @@ export function createApp(ctx = {}) {
   const camera = createCamera({ state, geo, region, runtime, env, hooks, deps: boxes, camRuntime });
   boxes.camera = camera;
 
-  const mapApp = createMapApp({ state, geo, region, runtime, env, hooks, deps: boxes, mapLib: ctx.mapLib || null });
+  const mapApp = createMapApp({ state, geo, region, runtime, env, hooks, deps: boxes, mapLib: mapLibResolved });
   boxes.mapApp = mapApp;
 
   // O celular usa o mesmo storage do save (chave própria,
@@ -574,3 +602,20 @@ export function createApp(ctx = {}) {
 }
 
 export default createApp;
+
+// --- Ponto de entrada no navegador (PR 11) ---
+// Quando este arquivo é carregado como
+// `<script type="module" src="src/main.js">` pelo `mapa3d.html`,
+// monta o app com os globais reais (`document`, `window`,
+// `location`, `localStorage`, `window.maplibregl`,
+// `window.firebase`, `window.JOJO_FIREBASE`) e registra o
+// bootstrap no `DOMContentLoaded` — exatamente como o IIFE do
+// `mapa3d.js` original fazia. Scripts `type="module"` são
+// adiados por padrão, então o `DOMContentLoaded` ainda não
+// disparou quando este bloco roda.
+// Em Node/testes, `createApp` é importado e não há
+// `document`/`window` globais: este bloco não roda e quem
+// importa continua no controle.
+if (typeof document !== "undefined" && typeof window !== "undefined") {
+  createApp();
+}

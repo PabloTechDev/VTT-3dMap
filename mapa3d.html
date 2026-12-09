@@ -784,7 +784,11 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="firebase-config.js"></script>
-  <script src="mapa3d.js"></script>
+  <!-- Ponto de entrada do app refatorado (PR 11): ES Module nativo, sem
+       bundler. O mapa3d.js antigo continua no repo como rollback de uma
+       linha (ver docs/PR11.md) — para voltar, troque esta linha por
+       um script clássico carregando mapa3d.js. -->
+  <script type="module" src="src/main.js"></script>
 </body>
 
 </html>
