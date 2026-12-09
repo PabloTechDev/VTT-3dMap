@@ -2,6 +2,7 @@
  * Xandre — src/main.js
  * PR 7 (main.js: init do mapa + câmera/sync + bootstrap)
  * + PR 8 (Celular do jogador — seção 12c)
+ * + PR 9 (Névoa de visão — seção 12d)
  *
  * Ponto de entrada do app refatorado: cria todos os módulos
  * dos PRs 1–6 + PR 7 e liga uns aos outros, exatamente como
@@ -14,6 +15,14 @@
  * `phoneToggle` / `phoneEscape` delegam para `boxes.phone`
  * (o hook `futureHooks.initPhone` só é usado se o celular
  * não existir, o que não acontece no app montado).
+ *
+ * Atualização do PR 9: a névoa de visão (seção 12d) agora é
+ * real — `createVisionFog()` é criado aqui e
+ * `hooks.addVisionFogLayers` / `drawVisionFogSoon` /
+ * `applyVisionFogStrength` / `syncVisionFogUI` /
+ * `bindVisionFogEvents` delegam para `boxes.visionFog` (os
+ * hooks `futureHooks.*` só são usados se a névoa não existir,
+ * o que não acontece no app montado).
  *
  * `createApp(ctx)` é testável e NÃO toca no DOM real sem um
  * `ctx` injetado: `document`, `window`, `location`,
@@ -41,19 +50,21 @@
  * 3. `sync` (abre o `BroadcastChannel` aqui, não no
  *    `createRuntime` — ver `sync.js`);
  * 4. `store` (captura `onBroadcast`/`notify`/`saveInfoEl`);
- * 5. `poles` → `fog` → `drawings` → `vehicles` → `tokens`
- *    → `pins` → `gizmo` → `build` → `initiative` →
- *    `minimap` → `wind` → `hover` → `chrome` → `toasts`
- *    → `dialogs` → `tokenList` → `events`;
+ * 5. `poles` → `fog` → `visionFog` (PR 9) → `drawings` →
+ *    `vehicles` → `tokens` → `pins` → `gizmo` → `build` →
+ *    `initiative` → `minimap` → `wind` → `hover` → `chrome` →
+ *    `toasts` → `dialogs` → `tokenList` → `events`;
  * 6. `camera` → `mapApp` (PR 7) → `phone` (PR 8).
  *
  * O que AINDA NÃO está ligado (hooks no-op, ver docs/PR7.md):
- * - 12d névoa de visão: `addVisionFogLayers`,
- *   `drawVisionFogSoon`, `bindVisionFogEvents`;
  * - 12e online/Firebase: `cloud`, `cloudSend`,
  *   `cloudPlayerBoot`, `bindOnlineEvents`.
  * O celular (12c) foi ligado no PR 8: `hooks.initPhone` /
- * `phoneToggle` / `phoneEscape` delegam para `boxes.phone`.
+ * `phoneToggle` / `phoneEscape` delegam para o `phone` real.
+ * A névoa de visão (12d) foi ligada no PR 9:
+ * `hooks.addVisionFogLayers` / `drawVisionFogSoon` /
+ * `applyVisionFogStrength` / `syncVisionFogUI` /
+ * `bindVisionFogEvents` delegam para o `visionFog` real.
  *
  * INTEGRAÇÃO: o `mapa3d.html` atual continua carregando o
  * `mapa3d.js` antigo — este PR NÃO muda o HTML e NÃO integra
@@ -69,6 +80,7 @@ import { createState, createRuntime } from "./core/state.js";
 import { createStore, resolveEnv } from "./core/store.js";
 import { createPoleRuntime, createPoles } from "./entities/poles.js";
 import { createFog } from "./map/fog.js";
+import { createVisionFog } from "./map/vision-fog.js";
 import { createDrawings } from "./entities/drawings.js";
 import { createVehicles } from "./entities/vehicles.js";
 import { createTokens } from "./entities/tokens.js";
@@ -102,14 +114,18 @@ import { createPhone } from "./phone/phone.js";
  * - `BroadcastChannel` (canal entre abas);
  * - `setTimeout`, `setInterval`, `requestAnimationFrame`,
  *   `cancelAnimationFrame`, `now`;
- * - `hooks`: hooks futuros (12d/12e) — `addVisionFogLayers`,
- *   `drawVisionFogSoon`, `bindVisionFogEvents`,
- *   `bindOnlineEvents`, `cloudPlayerBoot`, `cloud`,
- *   `cloudSend`, `warn`, `notify` (fallback quando não há
- *   `toasts`). O celular (12c) é real desde o PR 8: os hooks
- *   `initPhone`/`phoneToggle`/`phoneEscape` delegam para o
- *   `phone` criado aqui (o `futureHooks.initPhone` só é usado
- *   se o celular não existir).
+ * - `hooks`: hooks futuros (12e) — `bindOnlineEvents`,
+ *   `cloudPlayerBoot`, `cloud`, `cloudSend`, `warn`, `notify`
+ *   (fallback quando não há `toasts`). A névoa de visão (12d)
+ *   é real desde o PR 9: os hooks `addVisionFogLayers` /
+ *   `drawVisionFogSoon` / `applyVisionFogStrength` /
+ *   `syncVisionFogUI` / `bindVisionFogEvents` delegam para o
+ *   `visionFog` criado aqui (os `futureHooks.*` só são usados
+ *   se a névoa não existir). O celular (12c) é real desde o
+ *   PR 8: os hooks `initPhone`/`phoneToggle`/`phoneEscape`
+ *   delegam para o `phone` criado aqui (o
+ *   `futureHooks.initPhone` só é usado se o celular não
+ *   existir).
  * - `registerDomContentLoaded` (padrão `true`): registra
  *   `bootstrap` no `DOMContentLoaded`, como o original.
  */
@@ -281,10 +297,33 @@ export function createApp(ctx = {}) {
       if (boxes.phone) return boxes.phone.phoneEscape();
       if (typeof futureHooks.phoneEscape === "function") return futureHooks.phoneEscape();
     },
-    // --- hooks futuros (12d / 12e): no-op por padrão ---
-    addVisionFogLayers: futureHooks.addVisionFogLayers || (() => {}),
-    drawVisionFogSoon: futureHooks.drawVisionFogSoon || (() => {}),
-    bindVisionFogEvents: futureHooks.bindVisionFogEvents || (() => {}),
+    // --- névoa de visão (12d, PR 9): delega para o visionFog real ---
+    addVisionFogLayers: () => {
+      if (boxes.visionFog) return boxes.visionFog.addVisionFogLayers();
+      if (typeof futureHooks.addVisionFogLayers === "function")
+        return futureHooks.addVisionFogLayers();
+    },
+    drawVisionFogSoon: () => {
+      if (boxes.visionFog) return boxes.visionFog.drawVisionFogSoon();
+      if (typeof futureHooks.drawVisionFogSoon === "function")
+        return futureHooks.drawVisionFogSoon();
+    },
+    applyVisionFogStrength: () => {
+      if (boxes.visionFog) return boxes.visionFog.applyVisionFogStrength();
+      if (typeof futureHooks.applyVisionFogStrength === "function")
+        return futureHooks.applyVisionFogStrength();
+    },
+    syncVisionFogUI: () => {
+      if (boxes.visionFog) return boxes.visionFog.syncVisionFogUI();
+      if (typeof futureHooks.syncVisionFogUI === "function")
+        return futureHooks.syncVisionFogUI();
+    },
+    bindVisionFogEvents: () => {
+      if (boxes.visionFog) return boxes.visionFog.bindVisionFogEvents();
+      if (typeof futureHooks.bindVisionFogEvents === "function")
+        return futureHooks.bindVisionFogEvents();
+    },
+    // --- hooks futuros (12e): no-op por padrão ---
     bindOnlineEvents: futureHooks.bindOnlineEvents || (() => {}),
     cloudPlayerBoot: futureHooks.cloudPlayerBoot || (() => {}),
     cloud: futureHooks.cloud || null,
@@ -314,6 +353,9 @@ export function createApp(ctx = {}) {
 
   const fog = createFog({ state, geo, runtime, hooks });
   boxes.fog = fog;
+
+  const visionFog = createVisionFog({ state, geo, runtime, poleRuntime, hooks });
+  boxes.visionFog = visionFog;
 
   const drawings = createDrawings({ state, geo, runtime, poleRuntime, poles, hooks });
   boxes.drawings = drawings;
@@ -448,6 +490,7 @@ export function createApp(ctx = {}) {
     store,
     poles,
     fog,
+    visionFog,
     drawings,
     vehicles,
     tokens,
