@@ -424,7 +424,8 @@ test("btn-import / inp-import: JSON válido é aplicado e avisa; inválido, não
 
   input.files = [{ _text: "{não-json" }];
   input.fire("change");
-  assert.match(ctx.calls.notify.at(-1)[0], /Arquivo \.json inválido ou corrompido/);
+  // PR 16: a mensagem genérica virou "Importação falhou: <motivo real>".
+  assert.match(ctx.calls.notify.at(-1)[0], /Importação falhou:/);
   assert.equal(ctx.state.tokens.length, 1); // o estado não mudou
 });
 

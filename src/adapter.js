@@ -24,6 +24,10 @@
  *   `isVehicle` e `maxObjects` só existem a partir do PR 3.
  *   Até lá, `applyPayload()` com desenhos lança o erro claro
  *   "ainda não migrado (PR 3)" — ver docs/PR1.md.
+ *   (PR 16: no `main.js` de verdade as deps JÁ são ligadas desde
+ *   o PR 16 — sem elas, nenhuma importação de .json com estruturas
+ *   funcionava. Este arquivo é só o exemplo do PR 1 e continua
+ *   com as deps vazias; não use `wireLegacyAdapter()` para importar.)
  */
 
 "use strict";
