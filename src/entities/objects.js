@@ -29,6 +29,12 @@
  * `getObject()` passa a achar também um filho dentro de um
  * interior — o resto continua VERBATIM.
  *
+ * PR 25: `sanitizeObject()` deriva as coordenadas LOCAIS do
+ * filho (`lx`/`ly`/`lrot`, ver `toLocalCoords`) quando o pai é
+ * conhecido — é a migração de saves antigos (que só têm as
+ * absolutas) e o que acopla o filho ao pai. O resto continua
+ * VERBATIM.
+ *
  * PR 20: `fireFeatures()` (chama da fogueira), `palmParts()`
  * (pontas das folhas) e `grassParts()` (matos) foram refeitos
  * — ver `docs/PR20.md` — e entram as peças das 5 estruturas
@@ -110,6 +116,13 @@ export function sanitizeObject(d, idx, opts = {}) {
     opts && typeof opts === "object" && !Array.isArray(opts) && Number.isFinite(Number(opts.depth))
       ? Number(opts.depth)
       : 0;
+  // PR 25 — o pai sanitizado (só quando se valida um FILHO, na
+  // recursão de `children`): as coordenadas locais são derivadas
+  // das absolutas — é a migração de saves antigos (ver abaixo).
+  const parent =
+    opts && typeof opts === "object" && !Array.isArray(opts) && opts.parent && typeof opts.parent === "object"
+      ? opts.parent
+      : null;
   if (!d || !OBJ_TYPES.includes(d.type)) return null;
   const num = (v, def) => (Number.isFinite(Number(v)) ? Number(v) : def);
   let cx, cy, hx, hy, fx = 1, fy = 1, rot = 0;
@@ -186,6 +199,24 @@ export function sanitizeObject(d, idx, opts = {}) {
     out.hx = Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[0])));
     out.hy = Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[1])));
   }
+  // PR 25 — coordenadas locais (ver `toLocalCoords`, abaixo):
+  // todo filho validado COM o pai conhecido ganha `lx`/`ly`/
+  // `lrot` — o modelo acoplado. Saves antigos só têm `cx`/`cy`/
+  // `rot` (absolutas): as locais são derivadas delas aqui, na
+  // leitura — a migração. Saves novos já trazem as duas; a
+  // absoluta é a autoridade na leitura e a local é rederivada
+  // (qualquer divergência se cura sozinha no próximo
+  // carregamento). Desenhos de nível superior (sem pai) NÃO
+  // ganham o campo.
+  if (
+    parent &&
+    depth > 0 &&
+    Number.isFinite(parent.cx) &&
+    Number.isFinite(parent.cy) &&
+    Number.isFinite(parent.rot)
+  ) {
+    Object.assign(out, toLocalCoords(parent, out.cx, out.cy, out.rot));
+  }
   // PR 21 — interior (`children`): cada filho é um desenho no
   // MESMO formato (mesmas coordenadas lng/lat, mesma validação,
   // recursiva), guardado dentro do pai. Veículos não têm
@@ -194,9 +225,12 @@ export function sanitizeObject(d, idx, opts = {}) {
   // aninhados ficam para depois (ver `docs/PR21.md`). Pai sem
   // filhos válidos NÃO ganha o campo (saves antigos e desenhos
   // sem interior continuam byte a byte iguais).
+  // PR 25: a recursão passa o pai sanitizado (`parent: out`) —
+  // é ele que permite derivar as locais de cada filho (e, nos
+  // netos, o pai é o filho sanitizado, com a absoluta final).
   if (Array.isArray(d.children) && !vs && depth < INTERIOR_MAX_DEPTH) {
     const kids = d.children
-      .map((c, i) => sanitizeObject(c, i, { depth: depth + 1 }))
+      .map((c, i) => sanitizeObject(c, i, { depth: depth + 1, parent: out }))
       .filter(Boolean)
       .slice(0, MAX_OBJECTS);
     if (kids.length) out.children = kids;
@@ -219,6 +253,37 @@ export function lngLatToLocal(d, lng, lat) {
   const c = Math.cos(d.rot),
     s = Math.sin(d.rot);
   return [dx * c + dy * s, -dx * s + dy * c];
+}
+
+/**
+ * PR 25 — coordenadas locais de um filho no referencial do pai.
+ * `lx`/`ly` são metros a partir do centro do pai, nos eixos
+ * girados do pai (o mesmo referencial de `lngLatToLocal`);
+ * `lrot` é a rotação do filho relativa à do pai, em radianos,
+ * normalizada para [-π, π]. Pura. Arredonda para 6 casas
+ * (micrômetro) para o save não carregar ruído de ponto
+ * flutuante — a absoluta rederivada difere da original por no
+ * máximo ~1 µm, invisível no mapa.
+ */
+export function toLocalCoords(parent, cx, cy, rot) {
+  const [lx, ly] = lngLatToLocal(parent, cx, cy);
+  const lrot = Math.atan2(Math.sin(rot - parent.rot), Math.cos(rot - parent.rot));
+  const r6 = (v) => Math.round(v * 1e6) / 1e6;
+  return { lx: r6(lx), ly: r6(ly), lrot: r6(lrot) };
+}
+
+/**
+ * PR 25 — inverso de `toLocalCoords`: absolutas (`cx`/`cy`/
+ * `rot`) de um filho a partir das locais e do pai atual. É isto
+ * que faz o filho acompanhar o pai quando ele move/gira: as
+ * locais não mudam, as absolutas são rederivadas. Pura (não
+ * arredonda as absolutas: 1e-6 grau ≈ 0,11 m, grosso demais
+ * para lng/lat).
+ */
+export function toAbsoluteCoords(parent, lx, ly, lrot) {
+  const [cx, cy] = localToLngLat(parent, lx, ly);
+  const rot = Math.atan2(Math.sin(parent.rot + lrot), Math.cos(parent.rot + lrot));
+  return { cx, cy, rot };
 }
 export function placeRing(d, pts) {
   const r = pts.map(([u, v]) => localToLngLat(d, u, v));

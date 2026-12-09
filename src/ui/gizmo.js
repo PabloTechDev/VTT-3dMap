@@ -83,7 +83,14 @@ import {
   poleRadius,
   rotDeg,
 } from "../entities/objects.js";
-import { flattenDrawings } from "../entities/interiors.js";
+import {
+  flattenDrawings,
+  findParentOf,
+  syncAfterMove,
+  syncChildLocal,
+  snapshotChildrenLocal,
+  scaleChildrenFromSnapshot,
+} from "../entities/interiors.js";
 import { EMPTY_FC } from "../map/geojson.js";
 
 /**
@@ -366,6 +373,10 @@ export function createGizmo({
       e.stopPropagation();
       if (typeof el.setPointerCapture === "function") el.setPointerCapture(e.pointerId);
       const snap = { cx: d.cx, cy: d.cy, hx: d.hx, hy: d.hy, rot: d.rot, height: d.height };
+      // PR 25: foto das locais dos filhos no início do arrasto —
+      // o redimensionamento escala a partir dela (nunca acumula
+      // evento a evento); sem filhos, a lista é vazia.
+      const childSnap = snapshotChildrenLocal(d);
       // PR 24: snapshot de antes do arrasto — soltar empilha o
       // redimensionamento (o diff ignora o clique sem arrasto).
       const before = cloneDrawings(state.drawings);
@@ -393,6 +404,18 @@ export function createGizmo({
           d.cy = snap.cy + (du * s + dv * c) / METERS_PER_DEG_LAT;
           if (g.axis === "x") d.hx = newHalf;
           else d.hy = newHalf;
+        }
+        // PR 25: a borda move o centro e/ou o tamanho — o filho
+        // redimensionado direto atualiza as suas locais; o pai
+        // redimensionado leva os filhos junto, com escala
+        // proporcional ao tamanho novo (a partir da foto do
+        // início do arrasto). Altura não mexe em posição: nada a
+        // sincronizar nesse caso.
+        if (g.kind === "edge") {
+          const parent = findParentOf(state, d.id);
+          if (parent) syncChildLocal(parent, d);
+          if (Array.isArray(d.children) && d.children.length)
+            scaleChildrenFromSnapshot(d, childSnap, snap.hx, snap.hy);
         }
         afterObjectChange(d);
       };
@@ -509,6 +532,11 @@ export function createGizmo({
           const r = sp.rot + delta;
           sp.d.rot = Math.atan2(Math.sin(r), Math.cos(r));
         }
+        // PR 25: o giro do grupo leva os filhos dos pais girados
+        // (menos os filhos que também estão no grupo — eles já
+        // foram girados direto) e atualiza as locais dos filhos
+        // girados direto.
+        syncAfterMove(state, ds);
         afterObjectsChange(ds);
       };
       const up = () => {

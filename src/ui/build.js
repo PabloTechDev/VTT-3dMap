@@ -88,7 +88,7 @@ import {
   newObjId as newObjIdDefault,
   poleRadius,
 } from "../entities/objects.js";
-import { countObjects, removeChildFromState } from "../entities/interiors.js";
+import { countObjects, removeChildFromState, syncAfterMove, syncChildrenAbsolute, findParentOf } from "../entities/interiors.js";
 
 /**
  * Cria uma forma arrastada (retângulo/círculo/triângulo/prédio).
@@ -492,6 +492,21 @@ export function createBuild({
         }));
       return c;
     });
+    // PR 25: a cópia do pai leva os filhos na posição relativa
+    // certa — as absolutas copiadas são as do original (velhas)
+    // e as locais são as certas: rederiva as absolutas a partir
+    // das locais, antes de guardar. A cópia de um FILHO tem o
+    // problema inverso (absoluta nova, local velha): apaga a
+    // local para o `addChild` a recalcular a partir da absoluta
+    // nova (o `sanitizeObject` deriva a local na leitura).
+    copies.forEach((c, i) => {
+      if (findParentOf(state, ds[i].id)) {
+        delete c.lx;
+        delete c.ly;
+        delete c.lrot;
+      }
+      if (Array.isArray(c.children)) syncChildrenAbsolute(c);
+    });
     // PR 21: dentro de um interior, as cópias viram filhas do
     // pai aberto; fora, vão para a cidade, como antes. Exceção:
     // a cópia do PRÓPRIO pai do interior aberto vai para a
@@ -623,6 +638,10 @@ export function createBuild({
         moved.push(d);
       }
       if (moved.length) {
+        // PR 25: o pai arrastado leva os filhos junto (e o filho
+        // arrastado direto atualiza as suas locais) — antes do
+        // redesenho, para o arrasto já mostrar tudo no lugar.
+        syncAfterMove(state, moved);
         if (gizmo && typeof gizmo.afterObjectsChange === "function") gizmo.afterObjectsChange(moved);
         else if (typeof hooks.afterObjectsChange === "function") hooks.afterObjectsChange(moved);
       }
@@ -818,6 +837,9 @@ export function createBuild({
     on("obj-rot", "change", withObj((d) => {
       const r = ((Number(getEl("obj-rot").value) || 0) * Math.PI) / 180;
       d.rot = Math.atan2(Math.sin(r), Math.cos(r));
+      // PR 25: girar o pai pelo painel leva os filhos junto (e
+      // girar o filho direto atualiza as locais dele).
+      syncAfterMove(state, [d]);
       if (gizmo && typeof gizmo.afterObjectChange === "function") gizmo.afterObjectChange(d);
       else if (typeof hooks.afterObjectChange === "function") hooks.afterObjectChange(d);
       persistState();
