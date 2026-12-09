@@ -4,13 +4,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JoJo VTT — Mesa virtual de RPG</title>
+  <title>Xandre — Mesa virtual de RPG</title>
   <meta name="description" content="Mesa virtual de RPG de mesa com mapa 3D, névoa de guerra, tokens e celular dos jogadores. Crie campanhas, convide seus jogadores e jogue no navegador." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="portal.css" />
+  <link rel="stylesheet" href="styles/tokens.css" />
+  <link rel="stylesheet" href="styles/portal.css" />
 </head>
 
 <body>
@@ -21,7 +22,7 @@
       <a class="brand" href="#inicio" aria-label="Início">
         <!-- LOGO: coloque sua imagem aqui. Ex.: <img src="logo.png" alt="Logo" /> (dentro do .logo-slot) -->
         <span class="logo-slot" id="logo-slot"><span class="logo-ph">LOGO</span></span>
-        <span class="brand-name">JoJo&nbsp;VTT</span>
+        <span class="brand-name">Xandre</span>
       </a>
       <nav class="topnav" aria-label="Seções">
         <a href="#inicio">Início</a>
@@ -31,7 +32,7 @@
       </nav>
       <div class="top-actions">
         <button class="btn btn-ghost" type="button" data-open-auth="login">Entrar</button>
-        <button class="btn btn-gold" type="button" data-open-auth="signup">Criar conta</button>
+        <button class="btn btn-primary" type="button" data-open-auth="signup">Criar conta</button>
       </div>
     </header>
 
@@ -42,7 +43,7 @@
           <h1>Sua mesa de RPG,<br />em um <em>mapa 3D</em>.</h1>
           <p class="lead">Monte o cenário, esconda o que os jogadores ainda não descobriram e conduza a aventura direto do navegador. Sem instalar nada.</p>
           <div class="hero-cta">
-            <button class="btn btn-gold btn-lg" type="button" data-open-auth="signup">Começar agora</button>
+            <button class="btn btn-primary btn-lg" type="button" data-open-auth="signup">Começar agora</button>
             <a class="btn btn-ghost btn-lg" href="#como-funciona">Como funciona</a>
           </div>
           <p class="hero-note">Gratuito para jogar com seus amigos.</p>
@@ -128,7 +129,7 @@
     </main>
 
     <footer class="footer">
-      <span>© <span id="year"></span> JoJo VTT</span>
+      <span>© <span id="year"></span> Xandre · Criado por Pablo Vasconcelos</span>
       <a href="#inicio">Voltar ao topo ↑</a>
     </footer>
   </div>
@@ -138,7 +139,7 @@
     <header class="topbar">
       <a class="brand" href="#" data-tab="inicio" aria-label="Painel">
         <span class="logo-slot" id="logo-slot-app"><span class="logo-ph">LOGO</span></span>
-        <span class="brand-name">JoJo&nbsp;VTT</span>
+        <span class="brand-name">Xandre</span>
       </a>
       <nav class="topnav tabs" aria-label="Painel">
         <button type="button" data-tab="inicio" class="tab is-on">Início</button>
@@ -169,7 +170,7 @@
         <label>E-mail<input type="email" name="email" autocomplete="email" placeholder="voce@email.com" /></label>
         <label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="mínimo 6 caracteres" /></label>
         <p class="form-err" id="auth-err" role="alert"></p>
-        <button type="submit" class="btn btn-gold btn-block" id="auth-submit">Entrar</button>
+        <button type="submit" class="btn btn-primary btn-block" id="auth-submit">Entrar</button>
         <div class="or"><span>ou</span></div>
         <button type="button" class="btn btn-ghost btn-block" id="auth-google">Continuar com o Google</button>
         <div class="auth-links">
@@ -189,7 +190,7 @@
       <p class="form-err" id="form-err" role="alert"></p>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
-        <button type="submit" class="btn btn-gold" id="form-ok">Confirmar</button>
+        <button type="submit" class="btn btn-primary" id="form-ok">Confirmar</button>
       </div>
     </form>
   </div>
@@ -200,7 +201,10 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="firebase-config.js"></script>
-  <script src="portal.js"></script>
+  <!-- Ponto de entrada do painel refatorado (PR 12): ES Module nativo, sem
+       bundler. O portal.js antigo continua no repo como rollback de uma
+       linha (ver docs/PR12.md). -->
+  <script type="module" src="src/portal/main.js"></script>
 </body>
 
 </html>

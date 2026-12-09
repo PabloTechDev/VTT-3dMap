@@ -7,17 +7,18 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 11 — Integração (mapa ao vivo).**
-> O `mapa3d.html` agora carrega `src/main.js` como
-> `<script type="module">` no lugar do `mapa3d.js` antigo —
-> o mapa refatorado (PRs 1–10: seções 1–13 inteiras) está ao
-> vivo no mapa. O `mapa3d.js` continua no repo como rollback
-> de uma linha (ver `docs/PR11.md`). O `main.js` monta o app
-> sozinho no navegador e resolve o MapLibre do global
-> `window.maplibregl`. Ver `docs/PR1.md`, `docs/PR2.md`,
+> **Estado atual: PR 12 — Painel / portal (Xandre, preto e branco).**
+> O `index.html` agora carrega `src/portal/main.js` como
+> `<script type="module">` no lugar do `portal.js` antigo —
+> o painel refatorado (auth, campanhas, personagens, shell,
+> UI) está ao vivo, com a marca Xandre e a identidade
+> minimalista em preto e branco de `styles/tokens.css`.
+> O `portal.js` continua no repo como rollback de uma linha
+> (ver `docs/PR12.md`). O mapa continua ao vivo com o
+> `src/main.js` (PR 11). Ver `docs/PR1.md`, `docs/PR2.md`,
 > `docs/PR3.md`, `docs/PR4.md`, `docs/PR5.md`, `docs/PR6.md`,
 > `docs/PR7.md`, `docs/PR8.md`, `docs/PR9.md`,
-> `docs/PR10.md` e `docs/PR11.md`.
+> `docs/PR10.md`, `docs/PR11.md` e `docs/PR12.md`.
 
 ## Estrutura
 
@@ -55,6 +56,17 @@ src/
     plans.js              # seam de planos: canUse(feature, plan), liberado por enquanto
     index.js              # barrel do online
   main.js                 # createApp(ctx): wiring + bootstrap (seção 13)
+  portal/
+    auth.js               # login/cadastro/Google/reset, modal de auth, sessão
+    campaigns.js          # campanhas do mestre, índice userRooms, criar/excluir
+    characters.js         # personagens do jogador, entrar/renomear/sair
+    shell.js              # casca do painel, abas, render, eventos
+    ui.js                 # toast, openForm genérico, esc
+    main.js               # createPortalApp(ctx): wiring + bootstrap
+    index.js              # barrel do portal
+styles/
+  tokens.css              # design tokens preto e branco (fonte única de verdade)
+  portal.css              # portal sobre os tokens (sem roxo/dourado)
   entities/
     specs.js              # VEHICLE_SPEC, OBJ_COLOR, OBJ_DEF_H, MAX_OBJECTS
     objects.js            # sanitizeObject, geometria, objectParts/Features
@@ -95,7 +107,8 @@ tests/
   vision-fog.test.mjs     # 26 testes Node, sem dependências (PR 9)
   cloud.test.mjs          # 42 testes Node, sem dependências (PR 10)
   integration.test.mjs    # 8 testes Node de integração estática (PR 11)
-  fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5 + PR 6 + PR 7 + PR 8 + PR 9 + PR 10)
+  portal.test.mjs         # 44 testes Node, sem dependências (PR 12)
+  fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5 + PR 6 + PR 7 + PR 8 + PR 9 + PR 10 + PR 12)
 docs/
   PR1.md                  # o que entra, decisões, invariantes, testes
   PR2.md                  # idem, com a prova de determinismo das árvores
@@ -108,22 +121,23 @@ docs/
   PR9.md                  # idem, com o inventário da seção 12d e a preparação para o futuro
   PR10.md                 # idem, com o inventário da seção 12e, o seam de planos e a preparação para o futuro
   PR11.md                 # idem, com a cobertura de ids, o grafo de imports, o rollback e o roteiro de teste manual
+  PR12.md                 # idem, com o mapa portal.js → src/portal/, a marca Xandre, os tokens e a preparação para o futuro
 ```
 
 ## Como rodar os testes
 
 ```sh
-node --test tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
 Sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 10 importam os módulos dos PRs 1, 2, 3, 4, 5,
-6, 7, 8 e 9 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
-`src/ui/*`, `src/camera/*`, `src/phone/*`, `src/main.js`), que já estão na
-`main`. Para rodar fora do repositório, sobreponha esta pasta
-sobre uma cópia da `main` (ou dos diretórios dos PRs 1, 2, 3,
-4, 5, 6, 7, 8 e 9) — ver `docs/PR10.md`.
+Os testes do PR 12 importam os módulos dos PRs 1, 2, 3, 4, 5,
+6, 7, 8, 9, 10 e 11 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
+`src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`, `src/main.js`,
+`src/portal/*`), que já estão na `main`. Para rodar fora do repositório,
+sobreponha esta pasta sobre uma cópia da `main` (ou dos diretórios dos
+PRs 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 e 11) — ver `docs/PR12.md`.
 
 ## Como adicionar uma região nova
 
