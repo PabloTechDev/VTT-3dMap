@@ -47,10 +47,18 @@
  *   `hooks.drawVisionFogSoon`, `hooks.getEl`, `hooks.notify` /
  *   `hooks.setStatus`). Sem mapa, entrar/sair só mexem no
  *   estado — igual aos outros módulos sem DOM/mapa.
+ * - PR 23: `hooks.renderCamUI` (a seção "Câmera dos Jogadores"
+ *   muda o rótulo do botão ao entrar/sair) e
+ *   `hooks.isPlayersMode` (a barra não promete Esc/Sair na aba
+ *   dos jogadores) são lidos a cada chamada; sem eles, o
+ *   comportamento é o do PR 21.
  * - Firebase/WebRTC: nada aqui — o interior não fala com a rede.
- *   A sessão é local por aba; sincronizar "quem está dentro de
- *   qual interior" entre mestre e jogadores fica para depois
- *   (ver docs/PR21.md).
+ *   A sessão é local por aba; o PR 23 faz a aba dos jogadores
+ *   DERIVAR a sessão dela da câmera dos jogadores
+ *   (`playerCam.interior`, ver `src/camera/sync.js`) — o mestre
+ *   continua entrando/saindo só pela UI dele, e o save continua
+ *   sem guardar "quem está dentro" (ver docs/PR21.md e
+ *   docs/PR23.md).
  */
 
 "use strict";
@@ -291,6 +299,19 @@ export function isTokenInsideInterior(state, geo, token, parent, opts = {}) {
         snapToGrid: state.snapToGrid,
       }));
   const [lng, lat] = tokenPosition(token);
+  return isPointInsideParent(parent, lng, lat);
+}
+
+/**
+ * PR 23 — o ponto (lng/lat) está dentro da pegada do pai?
+ * Mesma aproximação de `isTokenInsideInterior` (elipse para
+ * formas redondas, retângulo para o resto), mas para um ponto
+ * qualquer — é o que `pins.js` usa para esconder, lá dentro,
+ * os pins da cidade que estão fora da pegada (ver
+ * `updatePinVisibility`). Pura.
+ */
+export function isPointInsideParent(parent, lng, lat) {
+  if (!parent) return false;
   const [u, v] = lngLatToLocal(parent, lng, lat);
   if (["circle", "rock", "tree", "palm", "campfire", "grassL", "grassM", "grassH"].includes(parent.type))
     return (u * u) / (parent.hx * parent.hx) + (v * v) / (parent.hy * parent.hy) <= 1;
@@ -392,8 +413,22 @@ export function createInteriors({
     const label = getEl("interior-bar-label");
     if (label) {
       const name = parent ? OBJ_LABEL[parent.type] || parent.type : "Interior";
-      label.textContent = `Interior: ${name} — a cidade está oculta · Esc ou "Sair" para voltar`;
+      // PR 23: na aba dos jogadores não há Esc nem botão "Sair"
+      // (o `bootstrapPlayers` não liga os eventos, e o CSS esconde
+      // o botão) — a instrução não aparece lá; no mestre, igual.
+      const players =
+        typeof hooks.isPlayersMode === "function" && hooks.isPlayersMode();
+      label.textContent = players
+        ? `Interior: ${name} — a cidade está oculta`
+        : `Interior: ${name} — a cidade está oculta · Esc ou "Sair" para voltar`;
     }
+  }
+
+  /** A seção "Câmera dos Jogadores" muda com o interior (o botão
+   * vira "Definir câmera dos jogadores aqui (Interior)"); sem o
+   * hook (uso isolado), nada acontece. */
+  function renderCamUI() {
+    if (typeof hooks.renderCamUI === "function") hooks.renderCamUI();
   }
 
   const isInside = () => !!runtime.activeInterior;
@@ -425,6 +460,7 @@ export function createInteriors({
     state.selectedObjectId = parentId;
     state.selectedObjectIds = [parentId];
     updateInteriorBar();
+    renderCamUI(); // PR 23: o botão da câmera vira "... (Interior)"
     applyInteriorView(runtime.activeInterior);
     refreshDrawings();
     drawVisionFogSoon();
@@ -458,6 +494,7 @@ export function createInteriors({
           ? state.selectedTokenIds[state.selectedTokenIds.length - 1]
           : null;
     updateInteriorBar();
+    renderCamUI(); // PR 23: o botão da câmera volta ao texto de fora
     applyInteriorView(null);
     refreshDrawings();
     drawVisionFogSoon();

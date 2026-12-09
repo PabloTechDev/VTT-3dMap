@@ -1376,7 +1376,11 @@ body.players-only #sel-box,
 body.players-only #obj-panel,
 body.players-only #rot-wheel,
 body.players-only .maplibregl-control-container,
-body.players-only dialog {
+body.players-only dialog,
+/* PR 23: a barra do interior APARECE para os jogadores (diz onde
+   eles estão), mas o botão "Sair" não faz nada lá — o
+   `bootstrapPlayers` não liga os eventos — então ele some. */
+body.players-only #btn-exit-interior {
   display: none !important;
 }
 body.players-only {

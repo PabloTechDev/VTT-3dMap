@@ -11,7 +11,10 @@
  *
  * Mensagens (formato original — `t`, não `type`):
  * - `{ t: "state", payload, camMode }` — estado completo;
- * - `{ t: "cam", cam, mode, live }` — câmera dos jogadores;
+ * - `{ t: "cam", cam, mode, live }` — câmera dos jogadores
+ *   (PR 23: `cam.interior` é o id do pai quando a câmera foi
+ *   definida dentro de um interior — ver
+ *   `alignInteriorWithPlayerCam`);
  * - `{ t: "cars", cars: [{ id, cx, cy, rot }] }` — carros;
  * - `{ t: "hello" }` — a aba dos jogadores anuncia que abriu
  *   (tratado em `bindCamEvents`, em `camera.js`).
@@ -149,6 +152,38 @@ export function createSync({ state, geo, region, runtime = {}, env = {}, hooks =
     sendSync({ t: "cars", cars: [{ id: car.id, cx: car.cx, cy: car.cy, rot: car.rot }] });
   }
 
+  /**
+   * PR 23 — a sessão de interior da aba dos jogadores DERIVA da
+   * câmera dos jogadores (`state.playerCam.interior`, id do pai):
+   * o mestre define a câmera lá dentro, os jogadores entram no
+   * mesmo interior; a câmera volta para a cidade, eles saem. É a
+   * mudança mínima que faltava para o item 1 — a sessão continua
+   * local por aba (`runtime.activeInterior`, PR 21), só passa a
+   * ser guiada pelo `playerCam`, que já viaja no `state` e no
+   * `cam` (local e Firebase). Sem os hooks de interior (uso
+   * isolado), não faz nada. Idempotente: entrar no mesmo pai
+   * de novo é no-op (`enterInterior` retorna `already`), e sair
+   * de fora também — pode rodar a cada `cam` ao vivo sem custo.
+   * Com câmera de veículo (`camMode !== "free"`), o chase assume
+   * e o interior sai (a câmera do carro é da cidade).
+   */
+  function alignInteriorWithPlayerCam() {
+    if (!playersMode) return;
+    if (state.camMode !== "free") {
+      if (typeof hooks.exitInterior === "function") hooks.exitInterior();
+      return;
+    }
+    const interiorId =
+      state.playerCam && typeof state.playerCam.interior === "string"
+        ? state.playerCam.interior
+        : null;
+    if (interiorId) {
+      if (typeof hooks.enterInterior === "function") hooks.enterInterior(interiorId);
+    } else if (typeof hooks.exitInterior === "function") {
+      hooks.exitInterior();
+    }
+  }
+
   // ---------- mestre: câmera dos jogadores ----------
   function openPlayersTab() {
     const loc = hooks.location || (typeof location !== "undefined" ? location : null);
@@ -199,6 +234,10 @@ export function createSync({ state, geo, region, runtime = {}, env = {}, hooks =
       if (deps.tokens && typeof deps.tokens.syncTokenMarkers === "function") deps.tokens.syncTokenMarkers();
       if (deps.pins && typeof deps.pins.buildPinMarkers === "function") deps.pins.buildPinMarkers();
       if (deps.drawings && typeof deps.drawings.afterPayloadBuild === "function") deps.drawings.afterPayloadBuild();
+      // PR 23: o `payload` traz `settings.playerCam` (com
+      // `interior`, quando a câmera foi definida lá dentro) — a
+      // aba dos jogadores entra/sai do interior junto com ele.
+      alignInteriorWithPlayerCam();
     }
     if (!cam.playersGotFirst && runtime.map) {
       cam.playersGotFirst = true;
@@ -219,6 +258,11 @@ export function createSync({ state, geo, region, runtime = {}, env = {}, hooks =
     state.camMode = m.mode || "free";
     cam.playersGotFirst = true;
     if (!runtime.map) return;
+    // PR 23: a câmera nova pode ser de um interior (entra nele)
+    // ou da cidade (sai dele) — ou de um veículo (o chase assume
+    // e o interior sai). Antes do salto, para o salto pousar no
+    // contexto certo.
+    alignInteriorWithPlayerCam();
     if (state.camMode !== "free") return; // o loop da câmera do carro assume
     if (prev !== "free") cam.chaseOn = false;
     if (m.live) {

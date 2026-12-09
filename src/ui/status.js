@@ -33,6 +33,11 @@
  *   (mestre: `explored`; jogador: FOV atual), não só a opacidade;
  *   sem ele, a troca de vista deixaria o dado velho até o próximo
  *   movimento de token.
+ * - `isInsideInterior`: do `main.js` (PR 21, `boxes.interiors`) —
+ *   PR 23: dentro de um interior, `applyLayersUI` e
+ *   `applyViewModeUI` NÃO reexibem as camadas da cidade (ver
+ *   docs/PR23.md — era o vazamento dos Pins). Sem o hook,
+ *   o comportamento é o de antes.
  * - `map`: `hooks.map` ou `runtime.map`; `mapLoaded` é
  *   `runtime.mapLoaded`.
  */
@@ -103,6 +108,13 @@ export function createChrome({
     if (fog && typeof fog.refreshFog === "function") return fog.refreshFog();
     if (typeof hooks.refreshFog === "function") return hooks.refreshFog();
   };
+  // PR 23: o isolamento do interior é uma sessão de runtime —
+  // `state.showTrees`/`state.showGrid` continuam ligados lá
+  // dentro (só as camadas somem); quem reaplica a visibilidade
+  // a partir do estado precisa saber que está dentro, senão
+  // reexibe a cidade (o bug dos Pins). Lido a cada chamada.
+  const isInsideInterior = () =>
+    typeof hooks.isInsideInterior === "function" && hooks.isInsideInterior();
 
   function setStatus(text) {
     const el = getEl("status-line");
@@ -156,10 +168,15 @@ export function createChrome({
       // cobre o mapa; com ela desligada, volta a 0.99. No mestre,
       // 0.48 como antes. Ver `explorationFogOpacity()` em
       // `src/map/vision-fog.js`.
+      // PR 23: dentro do interior a névoa de exploração continua
+      // apagada — a camada está escondida (`applyInteriorView`),
+      // mas trocar a vista não pode reacender a opacidade por
+      // baixo dela (ao sair, `applyInteriorView` reaplica a
+      // opacidade da vista de qualquer jeito).
       m.setPaintProperty(
         "fog-layer",
         "fill-extrusion-opacity",
-        explorationFogOpacity(state),
+        isInsideInterior() ? 0 : explorationFogOpacity(state),
       );
     }
     // PR 22: trocar de vista muda o DADO da névoa, não só a
@@ -188,7 +205,15 @@ export function createChrome({
     if (chkSnap) chkSnap.checked = state.snapToGrid;
     const m = map();
     if (mapLoaded() && m) {
-      const v = state.showTrees ? "visible" : "none";
+      // PR 23: dentro de um interior, árvores e grade ficam
+      // escondidas MESMO com `showTrees`/`showGrid` ligados — as
+      // flags são o estado da cidade, não da vista atual (o
+      // `applyInteriorView` as escondeu ao entrar; reaplicá-las
+      // aqui era o vazamento: alternar QUALQUER checkbox de
+      // camada — Árvores, Grade ou Pins — reexibia a cidade lá
+      // dentro). Ao sair, `applyInteriorView` já as devolve
+      // conforme o estado, e a próxima chamada daqui também.
+      const v = !isInsideInterior() && state.showTrees ? "visible" : "none";
       ["trees-trunks", "trees-canopy-lower", "trees-canopy-upper"].forEach(
         (id) => m.getLayer(id) && m.setLayoutProperty(id, "visibility", v),
       );
@@ -196,7 +221,7 @@ export function createChrome({
         m.setLayoutProperty(
           "grid-lines",
           "visibility",
-          state.showGrid ? "visible" : "none",
+          !isInsideInterior() && state.showGrid ? "visible" : "none",
         );
     }
     updatePinVisibility();

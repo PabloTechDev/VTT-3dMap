@@ -158,6 +158,14 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
     if (!mapLoaded()) return;
     const p = MAP_LIGHT[state.lightPreset];
     const m = map();
+    // PR 23: dentro de um interior, as camadas do estilo base
+    // (ruas, rótulos) estão escondidas pelo `applyInteriorView` —
+    // trocar o preset de luz não pode reexibi-las por baixo dele
+    // (era o mesmo vazamento de `applyLayersUI`, pelo outro
+    // escritor de visibilidade). Luz e fundo continuam valendo
+    // lá dentro (o interior herda a luz do mapa, PR 21).
+    const insideInterior =
+      typeof hooks.isInsideInterior === "function" && hooks.isInsideInterior();
     try {
       m.setLight({
         anchor: "viewport",
@@ -165,7 +173,7 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
         intensity: state.shadows ? p.intensity : 0.16,
       });
       for (const layer of m.getStyle().layers || []) {
-        if (layer.type === "symbol")
+        if (layer.type === "symbol" && !insideInterior)
           m.setLayoutProperty(
             layer.id,
             "visibility",
