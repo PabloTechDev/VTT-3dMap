@@ -82,13 +82,15 @@ body.dark-mode #star-container { display: block; }
 }
 .logo-slot {
   display: grid; place-items: center;
-  width: 44px; height: 44px; overflow: hidden;
-  border: 1px dashed currentColor; border-radius: 10px;
-  opacity: 0.85;
+  width: auto; height: 44px; overflow: hidden;
+  border: 0; border-radius: 10px;
+  opacity: 1;
 }
-.logo-slot img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.logo-slot img { width: auto; height: 100%; object-fit: contain; display: block; }
+/* A logo é preta sobre fundo transparente: no modo escuro ela some no
+   fundo preto, então inverte para branco (a identidade continua P&B). */
+body.dark-mode .logo-slot img { filter: invert(1); }
 .logo-ph { font-size: 9px; letter-spacing: 0.12em; opacity: 0.7; }
-.brand-name { font-size: 1.5rem; font-weight: 800; letter-spacing: -1px; text-transform: uppercase; }
 
 .nav-links { display: flex; gap: 32px; align-items: center; }
 .nav-links a.nav-item {
@@ -377,7 +379,6 @@ body.dark-mode #star-container { display: block; }
   .hero { padding-top: 120px; }
   .topbar { flex-wrap: wrap; gap: 10px; }
   .topnav { order: 3; width: 100%; margin: 0; overflow-x: auto; }
-  .brand-name { font-size: 19px; }
   .steps { grid-template-columns: 1fr; }
   .section { padding: 56px 5%; }
   .who { display: none; }
