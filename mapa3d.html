@@ -646,7 +646,14 @@
     <label class="op-f" id="obj-lights-wrap" hidden><input id="obj-lights" type="checkbox" /> Faróis</label>
     <label class="op-f" id="obj-faulty-wrap" hidden><input id="obj-faulty" type="checkbox" /> Com defeito</label>
     <button id="btn-obj-rotate" class="btn btn-sm" type="button" title="Abrir/fechar a roda de giro (R)">Girar (R)</button>
+    <button id="btn-enter-interior" class="btn btn-sm" type="button" title="Entrar nesta estrutura (ver só o interior)">Entrar</button>
     <button id="btn-obj-delete" class="btn btn-sm btn-danger" type="button" title="Excluir (Delete)">Excluir</button>
+  </div>
+
+  <!-- Barra do interior (PR 21): aparece quando se está dentro de uma estrutura -->
+  <div id="interior-bar" hidden>
+    <span id="interior-bar-label">Interior</span>
+    <button id="btn-exit-interior" class="btn btn-sm" type="button" title="Voltar à cidade (Esc)">Sair</button>
   </div>
 
   <!-- Roda de rotação -->

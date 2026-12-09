@@ -24,6 +24,11 @@
  * de verdade (ver o teste de integração em
  * `tests/entities.test.mjs`).
  *
+ * PR 21: `sanitizeObject()` valida `children` recursivamente
+ * (interior dentro do pai, ver `src/entities/interiors.js`) e
+ * `getObject()` passa a achar também um filho dentro de um
+ * interior — o resto continua VERBATIM.
+ *
  * PR 20: `fireFeatures()` (chama da fogueira), `palmParts()`
  * (pontas das folhas) e `grassParts()` (matos) foram refeitos
  * — ver `docs/PR20.md` — e entram as peças das 5 estruturas
@@ -41,16 +46,38 @@
 "use strict";
 
 import { clamp } from "../core/utils.js";
-import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
+import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON, INTERIOR_MAX_DEPTH } from "../config/constants.js";
 import { mulberry32 } from "../core/rng.js";
 import { shade, treeParts, circlePolygon } from "../map/trees.js";
 import { EMPTY_FC } from "../map/geojson.js";
 import {
   OBJ_TYPES, VEHICLE_SPEC, isVehicle, OBJ_COLOR, OBJ_DEF_H,
-  GHOST_TIERS, MIN_HALF, POLE_LIGHT_FACTOR, HL_ON, HL_OFF, TL_ON, TL_OFF,
+  GHOST_TIERS, MIN_HALF, MAX_OBJECTS, POLE_LIGHT_FACTOR, HL_ON, HL_OFF, TL_ON, TL_OFF,
 } from "./specs.js";
 
-export const getObject = (state, id) => state.drawings.find((d) => d.id === id) || null;
+/**
+ * Busca uma estrutura por id — no nível superior OU dentro de um
+ * interior (`children`, PR 21). A busca nos filhos é o que deixa
+ * o gizmo selecionar/mover um objeto do interior e o token
+ * embarcar num veículo filho; a seleção de nível superior
+ * continua igual (o primeiro achado é o pai).
+ */
+export const getObject = (state, id) => {
+  if (!state || !Array.isArray(state.drawings)) return null;
+  const top = state.drawings.find((d) => d.id === id);
+  if (top) return top;
+  const search = (list) => {
+    for (const d of list || []) {
+      if (!Array.isArray(d.children)) continue;
+      const found = d.children.find((c) => c.id === id);
+      if (found) return found;
+      const deep = search(d.children);
+      if (deep) return deep;
+    }
+    return null;
+  };
+  return search(state.drawings);
+};
 export const newObjId = () =>
   `obj-${Date.now().toString(36)}${Math.floor(Math.random() * 1e5).toString(36)}`;
 export const poleRadius = (d) => clamp(d.height * 0.04, 0.3, 1.2);
@@ -71,8 +98,18 @@ export const poleIsOn = (d, poleRuntime = new Map()) =>
 export const rotDeg = (d) => (d.rot * 180) / Math.PI;
 export const fcOf = (features) => ({ type: "FeatureCollection", features });
 
-/** Valida/normaliza uma estrutura. Também converte o formato antigo (a/b). */
-export function sanitizeObject(d, idx) {
+/** Valida/normaliza uma estrutura. Também converte o formato antigo (a/b).
+ * `opts.depth` (PR 21) é a profundidade do desenho na árvore de
+ * interiores (pai = 0): filhos são validados recursivamente com
+ * `depth + 1` e descartados além de `INTERIOR_MAX_DEPTH`.
+ * O 3º argumento pode chegar como o array de `.map()` (o store
+ * faz `.map(deps.sanitizeObject)`) — nesse caso, ignora-se.
+ */
+export function sanitizeObject(d, idx, opts = {}) {
+  const depth =
+    opts && typeof opts === "object" && !Array.isArray(opts) && Number.isFinite(Number(opts.depth))
+      ? Number(opts.depth)
+      : 0;
   if (!d || !OBJ_TYPES.includes(d.type)) return null;
   const num = (v, def) => (Number.isFinite(Number(v)) ? Number(v) : def);
   let cx, cy, hx, hy, fx = 1, fy = 1, rot = 0;
@@ -148,6 +185,21 @@ export function sanitizeObject(d, idx) {
     out.w = clamp(num(d.w, 1.2), 0.3, 8);
     out.hx = Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[0])));
     out.hy = Math.max(MIN_HALF, ...pts.map((q) => Math.abs(q[1])));
+  }
+  // PR 21 — interior (`children`): cada filho é um desenho no
+  // MESMO formato (mesmas coordenadas lng/lat, mesma validação,
+  // recursiva), guardado dentro do pai. Veículos não têm
+  // interior (os filhos seriam descartados) e além de
+  // `INTERIOR_MAX_DEPTH` os filhos são descartados — interiores
+  // aninhados ficam para depois (ver `docs/PR21.md`). Pai sem
+  // filhos válidos NÃO ganha o campo (saves antigos e desenhos
+  // sem interior continuam byte a byte iguais).
+  if (Array.isArray(d.children) && !vs && depth < INTERIOR_MAX_DEPTH) {
+    const kids = d.children
+      .map((c, i) => sanitizeObject(c, i, { depth: depth + 1 }))
+      .filter(Boolean)
+      .slice(0, MAX_OBJECTS);
+    if (kids.length) out.children = kids;
   }
   return out;
 }

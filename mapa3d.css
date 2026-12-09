@@ -1211,6 +1211,29 @@ body.sidebar-light #sidebar .item.selected {
   background: var(--field);
 }
 
+/* PR 21 — barra do interior: topo da tela, escura, com o nome do
+   interior aberto e o botão Sair (Esc). Só aparece dentro. */
+#interior-bar {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: calc(50% + var(--sb-offset, 0px));
+  transform: translateX(-50%);
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  background: #14101f;
+  color: #f5f0e6;
+  border: 1px solid #8f63d9;
+  border-radius: var(--radius);
+  font-size: 13px;
+  max-width: calc(100vw - 24px);
+}
+#interior-bar[hidden] {
+  display: none;
+}
+
 /* seleção em caixa e passageiros do carro */
 #sel-box {
   position: fixed;

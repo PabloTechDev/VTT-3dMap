@@ -82,6 +82,14 @@ export const SAVE_VERSION = 3;
 // Ver o aviso no cabeçalho: o store não usa este valor por padrão.
 export const MAX_OBJECTS = 800;
 
+// Profundidade máxima de `children` nos interiores (PR 21):
+// pai = 0, filho = 1, neto = 2. Além disso, `sanitizeObject`
+// descarta os filhos (interiores aninhados ficam para depois;
+// ver `docs/PR21.md`). Vive aqui (e não em `interiors.js`)
+// porque `objects.js` também precisa dele e `interiors.js`
+// importa `objects.js` — o contrário criaria um ciclo.
+export const INTERIOR_MAX_DEPTH = 2;
+
 // Persistência (seção 1) e sincronia entre abas (seções 1 e 12b).
 export const BASE_STORAGE_KEY = "jojo_vtt_fontes_ipiranga_v2";
 export const OLD_STORAGE_KEY = "jojo_vtt_fontes_ipiranga_v1";

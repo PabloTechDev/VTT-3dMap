@@ -7,16 +7,15 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 20 — Fogueira, palmeira e matos refeitos + 5 estruturas novas.**
-> A chama da fogueira deixa de ser um cilindro gigante (agora
-> afunila em degraus, com altura travada em ~1,2 m); as pontas
-> das folhas da palmeira voltam a encostar nas folhas; os matos
-> viram tufos de lâminas com variação por seed. E o mapa ganha
-> 5 estruturas novas pelo registro (loja, sobrado, quiosque,
-> ponto de ônibus, caixa-d'água), cada uma com geometria
-> própria e botão no painel de construção. Os demais modelos
-> não mudaram. Ver `docs/PR20.md`, `docs/PR19.md` e `docs/PR1.md`
-> a `docs/PR18.md`.
+> **Estado atual: PR 21 — Entrar na Estrutura (sub-cena / interior isolado).**
+> Qualquer estrutura (menos veículo) pode ser entrada: a câmera
+> voa para uma vista superior do interior, a cidade some da
+> renderização e só o pai e os filhos dele aparecem, sobre um
+> piso escuro; tokens se movem lá dentro normalmente, e sair
+> (botão "Sair" ou Esc) restaura câmera e seleção. O interior
+> vive no campo `children` do desenho pai, viaja no save e é
+> compatível com saves antigos. Ver `docs/PR21.md`, `docs/PR20.md`
+> e `docs/PR1.md` a `docs/PR19.md`.
 
 ## Estrutura
 
@@ -79,6 +78,8 @@ styles/
     specs.js              # exports antigos derivados do registro (compat.)
     objects.js            # sanitizeObject, geometria, objectParts/Features
                           # (chama, palmeira e matos refeitos no PR 20)
+                          # (`children` do interior validado aqui, PR 21)
+    interiors.js          # entrar/sair, filhos, isolamento, piso, FOV (PR 21)
     poles.js              # luz dos postes, flicker (createPoles)
     drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild
     vehicles.js           # carros, passageiros, WASD, fumaça, seleção
@@ -120,6 +121,7 @@ tests/
   integration.test.mjs    # 8 testes Node de integração estática (PR 11 + PR 13)
   structures.test.mjs     # 28 testes Node, sem dependências (PR 14 + PR 20)
   models.test.mjs         # 15 testes Node, sem dependências (PR 20)
+  interiors.test.mjs      # 31 testes Node, sem dependências (PR 21)
   mobile.test.mjs         # 18 testes Node estáticos de mobile/desktop (PR 15)
   import-export.test.mjs  # 9 testes da importação/exportação (PR 16)
   logo.test.mjs           # 4 testes estáticos da logo (PR 17)
@@ -147,6 +149,7 @@ docs/
   PR18.md                 # idem, com o diagnóstico das alças sumidas e do destaque da sidebar (PR 18)
   PR19.md                 # idem, com o FOV dinâmico, o ciclo do dia e o que muda/fica na névoa (PR 19)
   PR20.md                 # idem, com a chama, a palmeira e os matos refeitos e as 5 estruturas novas (PR 20)
+  PR21.md                 # idem, com o interior (entrar/sair, filhos, isolamento, teto, FOV) e os próximos passos (PR 21)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
@@ -154,18 +157,18 @@ docs/
 ## Como rodar os testes
 
 ```sh
-node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
-552 testes (537 dos PRs 1–19 + 15 novos do PR 20), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
+583 testes (552 dos PRs 1–20 + 31 novos do PR 21), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 20 importam os módulos dos PRs 1 a 19
+Os testes do PR 21 importam os módulos dos PRs 1 a 20
 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
 `src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`,
 `src/main.js`, `src/portal/*`), que já estão na `main`. Para
 rodar fora do repositório, sobreponha esta pasta sobre uma
 cópia da `main` (ou dos diretórios dos PRs 1 a 14) —
-ver `docs/PR20.md`.
+ver `docs/PR21.md`.
 
 ## Como criar uma estrutura nova
 

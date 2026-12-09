@@ -33,6 +33,18 @@
  * nuvem quando há sala e o celular (PR 8) passa a usar o
  * Firebase de verdade, sem nenhuma mudança neles.
  *
+ * Atualização do PR 21: o interior (seção "Entrar na
+ * Estrutura") agora é real — `createInteriors()` é criado aqui
+ * e `hooks.visibleDrawings` / `hooks.suppressVisionFog` /
+ * `hooks.isInsideInterior` / `hooks.canEnterInterior` /
+ * `hooks.enterInterior` / `hooks.exitInterior` /
+ * `hooks.applyInteriorView` delegam para `boxes.interiors` /
+ * `boxes.mapApp`. O `drawings` lê `hooks.visibleDrawings` a
+ * cada refresh (só pai + filhos lá dentro), a névoa de visão
+ * lê `hooks.suppressVisionFog` a cada recálculo (desligada lá
+ * dentro) e o `build` recebe o factory para guardar o que é
+ * construído dentro como filho do pai. Ver `docs/PR21.md`.
+ *
  * `createApp(ctx)` é testável e NÃO toca no DOM real sem um
  * `ctx` injetado: `document`, `window`, `location`,
  * `localStorage`, `MapLibre`, `BroadcastChannel`,
@@ -60,9 +72,10 @@
  *    `createRuntime` — ver `sync.js`);
  * 4. `store` (captura `onBroadcast`/`notify`/`saveInfoEl`);
  * 5. `poles` → `fog` → `visionFog` (PR 9) → `drawings` →
- *    `vehicles` → `tokens` → `pins` → `gizmo` → `build` →
- *    `initiative` → `minimap` → `wind` → `hover` → `chrome` →
- *    `toasts` → `dialogs` → `tokenList` → `events`;
+ *    `interiors` (PR 21) → `vehicles` → `tokens` → `pins` →
+ *    `gizmo` → `build` → `initiative` → `minimap` → `wind` →
+ *    `hover` → `chrome` → `toasts` → `dialogs` → `tokenList` →
+ *    `events`;
  * 6. `camera` → `mapApp` (PR 7) → `phone` (PR 8) → `cloud` (PR 10).
  *
  * Atualização do PR 11 (INTEGRAÇÃO): o `mapa3d.html` passa a
@@ -111,6 +124,7 @@ import { createPoleRuntime, createPoles } from "./entities/poles.js";
 import { createFog } from "./map/fog.js";
 import { createVisionFog } from "./map/vision-fog.js";
 import { createDrawings } from "./entities/drawings.js";
+import { createInteriors, canEnter as canEnterInterior } from "./entities/interiors.js";
 import { createVehicles } from "./entities/vehicles.js";
 import { createTokens } from "./entities/tokens.js";
 import { createPins } from "./entities/pins.js";
@@ -454,6 +468,27 @@ export function createApp(ctx = {}) {
   const drawings = createDrawings({ state, geo, runtime, poleRuntime, poles, hooks });
   boxes.drawings = drawings;
 
+  // PR 21: o interior (entrar/sair, filhos, isolamento). Criado
+  // depois de `drawings` (usa-o para redesenhar ao entrar/sair)
+  // e antes de `build` (que recebe o factory para guardar o que
+  // é construído dentro como filho). Os hooks de vista
+  // (`visibleDrawings`, `suppressVisionFog`, `isInsideInterior`,
+  // `canEnterInterior`, `enterInterior`, `exitInterior`) são
+  // ligados aqui; `applyInteriorView` só existe depois do
+  // `mapApp`, então é ligado após a criação dele, abaixo — o
+  // interior só o lê na hora de entrar/sair, nunca na criação.
+  const interiors = createInteriors({
+    state, geo, region, runtime, hooks,
+    deps: { sanitizeObject, maxObjects: MAX_OBJECTS, drawings },
+  });
+  boxes.interiors = interiors;
+  hooks.visibleDrawings = () => interiors.visibleDrawings();
+  hooks.suppressVisionFog = () => interiors.shouldSuppressVisionFog();
+  hooks.isInsideInterior = () => interiors.isInside();
+  hooks.canEnterInterior = (d) => canEnterInterior(d);
+  hooks.enterInterior = (id) => interiors.enterInterior(id);
+  hooks.exitInterior = () => interiors.exitInterior();
+
   const vehicles = createVehicles({ state, geo, runtime, poleRuntime, fog, poles, hooks });
   boxes.vehicles = vehicles;
 
@@ -466,7 +501,7 @@ export function createApp(ctx = {}) {
   const gizmo = createGizmo({ state, geo, runtime, drawings, poles, store, hooks });
   boxes.gizmo = gizmo;
 
-  const build = createBuild({ state, geo, runtime, drawings, poles, vehicles, gizmo, store, hooks });
+  const build = createBuild({ state, geo, runtime, drawings, poles, vehicles, gizmo, store, interiors, hooks });
   boxes.build = build;
 
   const initiative = createInitiative({ state, geo, runtime, tokens, hooks });
@@ -505,6 +540,10 @@ export function createApp(ctx = {}) {
 
   const mapApp = createMapApp({ state, geo, region, runtime, env, hooks, deps: boxes, mapLib: mapLibResolved });
   boxes.mapApp = mapApp;
+
+  // PR 21: o isolamento das camadas da cidade só existe depois
+  // do `mapApp` — ligado aqui, antes de qualquer bootstrap.
+  hooks.applyInteriorView = (active) => mapApp.applyInteriorView(active);
 
   // O celular usa o mesmo storage do save (chave própria,
   // `PHONE_KEY`, nunca o save) — no navegador, o localStorage.
@@ -595,6 +634,7 @@ export function createApp(ctx = {}) {
     fog,
     visionFog,
     drawings,
+    interiors,
     vehicles,
     tokens,
     pins,
