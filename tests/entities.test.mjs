@@ -116,7 +116,7 @@ test("specs: VEHICLE_SPEC, OBJ_COLOR, OBJ_DEF_H e constantes idênticos ao origi
   assert.equal(TL_ON, "#ff3b3b");
   assert.equal(LAMP_ON, "#fff1b0");
   assert.equal(GHOST_TIERS.join(","), "20,40,60,80");
-  assert.equal(OBJ_TYPES.length, 18);
+  assert.equal(OBJ_TYPES.length, 19); // PR 14: 18 originais + tenda
   assert.equal(isVehicle({ type: "car" }), true);
   assert.equal(isVehicle({ type: "bus" }), true);
   assert.equal(isVehicle({ type: "rect" }), false);
