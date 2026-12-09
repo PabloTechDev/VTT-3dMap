@@ -1,9 +1,20 @@
 /**
- * Xandre — tests/fakes.mjs (PR 5)
+ * Xandre — tests/fakes.mjs (PR 5 + PR 6)
  *
  * Fakes de DOM/MapLibre e um `makeCtx()` que monta a mesa inteira
- * com os módulos reais dos PRs 1–5, para os testes do PR 5.
+ * com os módulos reais dos PRs 1–6, para os testes dos PRs 5 e 6.
  * Nada disto vai para o jogo — só para os testes Node.
+ *
+ * Atualização do PR 6: `FakeEl` ganhou `appendChild`/`append`,
+ * `remove`, `click`, `showModal`/`close`, `matches` e
+ * `style.setProperty`; `fire()` deixa `ev.target` vencer o
+ * padrão; `FakeDocument` ganhou `body`, `querySelector` e os
+ * registros de botões de `#tool-seg`, `#brush-box`,
+ * `.light-preset` e `dialog [data-close]`; `FakeMap` ganhou
+ * `flyTo`/`setPitch`; `makeCtx()` monta também `tokenList`,
+ * `chrome`, `dialogs`, `toasts` e `events`, e liga
+ * `hooks.renderTokenList` / `hooks.openConfirm` /
+ * `hooks.confirmDialogOk` de verdade (contando as chamadas).
  */
 
 import { getRegion } from "../src/config/regions.js";
@@ -24,11 +35,20 @@ import { createInitiative } from "../src/ui/initiative.js";
 import { createMinimap } from "../src/ui/minimap.js";
 import { createWind } from "../src/map/wind.js";
 import { createHover } from "../src/ui/hover.js";
+import { createTokenList } from "../src/ui/token-list.js";
+import { createChrome } from "../src/ui/status.js";
+import { createDialogs } from "../src/ui/dialogs.js";
+import { createToasts } from "../src/ui/toasts.js";
+import { createEvents } from "../src/ui/events.js";
 
 export class FakeEl {
   constructor(tag = "div") {
     this.tagName = tag.toUpperCase();
-    this.style = {};
+    this.style = {
+      setProperty(k, v) {
+        this[k] = v;
+      },
+    };
     this.className = "";
     this.hidden = false;
     this.textContent = "";
@@ -41,7 +61,13 @@ export class FakeEl {
     this.listeners = {};
     this.children = [];
     this.firstChild = { style: {} };
-    this._label = { hidden: false };
+    this._label = { hidden: false, close: () => {} };
+    this._modalOpen = false;
+    this._closed = 0;
+    this._clicked = 0;
+    this.removed = false;
+    this.files = [];
+    this.open = false;
   }
   addEventListener(type, fn) {
     (this.listeners[type] ||= []).push(fn);
@@ -51,10 +77,47 @@ export class FakeEl {
     this.listeners[type] = this.listeners[type].filter((f) => f !== fn);
   }
   fire(type, ev = {}) {
-    for (const fn of this.listeners[type] || []) fn({ ...ev, target: this, currentTarget: this });
+    // `ev` vence os padrões: os testes do PR 6 passam `target`
+    // próprios (item de lista, botão de ação) por aqui.
+    for (const fn of this.listeners[type] || [])
+      fn({ target: this, currentTarget: this, ...ev });
   }
   setAttribute(k, v) { this.attributes[k] = String(v); }
   getAttribute(k) { return this.attributes[k]; }
+  appendChild(child) {
+    this.children.push(child);
+    return child;
+  }
+  append(...children) {
+    for (const c of children) this.children.push(c);
+  }
+  remove() {
+    this.removed = true;
+  }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+  click() {
+    this._clicked++;
+    this.fire("click", {});
+  }
+  showModal() {
+    this._modalOpen = true;
+    this.open = true;
+  }
+  close() {
+    this._modalOpen = false;
+    this.open = false;
+    this._closed++;
+  }
+  matches(sel) {
+    if (!sel) return false;
+    const m = /^\[data-([a-zA-Z-]+)\]$/.exec(sel);
+    if (m) {
+      const key = m[1].replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      return this.dataset[key] !== undefined;
+    }
+    return false;
+  }
   closest() { return this._label; }
   getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
   setPointerCapture() {}
@@ -131,14 +194,28 @@ export class FakeDocument {
     this.els = new Map();
     this.activeElement = null;
     this.drawButtons = [];
+    this.body = new FakeEl("body");
+    this.toolSegButtons = [];
+    this.brushButtons = [];
+    this.lightPresetButtons = [];
+    this.dialogCloseButtons = [];
+    this.openDialog = null; // devolvido por querySelector("dialog[open]")
   }
   getElementById(id) {
     if (!this.els.has(id)) this.els.set(id, new FakeEl());
     return this.els.get(id);
   }
   createElement(tag) { return new FakeEl(tag); }
+  querySelector(sel) {
+    if (sel === "dialog[open]") return this.openDialog;
+    return null;
+  }
   querySelectorAll(sel) {
     if (sel === "[data-draw]") return this.drawButtons;
+    if (sel === "#tool-seg button") return this.toolSegButtons;
+    if (sel === "#brush-box button") return this.brushButtons;
+    if (sel === ".light-preset") return this.lightPresetButtons;
+    if (sel === "dialog [data-close]") return this.dialogCloseButtons;
     return [];
   }
 }
@@ -154,10 +231,22 @@ export class FakeMarker {
     this.opts = opts;
     this.lngLat = opts.lngLat || null;
     this.removed = false;
+    this._listeners = {};
   }
   setLngLat(ll) { this.lngLat = ll; return this; }
+  getLngLat() { return this.lngLat; }
+  setDraggable(d) { this.draggable = d; return this; }
   addTo() { return this; }
   remove() { this.removed = true; }
+  on(type, fn) {
+    (this._listeners[type] ||= []).push(fn);
+    return this;
+  }
+  off(type, fn) {
+    if (!this._listeners[type]) return this;
+    this._listeners[type] = this._listeners[type].filter((f) => f !== fn);
+    return this;
+  }
 }
 
 export class FakeMap {
@@ -171,6 +260,8 @@ export class FakeMap {
     this.dragPanDisabled = 0;
     this.dragPanEnabled = 0;
     this.easeToCalls = [];
+    this.flyToCalls = [];
+    this.setPitchCalls = [];
     this.bearing = -15;
     this.zoom = 15;
     this.pitch = 55;
@@ -202,6 +293,12 @@ export class FakeMap {
   getPitch() { return this.pitch; }
   getBearing() { return this.bearing; }
   easeTo(opts) { this.easeToCalls.push(opts); }
+  flyTo(opts) {
+    this.flyToCalls.push(opts);
+    if (opts.center) this.center = { lng: opts.center[0], lat: opts.center[1] };
+    if (opts.zoom !== undefined) this.zoom = opts.zoom;
+  }
+  setPitch(p) { this.setPitchCalls.push(p); this.pitch = p; }
   getBounds() {
     return {
       getWest: () => -46.63, getSouth: () => -23.67,
@@ -275,6 +372,12 @@ export function makeCtx() {
     setStatus: (t) => calls.status.push(t),
     createMarker: (el, opts) => new FakeMarker(el, opts),
   };
+  // PR 6: o diálogo existe antes de `tokens`/`pins`, para que
+  // `pins` capture o `openConfirm` real na criação (o comentário
+  // do PR 4 dizia que "o PR 5 liga o openConfirm real aqui").
+  const dialogs = createDialogs({ runtime, hooks });
+  hooks.openConfirm = (opts) => dialogs.openConfirm(opts);
+
   const storage = createMemoryStorage();
   const store = createStore({
     state, geo, region,
@@ -305,6 +408,13 @@ export function makeCtx() {
   const minimap = createMinimap({ state, geo, runtime, hooks });
   const wind = createWind({ state, geo, runtime, drawings, poles, hooks });
   const hover = createHover({ state, geo, runtime, fog, tokens, vehicles, build, gizmo, pins, store, hooks });
+  const tokenList = createTokenList({ state, geo, runtime, tokens, fog, vehicles, hooks });
+  const chrome = createChrome({ state, geo, runtime, tokens, pins, hooks });
+  const toasts = createToasts({ hooks });
+  const events = createEvents({
+    state, geo, region, runtime, store, fog, tokens, pins, vehicles,
+    build, gizmo, initiative, wind, chrome, dialogs, drawings, hooks,
+  });
 
   // Ligações cruzadas (o `main.js` do PR 7 fará o mesmo).
   hooks.moveTokenToCell = tokens.moveTokenToCell;
@@ -316,7 +426,10 @@ export function makeCtx() {
   hooks.getSelectedToken = tokens.getSelectedToken;
   hooks.updateTokenVisibility = tokens.updateTokenVisibility;
   hooks.updatePinVisibility = pins.updatePinVisibility;
-  hooks.renderTokenList = () => { calls.renderTokenList++; };
+  // PR 6: a lista e o diálogo passam a ser os reais (contando as
+  // chamadas, para os testes do PR 5 não mudarem de comportamento).
+  hooks.renderTokenList = () => { calls.renderTokenList++; tokenList.renderTokenList(); };
+  hooks.confirmDialogOk = () => dialogs.confirmDialogOk();
   hooks.drawMinimap = () => { calls.drawMinimap++; minimap.drawMinimap(); };
   hooks.renderInitiative = initiative.renderInitiative;
   hooks.clearHoverHelpers = hover.clearHoverHelpers;
@@ -332,5 +445,6 @@ export function makeCtx() {
     region, geo, state, runtime, map, doc, fakeWindow, getEl, clock, calls, hooks,
     store, storage, poleRuntime, poles, fog, drawings, vehicles,
     tokens, pins, gizmo, build, initiative, minimap, wind, hover,
+    tokenList, chrome, dialogs, toasts, events,
   };
 }

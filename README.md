@@ -7,14 +7,16 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 5 — UI de construção/edição + Seção 9.**
-> Construção, gizmo, roda de giro, painel, iniciativa, luz do
-> mapa, vento, minimapa, hover, medição e clique no mapa
-> extraídos, somando às seções 1–3 do PR 1, 4, 5 (GeoJSON) e 6
-> do PR 2, 5a e 5b do PR 3 e 7 e 8 do PR 4. O `mapa3d.html`
-> atual continua carregando o `mapa3d.js` antigo; nada destes
-> PRs está integrado ao mapa ainda. Ver `docs/PR1.md`,
-> `docs/PR2.md`, `docs/PR3.md`, `docs/PR4.md` e `docs/PR5.md`.
+> **Estado atual: PR 6 — Interface geral + Eventos.**
+> Toasts, diálogos de confirmação, linha de status, lista de
+> tokens, UI de ferramentas/visão/camadas/sidebar e todos os
+> eventos (teclado global, exportar/importar save) extraídos,
+> somando às seções 1–3 do PR 1, 4, 5 (GeoJSON) e 6 do PR 2,
+> 5a e 5b do PR 3, 7 e 8 do PR 4 e à UI de construção/edição
+> e à seção 9 do PR 5. O `mapa3d.html` atual continua
+> carregando o `mapa3d.js` antigo; nada destes PRs está
+> integrado ao mapa ainda. Ver `docs/PR1.md`, `docs/PR2.md`,
+> `docs/PR3.md`, `docs/PR4.md`, `docs/PR5.md` e `docs/PR6.md`.
 
 ## Estrutura
 
@@ -53,6 +55,11 @@ src/
     initiative.js         # rastreador de iniciativa (por pontos)
     hover.js              # hover, medição, clique no mapa
     minimap.js            # minimapa
+    toasts.js             # showToast (2800 ms, fade 0,25 s, remove 260 ms)
+    dialogs.js            # openConfirm, confirmDialogOk
+    status.js             # setStatus, applyToolUI/ViewMode/Layers/Sidebar
+    token-list.js         # renderTokenList
+    events.js             # bindEvents, handleKeyDown, export/import save
     index.js              # barrel da UI
   adapter.js              # documentação executável de como integrar (PR 7)
 tests/
@@ -64,28 +71,31 @@ tests/
   build.test.mjs          # 19 testes Node, sem dependências (PR 5)
   gizmo.test.mjs          # 14 testes Node, sem dependências (PR 5)
   section9.test.mjs       # 24 testes Node, sem dependências (PR 5)
-  fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5)
+  chrome.test.mjs         # 17 testes Node, sem dependências (PR 6)
+  events.test.mjs         # 35 testes Node, sem dependências (PR 6)
+  fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5 + PR 6)
 docs/
   PR1.md                  # o que entra, decisões, invariantes, testes
   PR2.md                  # idem, com a prova de determinismo das árvores
   PR3.md                  # idem, com hooks e PRs futuros
   PR4.md                  # idem, com hooks de tokens/pins e o wiring
   PR5.md                  # idem, com hooks de UI/seção 9 e a correção do hover
+  PR6.md                  # idem, com o inventário dos 47 handlers da seção 12
 ```
 
 ## Como rodar os testes
 
 ```sh
-node --test tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
 Sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 5 importam os módulos dos PRs 1, 2, 3 e 4
-(`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`),
-que já estão na `main`. Para rodar fora do repositório,
-sobreponha esta pasta sobre uma cópia da `main` (ou dos
-diretórios dos PRs 1, 2, 3 e 4) — ver `docs/PR5.md`.
+Os testes do PR 6 importam os módulos dos PRs 1, 2, 3, 4 e 5
+(`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
+`src/ui/*`), que já estão na `main`. Para rodar fora do
+repositório, sobreponha esta pasta sobre uma cópia da `main`
+(ou dos diretórios dos PRs 1, 2, 3, 4 e 5) — ver `docs/PR6.md`.
 
 ## Como adicionar uma região nova
 

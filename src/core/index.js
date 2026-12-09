@@ -4,6 +4,7 @@
  * + PR 3 (Entidades: estruturas, postes e veículos)
  * + PR 4 (Tokens + Pins)
  * + PR 5 (UI de construção/edição + Seção 9)
+ * + PR 6 (Interface geral + Eventos — seções 11 e 12)
  *
  * Barrel: re-exporta Config + Geo + Estado + Store + Mapa + Entidades
  * + UI para o `main.js` futuro (PR 7+). Importar daqui é o mesmo que importar
@@ -15,6 +16,10 @@
  * Atualização do PR 5: acrescenta o barrel de `src/ui/` (construção,
  * gizmo, iniciativa, hover, minimapa). O restante é idêntico ao arquivo
  * do PR 4, que está na main.
+ *
+ * Atualização do PR 6: o barrel de `src/ui/` agora inclui também
+ * `toasts.js`, `dialogs.js`, `status.js`, `token-list.js` e
+ * `events.js` (seções 11 e 12). Nenhuma outra linha mudou.
  */
 
 "use strict";

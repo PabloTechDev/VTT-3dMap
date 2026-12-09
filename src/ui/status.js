@@ -1,0 +1,201 @@
+/**
+ * Xandre — src/ui/status.js
+ * PR 6 (Interface geral + Eventos — seção 11 de `mapa3d.js`)
+ *
+ * Linha de status e sincronização da interface com o estado,
+ * extraídos VERBATIM da seção 11 (linhas 5032–5036 e 5092–5156):
+ * `setStatus`, `applyToolUI`, `applyViewModeUI`, `applyLayersUI`
+ * e `applySidebarUI`.
+ *
+ * A factory chama-se `createChrome` (é o "cromo" da janela: linha
+ * de status, ferramentas, modo de visão, camadas e sidebar) e
+ * `createStatus` é um apelido da mesma factory.
+ *
+ * Hooks lidos a cada chamada (padrão dos PRs 1–5):
+ * - `updateTokenVisibility` / `updatePinVisibility`: dos módulos
+ *   `tokens`/`pins` passados, senão de `hooks` — o PR 4 já os
+ *   entrega de verdade.
+ * - `renderTokenList`: de `hooks` — o PR 6 entrega a
+ *   implementação real em `token-list.js`; o `main.js` do PR 7
+ *   liga as duas. Sem ela, a lista só não é redesenhada.
+ * - `clearHoverHelpers`: de `hooks` (PR 5, `hover.js`).
+ * - `applyVisionFogStrength` / `drawVisionFogSoon` /
+ *   `syncVisionFogUI`: da seção 12d (névoa de visão), ainda não
+ *   migrada — hooks no-op até o PR que a trouxer. `applyLayersUI`
+ *   e `applyViewModeUI` continuam funcionando sem ela.
+ * - `map`: `hooks.map` ou `runtime.map`; `mapLoaded` é
+ *   `runtime.mapLoaded`.
+ */
+
+"use strict";
+
+import { $ } from "../core/utils.js";
+
+export function createChrome({
+  state,
+  geo,
+  runtime = {},
+  tokens = null,
+  pins = null,
+  hooks = {},
+} = {}) {
+  if (!state) {
+    throw new Error("createChrome({ state }): state é obrigatório.");
+  }
+
+  const doc =
+    hooks.document !== undefined
+      ? hooks.document
+      : typeof document !== "undefined"
+        ? document
+        : null;
+  const getEl = hooks.getEl || $;
+  const map = () => hooks.map || runtime.map || null;
+  const mapLoaded = () => !!runtime.mapLoaded;
+
+  const updateTokenVisibility = () => {
+    if (tokens && typeof tokens.updateTokenVisibility === "function")
+      return tokens.updateTokenVisibility();
+    if (typeof hooks.updateTokenVisibility === "function")
+      return hooks.updateTokenVisibility();
+  };
+  const updatePinVisibility = () => {
+    if (pins && typeof pins.updatePinVisibility === "function")
+      return pins.updatePinVisibility();
+    if (typeof hooks.updatePinVisibility === "function")
+      return hooks.updatePinVisibility();
+  };
+  const renderTokenList = () => {
+    if (typeof hooks.renderTokenList === "function")
+      return hooks.renderTokenList();
+  };
+  const clearHoverHelpers = () => {
+    if (typeof hooks.clearHoverHelpers === "function")
+      return hooks.clearHoverHelpers();
+  };
+  // Seção 12d (névoa de visão) — ainda não migrada; hooks no-op.
+  const applyVisionFogStrength = () => {
+    if (typeof hooks.applyVisionFogStrength === "function")
+      return hooks.applyVisionFogStrength();
+  };
+  const drawVisionFogSoon = () => {
+    if (typeof hooks.drawVisionFogSoon === "function")
+      return hooks.drawVisionFogSoon();
+  };
+  const syncVisionFogUI = () => {
+    if (typeof hooks.syncVisionFogUI === "function")
+      return hooks.syncVisionFogUI();
+  };
+
+  function setStatus(text) {
+    const el = getEl("status-line");
+    if (el) el.textContent = text;
+  }
+
+  function applyToolUI() {
+    const segButtons = doc
+      ? doc.querySelectorAll("#tool-seg button")
+      : [];
+    segButtons.forEach((b) =>
+      b.setAttribute(
+        "aria-pressed",
+        String(b.dataset.tool === state.activeTool),
+      ),
+    );
+    const brushBox = getEl("brush-box");
+    if (brushBox) {
+      brushBox.hidden = !(
+        state.activeTool === "reveal" || state.activeTool === "hide"
+      );
+    }
+    const brushButtons = doc
+      ? doc.querySelectorAll("#brush-box button")
+      : [];
+    brushButtons.forEach((b) =>
+      b.setAttribute(
+        "aria-pressed",
+        String(Number(b.dataset.brush) === state.brushRadius),
+      ),
+    );
+    clearHoverHelpers();
+  }
+
+  function applyViewModeUI() {
+    const player = state.viewMode === "player";
+    const btn = getEl("btn-view-mode");
+    if (btn) btn.classList.toggle("is-player", player);
+    const icon = getEl("view-icon");
+    if (icon) icon.innerHTML = `<use href="#i-${player ? "eye" : "crown"}"/>`;
+    const label = getEl("view-label");
+    if (label) {
+      label.textContent = player
+        ? "Visão dos jogadores"
+        : "Visão do mestre";
+    }
+    const m = map();
+    if (mapLoaded() && m && m.getLayer("fog-layer")) {
+      m.setPaintProperty(
+        "fog-layer",
+        "fill-extrusion-opacity",
+        player ? 0.99 : 0.48,
+      );
+    }
+    updateTokenVisibility();
+    updatePinVisibility();
+    renderTokenList();
+    applyVisionFogStrength();
+    drawVisionFogSoon();
+  }
+
+  function applyLayersUI() {
+    syncVisionFogUI();
+    drawVisionFogSoon();
+    const chkTrees = getEl("chk-trees");
+    if (chkTrees) chkTrees.checked = state.showTrees;
+    const chkGrid = getEl("chk-grid");
+    if (chkGrid) chkGrid.checked = state.showGrid;
+    const chkPins = getEl("chk-pins");
+    if (chkPins) chkPins.checked = state.showPins;
+    const chkSnap = getEl("chk-snap-grid");
+    if (chkSnap) chkSnap.checked = state.snapToGrid;
+    const m = map();
+    if (mapLoaded() && m) {
+      const v = state.showTrees ? "visible" : "none";
+      ["trees-trunks", "trees-canopy-lower", "trees-canopy-upper"].forEach(
+        (id) => m.getLayer(id) && m.setLayoutProperty(id, "visibility", v),
+      );
+      if (m.getLayer("grid-lines"))
+        m.setLayoutProperty(
+          "grid-lines",
+          "visibility",
+          state.showGrid ? "visible" : "none",
+        );
+    }
+    updatePinVisibility();
+  }
+
+  function applySidebarUI() {
+    const body =
+      doc && doc.body
+        ? doc.body
+        : typeof document !== "undefined"
+          ? document.body
+          : null;
+    if (!body) return;
+    body.classList.toggle("sb-open", state.sidebarOpen);
+    body.classList.toggle("sidebar-light", state.lightSidebar);
+  }
+
+  return {
+    setStatus,
+    applyToolUI,
+    applyViewModeUI,
+    applyLayersUI,
+    applySidebarUI,
+  };
+}
+
+/** Apelido: a factory do cromo da janela também é o "status". */
+export const createStatus = createChrome;
+
+export default createChrome;
