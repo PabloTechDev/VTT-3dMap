@@ -22,6 +22,13 @@
  * `textAlign`/`textBaseline`; `FakeCanvas` ganhou `toDataURL`
  * e `getBoundingClientRect` — tudo para os testes do celular
  * (`captureScene`, `ytLoadApi`, `phoneShoot`).
+ *
+ * Atualização do PR 9: `makeCtx()` monta também a névoa de
+ * visão (`createVisionFog`, seção 12d) e liga os hooks
+ * `addVisionFogLayers` / `drawVisionFogSoon` /
+ * `applyVisionFogStrength` / `syncVisionFogUI` /
+ * `bindVisionFogEvents` de verdade, além de `persistState` /
+ * `persistSoon` (que contam chamadas, como o store).
  */
 
 import { getRegion } from "../src/config/regions.js";
@@ -34,6 +41,7 @@ import { createPoleRuntime, createPoles } from "../src/entities/poles.js";
 import { createDrawings } from "../src/entities/drawings.js";
 import { createVehicles } from "../src/entities/vehicles.js";
 import { createFog } from "../src/map/fog.js";
+import { createVisionFog } from "../src/map/vision-fog.js";
 import { createTokens } from "../src/entities/tokens.js";
 import { createPins } from "../src/entities/pins.js";
 import { createGizmo, hitFootprint } from "../src/ui/gizmo.js";
@@ -515,10 +523,22 @@ export function makeCtx() {
   // teste ficaria vivo e o contador mudaria depois); nos testes
   // basta contar as chamadas, sem agendar.
   store.persistSoon = () => { calls.persistSoon++; };
+  // A névoa de visão (12d, PR 9) persiste pelos hooks, como no
+  // `main.js` — contar chamadas basta aqui também.
+  hooks.persistState = () => store.persistState();
+  hooks.persistSoon = () => store.persistSoon();
 
   const poleRuntime = createPoleRuntime();
   const poles = createPoles({ state, geo, runtime, poleRuntime, hooks });
   const fog = createFog({ state, geo, runtime, hooks });
+  // Névoa de visão (12d, PR 9): os hooks dos PRs 3/6/7 que
+  // chamavam `drawVisionFogSoon` etc. agora são reais.
+  const visionFog = createVisionFog({ state, geo, runtime, poleRuntime, hooks });
+  hooks.addVisionFogLayers = visionFog.addVisionFogLayers;
+  hooks.drawVisionFogSoon = visionFog.drawVisionFogSoon;
+  hooks.applyVisionFogStrength = visionFog.applyVisionFogStrength;
+  hooks.syncVisionFogUI = visionFog.syncVisionFogUI;
+  hooks.bindVisionFogEvents = visionFog.bindVisionFogEvents;
   const drawings = createDrawings({ state, geo, runtime, poleRuntime, poles, hooks });
   const vehicles = createVehicles({ state, geo, runtime, poleRuntime, fog, poles, hooks });
   const tokens = createTokens({ state, geo, region, runtime, fog, poles, vehicles, store, hooks });
@@ -564,7 +584,7 @@ export function makeCtx() {
 
   return {
     region, geo, state, runtime, map, doc, fakeWindow, getEl, clock, calls, hooks,
-    store, storage, poleRuntime, poles, fog, drawings, vehicles,
+    store, storage, poleRuntime, poles, fog, visionFog, drawings, vehicles,
     tokens, pins, gizmo, build, initiative, minimap, wind, hover,
     tokenList, chrome, dialogs, toasts, events,
   };

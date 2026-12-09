@@ -14,6 +14,9 @@
  *
  * Atualização do PR 7: acrescenta `map.js` (init do mapa,
  * seção 10). O restante é idêntico ao arquivo do PR 5.
+ *
+ * Atualização do PR 9: acrescenta `vision-fog.js` (névoa de
+ * visão, seção 12d). O restante é idêntico ao arquivo do PR 7.
  */
 
 "use strict";
@@ -23,3 +26,4 @@ export * from "./geojson.js";
 export * from "./fog.js";
 export * from "./wind.js";
 export * from "./map.js";
+export * from "./vision-fog.js";

@@ -15,6 +15,12 @@
  * agora prova que o `initPhone` de verdade rodou (número
  * gerado, listener do `phone-fab` registrado), em vez de
  * contar chamadas de um hook futuro.
+ *
+ * Atualização do PR 9: os hooks da névoa de visão do PR 7
+ * viraram a névoa real (`app.visionFog`): o teste do
+ * `bootstrap` mestre agora prova que o `initMap` cria as 6
+ * camadas `vfog-0..5` e que os eventos do painel estão
+ * ligados.
  */
 
 "use strict";
@@ -260,11 +266,16 @@ test("notify → showToast: a câmera avisa pelo toast real", () => {
 test("persistState → broadcastStateSoon: salvar avisa a aba dos jogadores", () => {
   const { app, timeouts } = makeAppCtx();
   app.bootstrap();
+  // O bootstrap já agendou 1 timeout da névoa de visão (PR 9:
+  // applyViewModeUI/applyLayersUI → drawVisionFogSoon, 0 ms).
+  assert.equal(timeouts.length, 1);
+  assert.equal(timeouts[0].ms, 0);
   app.store.persistState();
   // O debounce de 120 ms foi agendado pelo onBroadcast do store.
-  assert.equal(timeouts.length, 1);
-  assert.equal(timeouts[0].ms, 120);
-  timeouts[0].fn();
+  assert.equal(timeouts.length, 2);
+  const broadcast = timeouts.find((t) => t.ms === 120);
+  assert.ok(broadcast);
+  broadcast.fn();
   const posted = app.runtime.syncChan.posted;
   assert.equal(posted.length, 1);
   assert.equal(posted[0].t, "state");
@@ -278,4 +289,36 @@ test("refreshFog → fog: a névoa redesenha tokens e pins sem lançar", () => {
   assert.doesNotThrow(() => app.hooks.onTokensVisibility());
   assert.doesNotThrow(() => app.hooks.onPinsVisibility());
   assert.doesNotThrow(() => app.hooks.refreshFog());
+});
+
+test("visionFog ligada: initMap cria as 6 camadas vfog e o bootstrap liga os eventos", () => {
+  const { app, doc, timeouts } = makeAppCtx();
+  assert.ok(app.visionFog);
+  assert.equal(typeof app.hooks.addVisionFogLayers, "function");
+  assert.equal(typeof app.hooks.drawVisionFogSoon, "function");
+  assert.equal(typeof app.hooks.applyVisionFogStrength, "function");
+  assert.equal(typeof app.hooks.syncVisionFogUI, "function");
+  assert.equal(typeof app.hooks.bindVisionFogEvents, "function");
+  app.bootstrap();
+  // Eventos do painel ligados pelo bindEvents de verdade.
+  assert.ok(doc.getElementById("chk-vision-fog").listeners.change);
+  assert.ok(doc.getElementById("rng-vision-fog").listeners.input);
+  // Camadas só nascem no load do mapa.
+  assert.equal(app.runtime.map.layerOrder.includes("vfog-0"), false);
+  const before = timeouts.length;
+  app.runtime.map.fire("load");
+  for (let i = 0; i < 6; i++) {
+    assert.ok(app.runtime.map.layerOrder.includes(`vfog-${i}`), `vfog-${i} criada`);
+  }
+  assert.equal(app.runtime.map.sources.get("vfog-source").def.type, "geojson");
+  // O load também agenda o recálculo da névoa (throttle, 0 ms aqui).
+  assert.ok(timeouts.length > before);
+  assert.ok(timeouts.some((t) => t.ms === 0));
+  // Força do mestre aplicada nas camadas (VF_OPACITY[2] = 0.46 × 0.55).
+  app.chrome.applyViewModeUI();
+  assert.ok(
+    Math.abs(
+      app.runtime.map.paint["vfog-2"]["fill-extrusion-opacity"] - 0.46 * 0.55,
+    ) < 1e-9,
+  );
 });
