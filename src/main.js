@@ -341,6 +341,30 @@ export function createApp(ctx = {}) {
       if (boxes.tokenList) return boxes.tokenList.renderTokenList();
       if (typeof futureHooks.renderTokenList === "function") return futureHooks.renderTokenList();
     },
+    // PR 26 (tokens não se movem — regressão crítica): `vehicles`
+    // lê `hooks.moveTokenToCell` / `hooks.pushHistory` a cada
+    // chamada (`groupMoveBy`, `src/entities/vehicles.js:297`), e
+    // `hooks.selectToken` no clique do chip de passageiro do carro
+    // (`vehicles.js:453`). Nenhum dos três existia aqui: com o
+    // `snapToGrid` ligado (o padrão), o clique-para-mover e o WASD
+    // eram no-ops silenciosos — o token não andava, sem erro e sem
+    // aviso. A fiação faltava desde o PR 3 (que criou o leitor) +
+    // PR 7 (que escreveu este `main.js` sem o provedor); só o
+    // `tests/fakes.mjs:622-623` ligava estes hooks — por isso os
+    // 668 testes não viam o bug. Delegação para `boxes.tokens`,
+    // lida na hora da chamada, no mesmo padrão dos hooks vizinhos
+    // (o `vehicles` nasce antes do `tokens`, mas só lê o hook
+    // quando o jogador move — aí a caixa já existe).
+    moveTokenToCell: (t, col, row, opts) => {
+      if (boxes.tokens) return boxes.tokens.moveTokenToCell(t, col, row, opts);
+      return null;
+    },
+    pushHistory: (action) => {
+      if (boxes.tokens) return boxes.tokens.pushHistory(action);
+    },
+    selectToken: (id, additive) => {
+      if (boxes.tokens) return boxes.tokens.selectToken(id, additive);
+    },
     persistState: () => {
       if (boxes.store) boxes.store.persistState();
     },
