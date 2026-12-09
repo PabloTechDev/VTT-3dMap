@@ -105,6 +105,8 @@ import { getRegion } from "./config/regions.js";
 import { createGeo } from "./core/geo.js";
 import { createState, createRuntime } from "./core/state.js";
 import { createStore, resolveEnv } from "./core/store.js";
+import { sanitizeObject } from "./entities/objects.js";
+import { isVehicle, MAX_OBJECTS } from "./entities/specs.js";
 import { createPoleRuntime, createPoles } from "./entities/poles.js";
 import { createFog } from "./map/fog.js";
 import { createVisionFog } from "./map/vision-fog.js";
@@ -416,7 +418,15 @@ export function createApp(ctx = {}) {
   });
   boxes.sync = sync;
 
-  const store = createStore({ state, geo, region, storage, env, hooks });
+  // PR 16: o store precisa das dependências da seção 5a para importar.
+  // Sem elas, `applyPayload()` com qualquer desenho lançava
+  // "sanitizeObject ainda não migrado (PR 3)" e a importação de .json
+  // falhava sempre (ver docs/PR16.md). `sanitizeObject`/`isVehicle`/
+  // `MAX_OBJECTS` vêm do PR 3 (hoje derivados do registro do PR 14).
+  const store = createStore({
+    state, geo, region, storage, env, hooks,
+    deps: { sanitizeObject, isVehicle, maxObjects: MAX_OBJECTS },
+  });
   boxes.store = store;
 
   const poles = createPoles({ state, geo, runtime, poleRuntime, hooks });

@@ -290,10 +290,16 @@ export function createEvents({
     const Reader =
       hooks.FileReader || (typeof FileReader !== "undefined" ? FileReader : null);
     if (!Reader) {
-      notify("Arquivo .json inválido ou corrompido.", "warn");
+      // PR 16: antes, a mensagem genérica de "inválido ou corrompido"
+      // aparecia até quando o problema era só a falta do FileReader.
+      notify("Não consegui ler arquivos .json neste navegador.", "warn");
       return;
     }
     const reader = new Reader();
+    // PR 16: sem isto, uma falha de leitura não dava nenhum feedback.
+    reader.onerror = () => {
+      notify("Não consegui ler o arquivo .json.", "warn");
+    };
     reader.onload = () => {
       try {
         const migrated = applyPayload(JSON.parse(String(reader.result)));
@@ -314,7 +320,13 @@ export function createEvents({
         );
       } catch (err) {
         if (typeof console !== "undefined" && console.warn) console.warn(err);
-        notify("Arquivo .json inválido ou corrompido.", "warn");
+        // PR 16: o erro genérico escondia a causa real (foi assim que o
+        // bug do PR 16 passou despercebido: a mensagem era sempre a mesma,
+        // importasse o que importasse). Mostra o motivo de verdade.
+        notify(
+          `Importação falhou: ${err && err.message ? err.message : "arquivo .json inválido ou corrompido."}`,
+          "warn",
+        );
       }
     };
     reader.readAsText(file);
