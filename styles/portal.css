@@ -62,7 +62,9 @@ body.dark-mode #star-container { display: block; }
 .navbar {
   position: fixed; top: 0; left: 0; z-index: 1000;
   display: flex; align-items: center; justify-content: space-between;
-  width: 100%; height: var(--nav-height); padding: 0 5%;
+  width: 100%; height: var(--nav-height);
+  /* PR 15 (Frente B): safe-area lateral (notch em paisagem). */
+  padding: 0 max(5%, env(safe-area-inset-right)) 0 max(5%, env(safe-area-inset-left));
   background: transparent;
   transition: all var(--dur-slow) var(--ease-out);
 }
@@ -99,7 +101,9 @@ body.dark-mode #star-container { display: block; }
 .topbar {
   position: sticky; top: 0; z-index: 50;
   display: flex; align-items: center; gap: 24px;
-  padding: 12px max(20px, calc((100vw - var(--maxw)) / 2));
+  /* PR 15 (Frente B): safe-area nos quatro lados (notch/barra). */
+  padding: 12px max(20px, calc((100vw - var(--maxw)) / 2), env(safe-area-inset-right)) 12px max(20px, calc((100vw - var(--maxw)) / 2), env(safe-area-inset-left));
+  padding-top: max(12px, env(safe-area-inset-top));
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
@@ -308,7 +312,9 @@ body.dark-mode #star-container { display: block; }
 /* ---------- modais (XPRPG: overlay blur + entrada de mola) ---------- */
 .modal {
   position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
-  padding: 16px; background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(5px);
+  /* PR 15 (Frente B): safe-area — o modal não encosta no notch. */
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(5px);
   opacity: 0; pointer-events: none; transition: opacity var(--dur-med) ease;
 }
 .modal.open { opacity: 1; pointer-events: auto; }
@@ -335,7 +341,8 @@ body.dark-mode #star-container { display: block; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
 
 /* ---------- avisos ---------- */
-#toasts { position: fixed; right: 16px; bottom: 16px; z-index: 200; display: flex; flex-direction: column; gap: 8px; }
+/* PR 15 (Frente B): safe-area embaixo/direita (barra de gestos). */
+#toasts { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 200; display: flex; flex-direction: column; gap: 8px; }
 .toast {
   padding: 11px 16px; max-width: 320px; background: var(--panel);
   border: 1px solid var(--line-strong); border-left: 3px solid var(--accent);
@@ -353,10 +360,10 @@ body.dark-mode #star-container { display: block; }
   .about { grid-template-columns: 1fr; }
 }
 @media (max-width: 768px) {
-  .navbar { height: var(--nav-height-scrolled); padding: 0 16px; color: var(--nav-scrolled-text); background: var(--nav-scrolled-bg); }
+  .navbar { height: var(--nav-height-scrolled); padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); color: var(--nav-scrolled-text); background: var(--nav-scrolled-bg); }
   .mobile-menu-toggle { display: flex; }
   .nav-links {
-    position: absolute; left: 12px; right: 12px; top: calc(100% + 8px);
+    position: absolute; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); top: calc(100% + 8px);
     flex-direction: column; align-items: stretch; gap: 13.6px;
     padding: 16px; background: var(--panel); color: var(--text);
     border: 1px solid var(--line); border-radius: var(--radius);
@@ -381,4 +388,58 @@ body.dark-mode #star-container { display: block; }
   .card, .btn, .navbar, .modal-box, [data-reveal] { transition: none !important; animation: none !important; }
   [data-reveal] { opacity: 1; transform: none; }
   .shooting-star { display: none; }
+}
+
+/* ==========================================================================
+   PR 15 — Frente B (auditoria e correção mobile-first / desktop)
+   --------------------------------------------------------------------------
+   Só layout e toque; nenhum comportamento, texto ou preço muda aqui.
+   Detalhe de cada item (problema → correção) em docs/PR15.md.
+
+   - alvos de toque mínimos de 44px (WCAG 2.5.8 / Apple HIG);
+   - o ponto de quebra novo é 480px (telas bem estreitas); as regras
+     de 880px e 768px ficam como estão.
+   ========================================================================== */
+
+/* ---------- toque (<= 768px) ---------- */
+@media (max-width: 768px) {
+  /* Antes: hambúrguer 42px, toggle de tema ~32px, botões do header
+     ~40px de altura, abas do painel ~37px, fechar do modal 32px. */
+  .mobile-menu-toggle { width: 44px; height: 44px; }
+  .theme-toggle { min-width: 44px; min-height: 44px; padding: 10px; justify-content: center; }
+  .top-actions .btn { min-height: 44px; }
+  .btn { min-height: 44px; }
+  .tab { min-height: 44px; }
+  .modal-x { width: 44px; height: 44px; top: 8px; right: 8px; }
+
+  /* Itens do menu mobile com área de toque de polegar. */
+  .nav-links a.nav-item { padding: 10px 4px; }
+
+  /* Toasts não estouram a largura em telas de 320px. */
+  .toast { max-width: calc(100vw - 32px); }
+}
+
+/* ---------- telas bem estreitas (<= 480px) ---------- */
+@media (max-width: 480px) {
+  /* Hero: o título de 3rem (~48px) quase não cabia em 360px
+     ("Sua mesa de RPG," beirava 380px); o hero também respira menos. */
+  .hero { padding-top: 110px; padding-bottom: 64px; }
+  .hero-title { font-size: 2.5rem; letter-spacing: -1px; }
+
+  /* Grades com minmax() de 300–320px estouravam viewports de 320px
+     (o body tem overflow-x: hidden, mas o conteúdo ficava cortado). */
+  .card-grid { grid-template-columns: 1fr; }
+  .pricing-grid { grid-template-columns: 1fr; }
+  .quick { grid-template-columns: 1fr; }
+
+  /* Cards de destino de 420px ocupavam 2/3 da tela por card. */
+  .card { height: 340px; }
+
+  .section { padding: 48px 5%; }
+
+  /* Modal: menos respiro interno, botões em largura total. */
+  .modal-box { padding: 1.5rem; }
+  .modal-actions { flex-wrap: wrap; }
+  .modal-actions .btn { flex: 1; }
+  .auth-links { flex-wrap: wrap; }
 }

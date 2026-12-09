@@ -132,9 +132,22 @@ export function createAnimations(ctx = {}) {
   }
 
   // --- menu mobile -------------------------------------------------------
+  // PR 15 (Frente B): o botão sincroniza `aria-expanded` com o estado
+  // do menu (antes o leitor de tela não sabia se estava aberto).
+  function syncMenuExpanded() {
+    const toggle = doc ? doc.getElementById("mobile-menu-toggle") : null;
+    const nav = doc ? doc.getElementById("navbar") : null;
+    if (!toggle || !nav || !nav.classList || typeof toggle.setAttribute !== "function") return;
+    toggle.setAttribute(
+      "aria-expanded",
+      nav.classList.contains("menu-open") ? "true" : "false",
+    );
+  }
+
   function closeMenu() {
     const nav = doc ? doc.getElementById("navbar") : null;
     if (nav && nav.classList) nav.classList.remove("menu-open");
+    syncMenuExpanded();
   }
 
   function onDocClick(e) {
@@ -151,6 +164,7 @@ export function createAnimations(ctx = {}) {
       toggle.addEventListener("click", (e) => {
         if (e && typeof e.stopPropagation === "function") e.stopPropagation();
         if (nav && nav.classList) nav.classList.toggle("menu-open");
+        syncMenuExpanded();
       });
     }
     if (typeof doc.querySelectorAll === "function") {
