@@ -94,7 +94,11 @@ export function makeShape(type, a, b, preview = false, rot = 0, opts = {}) {
     rot,
     fx: 1,
     fy: 1,
-    height: type === "building" ? 24 : 12,
+    // PR 20: a altura padrão vem do registro (OBJ_DEF_H) — antes
+    // era 24 só para "building" e 12 para o resto, então uma loja
+    // ou um sobrado arrastados nasciam com 12 m. Formas livres
+    // (rect/circle/triangle) não têm altura padrão e caem no 12.
+    height: OBJ_DEF_H[type] ?? 12,
     color: OBJ_COLOR[type],
   };
   if (type === "building") o.seed = Math.floor(randomFn() * 4294967295);
@@ -335,6 +339,16 @@ export function createBuild({
     } else if (type === "campfire") {
       o.hx = o.hy = 1.3;
       o.seed = Math.floor(randomFn() * 4294967295);
+    } else if (type === "quiosque") {
+      // PR 20: 4,4 m de lado — o padrão 4×4 (8 m) engoliria a praça
+      o.hx = o.hy = 2.2;
+    } else if (type === "ponto-de-onibus") {
+      // PR 20: abrigo comprido e raso (5 × 2,4 m), não quadrado
+      o.hx = 2.5;
+      o.hy = 1.2;
+    } else if (type === "caixa-dagua") {
+      // PR 20: tanque de ~2 m de diâmetro sobre os pés
+      o.hx = o.hy = 1.5;
     } else {
       o.hx = o.hy = { tree: 8, palm: 4.5, grassL: 3, grassM: 3, grassH: 3 }[type] || 4;
       o.seed = Math.floor(randomFn() * 4294967295);

@@ -116,7 +116,7 @@ test("specs: VEHICLE_SPEC, OBJ_COLOR, OBJ_DEF_H e constantes idênticos ao origi
   assert.equal(TL_ON, "#ff3b3b");
   assert.equal(LAMP_ON, "#fff1b0");
   assert.equal(GHOST_TIERS.join(","), "20,40,60,80");
-  assert.equal(OBJ_TYPES.length, 19); // PR 14: 18 originais + tenda
+  assert.equal(OBJ_TYPES.length, 24); // PR 14: 18 originais + tenda; PR 20: + 5 estruturas
   assert.equal(isVehicle({ type: "car" }), true);
   assert.equal(isVehicle({ type: "bus" }), true);
   assert.equal(isVehicle({ type: "rect" }), false);
@@ -223,11 +223,11 @@ test("wall/hut/campfire/palm/grass: contagens e determinismo", () => {
   const fire = sanitizeObject({ type: "campfire", cx: -46.62, cy: -23.65, hx: 1.3, hy: 1.3, height: 0.5, seed: 3 }, 0);
   assert.equal(campfireParts(fire).length, 1 + 8 + 4);
   assert.deepEqual(campfireParts(fire), campfireParts(fire));
-  assert.equal(fireFeatures(fire, 1.5).length, 3);
+  assert.equal(fireFeatures(fire, 1.5).length, 9); // PR 20: 3 camadas × 3 degraus (antes: 3 cilindros)
   const palm = sanitizeObject({ type: "palm", cx: -46.62, cy: -23.65, hx: 3, hy: 3, height: 9, seed: 5 }, 0);
   assert.deepEqual(palmParts(palm), palmParts(palm));
   const grass = sanitizeObject({ type: "grassH", cx: -46.62, cy: -23.65, hx: 3, hy: 3, height: 2.6, seed: 5 }, 0);
-  assert.equal(grassParts(grass).length, 1 + 14);
+  assert.equal(grassParts(grass).length, 1 + 14 * 5); // PR 20: mancha + 14 tufos × 5 lâminas (antes: 1 + 14 estrelas)
 });
 
 test("objectFeatures: preview achata; sway de árvore; outline", () => {
