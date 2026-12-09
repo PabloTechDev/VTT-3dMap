@@ -29,6 +29,10 @@
  * `applyVisionFogStrength` / `syncVisionFogUI` /
  * `bindVisionFogEvents` de verdade, além de `persistState` /
  * `persistSoon` (que contam chamadas, como o store).
+ *
+ * Atualização do PR 10: `FakeEl` ganhou `contains(el)` —
+ * o `renderGmPhones` do online (12e) não refaz a lista
+ * enquanto o mestre mexe num controle.
  */
 
 import { getRegion } from "../src/config/regions.js";
@@ -134,6 +138,11 @@ export class FakeEl {
     return false;
   }
   closest() { return this._label; }
+  contains(el) {
+    if (!el) return false;
+    if (el === this) return true;
+    return this.children.includes(el);
+  }
   getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
   setPointerCapture() {}
   blur() { this._blurred = true; }

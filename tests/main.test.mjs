@@ -21,6 +21,10 @@
  * `bootstrap` mestre agora prova que o `initMap` cria as 6
  * camadas `vfog-0..5` e que os eventos do painel estão
  * ligados.
+ *
+ * Atualização do PR 10: o online (seção 12e) virou o cloud
+ * real (`app.cloud`): `hooks.cloud` / `cloudSend` /
+ * `bindOnlineEvents` / `cloudPlayerBoot` delegam para ele.
  */
 
 "use strict";
@@ -91,7 +95,7 @@ test("createApp monta todos os módulos e abre o canal de sync", () => {
     "poles", "fog", "drawings", "vehicles", "tokens", "pins",
     "gizmo", "build", "initiative", "minimap", "wind", "hover",
     "chrome", "toasts", "dialogs", "tokenList", "events",
-    "camera", "mapApp", "sync", "phone",
+    "camera", "mapApp", "sync", "phone", "cloud",
   ]) {
     assert.ok(app[key], `falta o módulo ${key}`);
   }
@@ -220,7 +224,6 @@ test("bootstrapPlayers online com Firebase chama cloudPlayerBoot", () => {
   FakeBroadcastChannel.reset();
   const doc = new FakeDocument();
   const win = new FakeWindow();
-  const calls = { cloudPlayerBoot: 0 };
   const app = createApp({
     document: doc,
     window: win,
@@ -234,11 +237,15 @@ test("bootstrapPlayers online com Firebase chama cloudPlayerBoot", () => {
     firebaseConfig: { apiKey: "fake-key", databaseURL: "https://fake.firebaseio.com" },
     firebaseGlobal: {},
     registerDomContentLoaded: false,
-    hooks: { cloudPlayerBoot: () => { calls.cloudPlayerBoot++; } },
+    hooks: {},
   });
   assert.equal(app.env.playersOnline, true);
+  // PR 10: o hook futuro do PR 7 virou o cloud real — espia nele.
+  let calls = 0;
+  const orig = app.cloud.cloudPlayerBoot.bind(app.cloud);
+  app.cloud.cloudPlayerBoot = () => { calls++; return orig(); };
   app.bootstrapPlayers();
-  assert.equal(calls.cloudPlayerBoot, 1);
+  assert.equal(calls, 1);
   assert.deepEqual(app.runtime.syncChan.posted, []);
 });
 
@@ -321,4 +328,46 @@ test("visionFog ligada: initMap cria as 6 camadas vfog e o bootstrap liga os eve
       app.runtime.map.paint["vfog-2"]["fill-extrusion-opacity"] - 0.46 * 0.55,
     ) < 1e-9,
   );
+});
+
+test("cloud ligado: hooks.cloud é o cloud real e bindOnlineEvents/cloudPlayerBoot delegam para ele", () => {
+  const { app, doc } = makeAppCtx();
+  assert.ok(app.cloud);
+  assert.equal(app.hooks.cloud, app.cloud);
+  assert.equal(typeof app.hooks.cloudSend, "function");
+  assert.equal(typeof app.hooks.bindOnlineEvents, "function");
+  assert.equal(typeof app.hooks.cloudPlayerBoot, "function");
+  // sem Firebase configurado, o cloud monta mas não está pronto
+  assert.equal(app.cloud.getCloudOk(), false);
+  assert.equal(app.cloud.ready, false);
+  // bindOnlineEvents de verdade: botões da sala ligados, sem lançar
+  app.hooks.bindOnlineEvents();
+  assert.ok(doc.getElementById("btn-room-create").listeners.click);
+  assert.ok(doc.getElementById("btn-room-close").listeners.click);
+  assert.ok(doc.getElementById("btn-room-copy").listeners.click);
+  assert.ok(doc.getElementById("gm-phones").listeners.input);
+});
+
+test("cloud ligado com Firebase: getCloudOk() é true quando há config e global", () => {
+  FakeBroadcastChannel.reset();
+  const doc = new FakeDocument();
+  const win = new FakeWindow();
+  const app = createApp({
+    document: doc,
+    window: win,
+    location: { href: "http://localhost/mapa3d.html", search: "" },
+    storage: createMemoryStorage(),
+    mapLib: null,
+    BroadcastChannel: null,
+    firebaseConfig: { apiKey: "test-api-key", databaseURL: "https://test-project.firebaseio.com" },
+    firebaseGlobal: {},
+    setInterval: () => 0,
+    setTimeout: (fn) => { fn(); return 0; },
+    requestAnimationFrame: () => 0,
+    registerDomContentLoaded: false,
+    hooks: {},
+  });
+  assert.ok(app.cloud);
+  assert.equal(app.cloud.getCloudOk(), true);
+  assert.equal(app.env.cloudOk, true);
 });
