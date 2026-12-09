@@ -37,6 +37,11 @@
  * arrastar/redimensionar com muitas estruturas fica leve.
  * A regra de limpeza do cache (só quando `featCache.size >
  * drawings.length + 60`) é a original, verbatim.
+ *
+ * PR 21: `refreshDrawingsNow()` renderiza a lista de
+ * `hooks.visibleDrawings()` quando ela existe — dentro de um
+ * interior, só o pai e os filhos; fora, `state.drawings` como
+ * antes (ver `src/entities/interiors.js`).
  */
 
 "use strict";
@@ -44,6 +49,7 @@
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
 import { PROP_TYPES, isVehicle } from "./specs.js";
 import { fcOf, objectFeatures } from "./objects.js";
+import { flattenDrawings } from "./interiors.js";
 
 export function createFeatCache() {
   return new Map();
@@ -124,10 +130,22 @@ export function createDrawings({ state, geo, runtime = {}, poleRuntime = new Map
       sway = [],
       ghost = [];
     if (featCache.size > state.drawings.length + 60) {
-      const ids = new Set(state.drawings.map((d) => d.id));
+      // PR 21: o cache também guarda peças de filhos do interior
+      // — os ids deles entram no conjunto, senão o cache do
+      // interior seria podado a cada refresh.
+      const ids = new Set(flattenDrawings(state.drawings).map((d) => d.id));
       for (const k of featCache.keys()) if (!ids.has(k)) featCache.delete(k);
     }
-    for (const d of state.drawings) {
+    // PR 21: dentro de um interior, só o pai e os filhos dele
+    // são renderizados — a cidade não vai para as fontes (ver
+    // `src/entities/interiors.js`, `visibleDrawings`). Fora do
+    // interior, `hooks.visibleDrawings` não existe e a lista é
+    // `state.drawings`, como antes. O cache NÃO é podado pela
+    // lista visível (usa `state.drawings`, acima): ao sair, a
+    // cidade volta sem recalcular as peças.
+    const list =
+      typeof hooks.visibleDrawings === "function" ? hooks.visibleDrawings() : state.drawings;
+    for (const d of list) {
       if (isVehicle(d)) continue; // veículos vão por refreshCars
       const feats = cachedFeatures(d);
       if (d.alpha > 0 && d.type !== "pole") ghost.push(...feats);

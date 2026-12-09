@@ -53,6 +53,12 @@
  * hook também faz. `positionGizmo()` ignora marcadores
  * `null` (sem MapLibre, a lógica roda sem alça, como o
  * cabeçalho já prometia).
+ *
+ * PR 21: `pickObject` (reserva sem `queryRenderedFeatures`) e
+ * `getObject` acham também filhos dentro de um interior, e
+ * `updateObjPanel` mostra/esconde o botão "Entrar"
+ * (`#btn-enter-interior`) — só para um pai selecionado fora
+ * de um interior. O clique é ligado em `build.js`.
  */
 
 "use strict";
@@ -76,6 +82,7 @@ import {
   poleRadius,
   rotDeg,
 } from "../entities/objects.js";
+import { flattenDrawings } from "../entities/interiors.js";
 import { EMPTY_FC } from "../map/geojson.js";
 
 /**
@@ -191,6 +198,12 @@ export function createGizmo({
     }
     for (let i = state.drawings.length - 1; i >= 0; i--)
       if (hitFootprint(state.drawings[i], lngLat.lng, lngLat.lat)) return state.drawings[i];
+    // PR 21: o clique de reserva também acha filhos dentro de
+    // um interior (a camada de desenho já traz os filhos, mas o
+    // `queryRenderedFeatures` pode não existir no mapa falso).
+    const flat = flattenDrawings(state.drawings);
+    for (let i = flat.length - 1; i >= 0; i--)
+      if (hitFootprint(flat[i], lngLat.lng, lngLat.lat)) return flat[i];
     return null;
   }
 
@@ -547,6 +560,22 @@ export function createGizmo({
     if (faultyWrap) faultyWrap.hidden = !allDefect;
     const faultyEl = getEl("obj-faulty");
     if (faultyEl) faultyEl.checked = allDefect && ds.every((x) => x.faulty);
+    // PR 21 — botão "Entrar": só com UMA estrutura selecionada,
+    // que seja pai de nível superior e possa ser entrada
+    // (qualquer desenho, menos veículo), e só fora de um
+    // interior (dentro, o painel é dos filhos). O clique é
+    // ligado em `build.js` (`bindBuildEvents`).
+    const enterBtn = getEl("btn-enter-interior");
+    if (enterBtn) {
+      const inside =
+        typeof hooks.isInsideInterior === "function" ? hooks.isInsideInterior() : false;
+      const canEnter =
+        typeof hooks.canEnterInterior === "function"
+          ? hooks.canEnterInterior(d)
+          : !!d && !isVehicle(d);
+      const isParent = state.drawings.some((x) => x.id === d.id);
+      enterBtn.hidden = multi || inside || !isParent || !canEnter;
+    }
   }
 
   return {

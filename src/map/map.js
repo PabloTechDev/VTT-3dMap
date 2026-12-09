@@ -38,6 +38,12 @@
  *   de visão os ligará). Sem eles, o mapa nasce sem a segunda
  *   névoa, exatamente como nasceria se as funções não existissem.
  * - `PLAYERS_MODE` vem de `env.playersMode` (PR 1, `resolveEnv`).
+ *
+ * PR 21: `initMap` cria a camada `interior-floor` (piso escuro
+ * do interior, vazia e invisível até entrar) e `createMapApp`
+ * ganha `applyInteriorView(active)` — dentro do interior, as
+ * camadas da cidade somem e só pai + filhos são renderizados
+ * (ver `src/entities/interiors.js`, `interiorHiddenLayers`).
  */
 
 "use strict";
@@ -48,6 +54,7 @@ import { generateTrees } from "./trees.js";
 import { gridLinesGeoJSON, fogGeoJSON, worldMaskGeoJSON, boardFrameGeoJSON, EMPTY_FC } from "./geojson.js";
 import { GHOST_TIERS } from "../entities/specs.js";
 import { explorationFogOpacity } from "./vision-fog.js";
+import { interiorFloorFeature, interiorHiddenLayers } from "../entities/interiors.js";
 import { mulberry32 } from "../core/rng.js";
 import { fcOf } from "../entities/objects.js";
 
@@ -79,9 +86,13 @@ export const MAP_LAYER_ORDER = [
   "world-mask-fill",
   "board-frame-glow",
   "board-frame-line",
+  "interior-floor",
   "selected-outline",
   "obj-hover-line",
 ];
+
+/** Camadas da cidade que somem dentro de um interior (PR 21) — reexportado de `interiors.js` para os testes. */
+export { interiorHiddenLayers };
 
 /** Ordem EFETIVA de desenho: igual à de chamadas, exceto que
  *  `pole-glow` e `beam-glow` ficam ABAIXO de `drawings-3d`
@@ -113,6 +124,7 @@ export const MAP_RENDER_ORDER = [
   "world-mask-fill",
   "board-frame-glow",
   "board-frame-line",
+  "interior-floor",
   "selected-outline",
   "obj-hover-line",
 ];
@@ -518,6 +530,18 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         },
       });
 
+      // PR 21 — piso do interior: a pegada do pai, escura, sobre
+      // o chão da cidade. Nasce vazio e invisível; `applyInteriorView`
+      // o preenche/mostra ao entrar e o esvazia/esconde ao sair.
+      m.addSource("interior-floor-source", { type: "geojson", data: EMPTY_FC });
+      m.addLayer({
+        id: "interior-floor",
+        type: "fill",
+        source: "interior-floor-source",
+        layout: { visibility: "none" },
+        paint: { "fill-color": ["get", "color"], "fill-opacity": 0.95 },
+      });
+
       // Contorno da estrutura selecionada e destaque ao passar o mouse
       m.addSource("selected-source", { type: "geojson", data: EMPTY_FC });
       m.addLayer({
@@ -684,9 +708,72 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
     }
   }
 
+  /**
+   * PR 21 — isola a renderização dentro de um interior.
+   * `active` é a sessão (`runtime.activeInterior`, com
+   * `parentId`) ou `null` ao sair. Dentro: esconde as camadas
+   * da cidade (`interiorHiddenLayers()` + as camadas do estilo
+   * base — ruas/prédios do OpenFreeMap), apaga a névoa de
+   * exploração e mostra o piso escuro do interior; fora: devolve
+   * tudo (grade e árvores conforme o estado). As FONTES de
+   * desenho já só trazem pai + filhos lá dentro (ver
+   * `drawings.js` / `hooks.visibleDrawings`); aqui some o resto.
+   * Sem mapa carregado, não faz nada e devolve `false`.
+   */
+  function applyInteriorView(active) {
+    const m = map();
+    if (!m || !mapLoaded()) return false;
+    const parent =
+      active && active.parentId
+        ? state.drawings.find((d) => d.id === active.parentId) || null
+        : null;
+    const inside = !!parent;
+    const setVis = (id, vis) => {
+      if (m.getLayer && m.getLayer(id)) m.setLayoutProperty(id, "visibility", vis);
+    };
+    for (const id of interiorHiddenLayers()) setVis(id, inside ? "none" : "visible");
+    // Camadas do estilo base (ruas, água, prédios do tile):
+    // não estão em MAP_LAYER_ORDER; somem dentro também.
+    try {
+      const styleLayers = (m.getStyle() || {}).layers || [];
+      for (const layer of styleLayers) {
+        if (layer.id === "interior-floor") continue;
+        if (MAP_LAYER_ORDER.includes(layer.id)) continue;
+        setVis(layer.id, inside ? "none" : "visible");
+      }
+    } catch (_) {
+      // estilo sem camadas: nada a esconder
+    }
+    // Grade e árvores voltam conforme o estado (não "visible" seco).
+    if (!inside) {
+      setVis("grid-lines", state.showGrid ? "visible" : "none");
+      const treeVis = state.showTrees ? "visible" : "none";
+      setVis("trees-trunks", treeVis);
+      setVis("trees-canopy-lower", treeVis);
+      setVis("trees-canopy-upper", treeVis);
+    }
+    // Névoa de exploração: apagada dentro (o interior é escuro
+    // por si só), de volta à opacidade da vista ao sair.
+    if (m.getLayer("fog-layer"))
+      m.setPaintProperty(
+        "fog-layer",
+        "fill-extrusion-opacity",
+        inside ? 0 : explorationFogOpacity(state),
+      );
+    // Piso do interior (pegada do pai, escura).
+    const floorSrc = m.getSource ? m.getSource("interior-floor-source") : null;
+    if (floorSrc)
+      floorSrc.setData(
+        inside ? { type: "FeatureCollection", features: [interiorFloorFeature(parent)] } : EMPTY_FC,
+      );
+    setVis("interior-floor", inside ? "visible" : "none");
+    return true;
+  }
+
   return {
     updateScaleVars,
     initMap,
+    applyInteriorView,
     stylizeGround,
     addGroundPatches,
     enhanceBuildings,

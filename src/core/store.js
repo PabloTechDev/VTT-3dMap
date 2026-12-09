@@ -38,6 +38,7 @@ import {
   SIZE_METERS,
 } from "../config/constants.js";
 import { clamp, validImage } from "./utils.js";
+import { enforceObjectBudget } from "../entities/interiors.js";
 
 // ---------------------------------------------------------------------------
 // RLE da névoa de guerra (verbatim, seção 3)
@@ -368,6 +369,11 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
         .map(deps.sanitizeObject)
         .filter(Boolean)
         .slice(0, deps.maxObjects);
+      // PR 21: o teto é GLOBAL e conta pais + filhos do interior
+      // (`children`); o excesso de filhos é cortado (os mais
+      // fundos/últimos primeiro) e os pais ficam — ver
+      // `src/entities/interiors.js` (`enforceObjectBudget`).
+      state.drawings = enforceObjectBudget(state.drawings, deps.maxObjects);
     } else {
       state.drawings = [];
     }

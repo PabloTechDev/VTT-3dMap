@@ -40,6 +40,18 @@
  *   eles, `bindBuildEvents` não faz nada) e o relógio por
  *   `hooks.now` (default `performance.now()`).
  *
+ * PR 21 (Entrar na Estrutura): `createBuild` aceita
+ * `interiors` (o factory de `src/entities/interiors.js`, ou
+ * `hooks.interiors`). Dentro de um interior, `placePointObject`
+ * / `finishDraw` / `duplicateSelected` guardam o desenho novo
+ * como FILHO do pai aberto (`addDrawing` → `interiors.addChild`)
+ * em vez de empurrá-lo para `state.drawings`; o teto passa a
+ * ser contado com `countObjects()` (pais + filhos). `Esc` sai
+ * do interior antes de deselecionar, e `deleteObject` apaga
+ * também filhos (e fecha o interior ao apagar o pai aberto).
+ * `bindBuildEvents` liga `#btn-enter-interior` /
+ * `#btn-exit-interior` (ver `mapa3d.html`).
+ *
  * A caixa de seleção de estruturas (`boxSel` com `objs: true`)
  * era UM global compartilhado com a caixa de tokens do PR 3
  * (`vehicles.js`): este factory guarda a sua própria caixa e
@@ -75,6 +87,7 @@ import {
   newObjId as newObjIdDefault,
   poleRadius,
 } from "../entities/objects.js";
+import { countObjects, removeChildFromState } from "../entities/interiors.js";
 
 /**
  * Cria uma forma arrastada (retângulo/círculo/triângulo/prédio).
@@ -161,6 +174,7 @@ export function createBuild({
   vehicles = null,
   gizmo = null,
   store = null,
+  interiors = null,
   hooks = {},
 } = {}) {
   if (!state || !geo) {
@@ -221,6 +235,29 @@ export function createBuild({
   const releasePassengers = (car) => {
     if (vehicles && typeof vehicles.releasePassengers === "function") return vehicles.releasePassengers(car);
     if (typeof hooks.releasePassengers === "function") return hooks.releasePassengers(car);
+  };
+  // PR 21 — interior: o factory do interior chega por parâmetro
+  // (o `main.js` passa) ou por `hooks.interiors`; lido a cada
+  // chamada, como os outros módulos. Sem ele, tudo cai na cidade.
+  const interiorsApi = () => interiors || hooks.interiors || null;
+  const isInsideInterior = () => {
+    const api = interiorsApi();
+    return !!api && typeof api.isInside === "function" && api.isInside();
+  };
+  /**
+   * Guarda um desenho novo: dentro de um interior ele vira FILHO
+   * do pai aberto (`interiors.addChild`); fora, vai para a cidade
+   * (`state.drawings`). Devolve `false` quando o teto global
+   * (pais + filhos) não deixa entrar — quem chama avisa.
+   */
+  const addDrawing = (o) => {
+    const api = interiorsApi();
+    if (api && typeof api.isInside === "function" && api.isInside()) {
+      const res = api.addChild(o);
+      return !!res.ok;
+    }
+    state.drawings.push(o);
+    return true;
   };
   const selectObject = (id) => {
     if (gizmo && typeof gizmo.selectObject === "function") return gizmo.selectObject(id);
@@ -306,7 +343,8 @@ export function createBuild({
 
   // --- criação / remoção / duplicação --------------------------------------
   function placePointObject(type, lngLat) {
-    if (state.drawings.length >= MAX_OBJECTS) {
+    // PR 21: o teto é GLOBAL (pais + filhos do interior).
+    if (countObjects(state.drawings) >= MAX_OBJECTS) {
       notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
       return;
     }
@@ -353,7 +391,12 @@ export function createBuild({
       o.hx = o.hy = { tree: 8, palm: 4.5, grassL: 3, grassM: 3, grassH: 3 }[type] || 4;
       o.seed = Math.floor(randomFn() * 4294967295);
     }
-    state.drawings.push(o);
+    // PR 21: dentro de um interior, o objeto novo vira filho do
+    // pai aberto (e `addChild` pode recusar pelo teto global).
+    if (!addDrawing(o)) {
+      notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
+      return;
+    }
     refreshDrawings();
     selectObject(o.id);
     updatePoleLighting();
@@ -361,8 +404,26 @@ export function createBuild({
   }
 
   function deleteObject(id, quiet = false) {
+    // PR 21: apagar o pai do interior aberto fecha o interior
+    // primeiro (a sessão é restaurada para a cidade).
+    if (isInsideInterior()) {
+      const api = interiorsApi();
+      if (api && typeof api.activeParentId === "function" && api.activeParentId() === id)
+        api.exitInterior();
+    }
     const i = state.drawings.findIndex((d) => d.id === id);
-    if (i === -1) return;
+    if (i === -1) {
+      // PR 21: pode ser um filho dentro de um interior.
+      const removedChild = removeChildFromState(state, id);
+      if (!removedChild) return;
+      if (state.selectedObjectIds.includes(id))
+        setObjSelection(state.selectedObjectIds.filter((x) => x !== id));
+      setObjHover(null);
+      refreshDrawings();
+      persistState();
+      if (!quiet) notify(`${OBJ_LABEL[removedChild.type]} removido.`, "warn");
+      return;
+    }
     const [removed] = state.drawings.splice(i, 1);
     const pr = poles && poles.poleRuntime ? poles.poleRuntime : drawings ? drawings.poleRuntime : null;
     if (pr) pr.delete(id);
@@ -385,7 +446,8 @@ export function createBuild({
   function duplicateSelected() {
     const ds = selectedObjects();
     if (!ds.length) return;
-    if (state.drawings.length + ds.length > MAX_OBJECTS) {
+    // PR 21: o teto é GLOBAL (pais + filhos do interior).
+    if (countObjects(state.drawings) + countObjects(ds) > MAX_OBJECTS) {
       notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
       return;
     }
@@ -397,9 +459,27 @@ export function createBuild({
     const copies = ds.map((d, i) => {
       const c = { ...d, id: `${newObjId()}-${i}`, cx: d.cx + dx, cy: d.cy + dy };
       if (d.pts) c.pts = d.pts.map((q) => q.slice());
+      // PR 21: duplicar um pai leva os filhos junto, com ids
+      // novos (sem compartilhar o array com o original).
+      if (Array.isArray(d.children))
+        c.children = d.children.map((ch, j) => ({
+          ...ch,
+          id: `${newObjId()}-${i}-${j}`,
+          pts: Array.isArray(ch.pts) ? ch.pts.map((q) => q.slice()) : ch.pts,
+        }));
       return c;
     });
-    state.drawings.push(...copies);
+    // PR 21: dentro de um interior, as cópias viram filhas do
+    // pai aberto; fora, vão para a cidade, como antes. Exceção:
+    // a cópia do PRÓPRIO pai do interior aberto vai para a
+    // cidade — uma casa dentro dela mesma não faz sentido.
+    const api = interiorsApi();
+    const parentId =
+      api && typeof api.activeParentId === "function" ? api.activeParentId() : null;
+    copies.forEach((c, i) => {
+      if (parentId && ds[i].id === parentId) state.drawings.push(c);
+      else addDrawing(c);
+    });
     refreshDrawings();
     setObjSelection(copies.map((c) => c.id));
     if (copies.some((c) => c.type === "pole")) updatePoleLighting();
@@ -541,12 +621,15 @@ export function createBuild({
       const end = [e.lngLat.lng, e.lngLat.lat];
       const last = path[path.length - 1];
       if (Math.hypot((end[0] - last[0]) * METERS_PER_DEG_LON, (end[1] - last[1]) * METERS_PER_DEG_LAT) >= 0.5 && path.length < 150) path.push(end);
-      if (path.length >= 2 && wallLenM(path) >= 2 && state.drawings.length < MAX_OBJECTS) {
+      if (path.length >= 2 && wallLenM(path) >= 2 && countObjects(state.drawings) < MAX_OBJECTS) {
         const o = makeWallObj(path, false, { newObjId, random: randomFn });
-        state.drawings.push(o);
-        refreshDrawings();
-        selectObject(o.id);
-        persistState();
+        // PR 21: dentro de um interior, o muro vira filho do pai aberto.
+        if (!addDrawing(o)) notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
+        else {
+          refreshDrawings();
+          selectObject(o.id);
+          persistState();
+        }
       } else refreshDrawings();
       return true;
     }
@@ -557,13 +640,17 @@ export function createBuild({
     map().dragPan.enable();
     const o = makeShape(state.drawMode, a, b, false, state.drawRot, { newObjId, random: randomFn });
     const big = state.drawMode === "circle" ? o.hx > MIN_HALF : o.hx > MIN_HALF / 2 && o.hy > MIN_HALF / 2;
-    if (big && state.drawings.length < MAX_OBJECTS) {
+    // PR 21: o teto é GLOBAL (pais + filhos); dentro de um
+    // interior, a forma vira filha do pai aberto.
+    if (big && countObjects(state.drawings) < MAX_OBJECTS) {
       o.hx = Math.max(o.hx, MIN_HALF);
       o.hy = Math.max(o.hy, MIN_HALF);
-      state.drawings.push(o);
-      refreshDrawings();
-      selectObject(o.id);
-      persistState();
+      if (!addDrawing(o)) notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
+      else {
+        refreshDrawings();
+        selectObject(o.id);
+        persistState();
+      }
     } else refreshDrawings();
     return true;
   }
@@ -624,6 +711,13 @@ export function createBuild({
       return true;
     }
     if (key === "escape") {
+      // PR 21: Esc dentro de um interior sai dele antes de
+      // qualquer outra coisa (a câmera e a seleção voltam).
+      if (isInsideInterior()) {
+        const api = interiorsApi();
+        if (api && typeof api.exitInterior === "function") api.exitInterior();
+        return true;
+      }
       const wheelOpen = gizmo && typeof gizmo.isWheelOpen === "function" ? gizmo.isWheelOpen() : state.wheelOpen;
       if (wheelOpen) {
         if (gizmo && typeof gizmo.closeWheel === "function") gizmo.closeWheel();
@@ -727,6 +821,25 @@ export function createBuild({
       else if (typeof hooks.toggleWheel === "function") hooks.toggleWheel();
     });
     on("btn-obj-delete", "click", deleteSelectedObjects);
+    // PR 21 — entrar/sair do interior (ver `mapa3d.html`:
+    // `#btn-enter-interior` no painel da estrutura e
+    // `#btn-exit-interior` na barra do interior). O `on` é
+    // guardado (sem o elemento, não liga nada) e o factory do
+    // interior chega por parâmetro ou por `hooks.interiors`.
+    on("btn-enter-interior", "click", () => {
+      const api = interiorsApi();
+      if (api && typeof api.enterInteriorFromSelection === "function") {
+        const res = api.enterInteriorFromSelection();
+        if (!res.ok && res.reason === "not-enterable")
+          notify("Veículos não têm interior (por enquanto).", "warn");
+        else if (!res.ok) notify("Selecione uma estrutura para entrar.", "warn");
+      } else if (typeof hooks.enterInterior === "function") hooks.enterInterior(state.selectedObjectId);
+    });
+    on("btn-exit-interior", "click", () => {
+      const api = interiorsApi();
+      if (api && typeof api.exitInterior === "function") api.exitInterior();
+      else if (typeof hooks.exitInterior === "function") hooks.exitInterior();
+    });
     if (gizmo && typeof gizmo.bindWheel === "function") gizmo.bindWheel();
     else if (typeof hooks.bindWheel === "function") hooks.bindWheel();
 

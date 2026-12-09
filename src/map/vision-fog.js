@@ -461,7 +461,17 @@ export function createVisionFog({
     const map = runtime.map;
     if (!map) return;
     const src = map.getSource("vfog-source");
-    if (src) src.setData(visionFogGeoJSONBound());
+    if (!src) return;
+    // PR 21: dentro de um interior a névoa de visão está
+    // desligada (visão total lá dentro — o interior é pequeno e
+    // escuro; ver `src/entities/interiors.js`). O `main.js` liga
+    // `hooks.suppressVisionFog` ao interior ativo; sem o hook,
+    // nada muda.
+    if (typeof hooks.suppressVisionFog === "function" && hooks.suppressVisionFog()) {
+      src.setData(EMPTY_FC);
+      return;
+    }
+    src.setData(visionFogGeoJSONBound());
   }
 
   /** Recalcula a névoa de visão (no máximo ~5x por segundo, pois mexe em milhares de células). */
