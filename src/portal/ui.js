@@ -12,6 +12,13 @@
  * (`document`, `getEl`) e do relógio (`setTimeout`). Sem
  * documento, as funções saem sem efeito (mesma divergência
  * intencional do PR 1) — nunca lançam.
+ *
+ * PR 13 (identidade visual do XPRPG): o modal ganha a
+ * entrada de mola do XPRPG — ao abrir, tira o `hidden` e
+ * adiciona a classe `.open` no próximo tick (o CSS anima
+ * `opacity` e `translateY`); ao fechar, remove `.open` e
+ * esconde na hora (sem animação de saída, para o `hidden`
+ * continuar síncrono como nos testes e no original).
  */
 
 "use strict";
@@ -59,9 +66,13 @@ export function createPortalUI({ document: doc = null, getEl = null, setTimeout:
         )
         .join("");
       modal.hidden = false;
+      // Entrada de mola (PR 13): a classe `.open` no próximo
+      // tick deixa o CSS animar opacity/translateY.
+      later(() => modal.classList.add("open"), 0);
       const first = form.querySelector("input");
       if (first) later(() => first.focus(), 30);
       const done = (val) => {
+        modal.classList.remove("open");
         modal.hidden = true;
         form.removeEventListener("submit", onSubmit);
         modal.removeEventListener("click", onClick);

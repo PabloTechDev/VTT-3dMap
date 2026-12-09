@@ -9,28 +9,35 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles/tokens.css" />
   <link rel="stylesheet" href="styles/portal.css" />
 </head>
 
 <body>
+  <div id="star-container" aria-hidden="true"></div>
 
   <!-- ====================== SITE (visitante) ====================== -->
   <div id="landing">
-    <header class="topbar">
+    <header class="navbar" id="navbar">
       <a class="brand" href="#inicio" aria-label="Início">
         <!-- LOGO: coloque sua imagem aqui. Ex.: <img src="logo.png" alt="Logo" /> (dentro do .logo-slot) -->
         <span class="logo-slot" id="logo-slot"><span class="logo-ph">LOGO</span></span>
         <span class="brand-name">Xandre</span>
       </a>
-      <nav class="topnav" aria-label="Seções">
-        <a href="#inicio">Início</a>
-        <a href="#recursos">Recursos</a>
-        <a href="#como-funciona">Como funciona</a>
-        <a href="#sobre">Sobre</a>
+      <button class="mobile-menu-toggle" type="button" id="mobile-menu-toggle" aria-label="Abrir menu"><span></span></button>
+      <nav class="nav-links" aria-label="Seções">
+        <a class="nav-item" href="#inicio">Início</a>
+        <a class="nav-item" href="#destinos">Destinos</a>
+        <a class="nav-item" href="#planos">Planos</a>
+        <a class="nav-item" href="#como-funciona">Como funciona</a>
+        <a class="nav-item" href="#sobre">Sobre</a>
       </nav>
       <div class="top-actions">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Alternar tema claro e escuro">
+          <svg data-theme-icon="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+          <svg data-theme-icon="sun" viewBox="0 0 24 24" class="hidden" aria-hidden="true"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+        </button>
         <button class="btn btn-ghost" type="button" data-open-auth="login">Entrar</button>
         <button class="btn btn-primary" type="button" data-open-auth="signup">Criar conta</button>
       </div>
@@ -38,85 +45,127 @@
 
     <main>
       <section class="hero" id="inicio">
-        <div class="hero-text">
-          <span class="eyebrow">Mesa virtual de RPG</span>
-          <h1>Sua mesa de RPG,<br />em um <em>mapa 3D</em>.</h1>
-          <p class="lead">Monte o cenário, esconda o que os jogadores ainda não descobriram e conduza a aventura direto do navegador. Sem instalar nada.</p>
-          <div class="hero-cta">
-            <button class="btn btn-primary btn-lg" type="button" data-open-auth="signup">Começar agora</button>
-            <a class="btn btn-ghost btn-lg" href="#como-funciona">Como funciona</a>
-          </div>
-          <p class="hero-note">Gratuito para jogar com seus amigos.</p>
+        <h1 class="hero-title">Sua mesa de RPG,<br /><span>em um mapa 3D.</span></h1>
+        <p class="hero-subtitle">Monte o cenário, esconda o que os jogadores ainda não descobriram e conduza a aventura direto do navegador. Sem instalar nada.</p>
+        <div class="hero-cta">
+          <button class="btn btn-primary btn-lg" type="button" data-open-auth="signup">Começar agora</button>
+          <a class="btn btn-ghost btn-lg" href="#como-funciona">Como funciona</a>
         </div>
-        <div class="hero-art" aria-hidden="true">
-          <div class="grid-3d">
-            <span class="tok t1"></span><span class="tok t2"></span><span class="tok t3"></span>
-            <span class="blk b1"></span><span class="blk b2"></span>
-          </div>
-          <div class="hero-glow"></div>
+        <p class="hero-note">Gratuito para jogar com seus amigos.</p>
+
+        <div class="card-grid" id="destinos">
+          <article class="card" data-reveal>
+            <div class="card-art art-map" aria-hidden="true"><span class="glyph">▦</span></div>
+            <div class="card-content">
+              <h2 class="card-title">Mapa 3D com grid</h2>
+              <p class="card-desc">Terreno real em 3D, grid em metros, câmera livre e visões de dia, entardecer e noite.</p>
+            </div>
+          </article>
+          <article class="card" data-reveal>
+            <div class="card-art art-fog" aria-hidden="true"><span class="glyph">☁</span></div>
+            <div class="card-content">
+              <h2 class="card-title">Névoa de guerra</h2>
+              <p class="card-desc">Revele o mapa conforme os jogadores exploram e controle o que cada um enxerga.</p>
+            </div>
+          </article>
+          <article class="card" data-reveal>
+            <div class="card-art art-token" aria-hidden="true"><span class="glyph">♟</span></div>
+            <div class="card-content">
+              <h2 class="card-title">Tokens e iniciativa</h2>
+              <p class="card-desc">Personagens, inimigos, alcance de habilidades, ordem de turnos e histórico de movimentos.</p>
+            </div>
+          </article>
+          <article class="card" data-reveal>
+            <div class="card-art art-build" aria-hidden="true"><span class="glyph">⌂</span></div>
+            <div class="card-content">
+              <h2 class="card-title">Construção de cenário</h2>
+              <p class="card-desc">Prédios, postes, rochas, árvores e carros que se movem com passageiros dentro.</p>
+            </div>
+          </article>
+          <article class="card" data-reveal>
+            <div class="card-art art-phone" aria-hidden="true"><span class="glyph">☎</span></div>
+            <div class="card-content">
+              <h2 class="card-title">Celular dos jogadores</h2>
+              <p class="card-desc">Cada jogador tem seu celular: contatos, mensagens, ligações de voz, câmera e notas.</p>
+            </div>
+          </article>
+          <article class="card" data-reveal>
+            <div class="card-art art-online" aria-hidden="true"><span class="glyph">⚑</span></div>
+            <div class="card-content">
+              <h2 class="card-title">Campanhas online</h2>
+              <p class="card-desc">Crie salas com código, convide por link e volte sempre ao mesmo personagem.</p>
+            </div>
+          </article>
         </div>
       </section>
 
-      <section class="section" id="recursos">
-        <div class="section-head">
-          <span class="eyebrow">Recursos</span>
-          <h2>Tudo que a mesa precisa</h2>
+      <section class="section" id="planos">
+        <div class="section-head" data-reveal>
+          <h2>Escolha seu Destino</h2>
+          <p>Desbloqueie todo o potencial da sua imaginação.</p>
         </div>
-        <div class="cards">
-          <article class="card">
-            <div class="card-ico">▦</div>
-            <h3>Mapa 3D com grid</h3>
-            <p>Terreno real em 3D, grid em metros, câmera livre e visões de dia, entardecer e noite.</p>
+        <div class="pricing-grid">
+          <article class="plan-card" data-plan-card="iniciado" data-reveal>
+            <h3>Iniciado</h3>
+            <p class="plan-price">R$ 0</p>
+            <p class="plan-tag">Para dar os primeiros passos.</p>
+            <ul class="plan-feats">
+              <li>1 Campanha Ativa</li>
+              <li>3 Personagens</li>
+              <li>Acesso ao Mapa 3D como Player</li>
+              <li>Fichas Automatizadas</li>
+            </ul>
+            <button class="btn btn-primary btn-block" type="button" data-open-auth="signup">Começar Grátis</button>
           </article>
-          <article class="card">
-            <div class="card-ico">☁</div>
-            <h3>Névoa de guerra</h3>
-            <p>Revele o mapa conforme os jogadores exploram e controle o que cada um enxerga.</p>
+          <article class="plan-card pro-upgrade" data-plan-card="aventureiro" data-reveal>
+            <span class="badge">POPULAR</span>
+            <h3>Aventureiro</h3>
+            <p class="plan-price">R$ 14,90 <small>/mês</small></p>
+            <p class="plan-tag">Para mestres que querem mais controle.</p>
+            <ul class="plan-feats">
+              <li>Tudo do Iniciado</li>
+              <li>5 Campanhas Ativas</li>
+              <li>Personagens Ilimitados</li>
+              <li>Dashboard de Inimigos</li>
+              <li>Bestiário Personalizado por Campanha</li>
+            </ul>
+            <button class="btn btn-primary btn-block" type="button" data-open-auth="signup">Assinar</button>
           </article>
-          <article class="card">
-            <div class="card-ico">♟</div>
-            <h3>Tokens e iniciativa</h3>
-            <p>Personagens, inimigos, alcance de habilidades, ordem de turnos e histórico de movimentos.</p>
-          </article>
-          <article class="card">
-            <div class="card-ico">⌂</div>
-            <h3>Construção de cenário</h3>
-            <p>Prédios, postes, rochas, árvores e carros que se movem com passageiros dentro.</p>
-          </article>
-          <article class="card">
-            <div class="card-ico">☎</div>
-            <h3>Celular dos jogadores</h3>
-            <p>Cada jogador tem seu celular: contatos, mensagens, ligações de voz, câmera e notas.</p>
-          </article>
-          <article class="card">
-            <div class="card-ico">⚑</div>
-            <h3>Campanhas online</h3>
-            <p>Crie salas com código, convide por link e volte sempre ao mesmo personagem.</p>
+          <article class="plan-card" data-plan-card="mestre-dos-magos" data-reveal>
+            <h3>Mestre dos Magos</h3>
+            <p class="plan-price">R$ 24,90 <small>/mês</small></p>
+            <p class="plan-tag">Para quem comanda a mesa inteira.</p>
+            <ul class="plan-feats">
+              <li>Tudo do Aventureiro</li>
+              <li>Campanhas Infinitas</li>
+              <li>Acesso ao Mapa 3D em Tempo Real</li>
+              <li>Personalização de Atmosfera Animada</li>
+              <li>Acesso Antecipado a Novidades</li>
+            </ul>
+            <button class="btn btn-primary btn-block" type="button" data-open-auth="signup">Virar Lenda</button>
           </article>
         </div>
       </section>
 
       <section class="section alt" id="como-funciona">
-        <div class="section-head">
-          <span class="eyebrow">Como funciona</span>
+        <div class="section-head" data-reveal>
           <h2>Da conta à mesa em três passos</h2>
         </div>
         <ol class="steps">
-          <li><span class="step-n">1</span><h3>Crie sua conta</h3><p>Entre com e-mail e senha ou com o Google. Seus dados ficam guardados.</p></li>
-          <li><span class="step-n">2</span><h3>Crie uma campanha</h3><p>Dê um nome, abra a mesa e envie o link para os jogadores.</p></li>
-          <li><span class="step-n">3</span><h3>Jogue</h3><p>Cada jogador entra com o seu personagem e você conduz a história no mapa.</p></li>
+          <li data-reveal><span class="step-n">1</span><h3>Crie sua conta</h3><p>Entre com e-mail e senha ou com o Google. Seus dados ficam guardados.</p></li>
+          <li data-reveal><span class="step-n">2</span><h3>Crie uma campanha</h3><p>Dê um nome, abra a mesa e envie o link para os jogadores.</p></li>
+          <li data-reveal><span class="step-n">3</span><h3>Jogue</h3><p>Cada jogador entra com o seu personagem e você conduz a história no mapa.</p></li>
         </ol>
       </section>
 
       <section class="section" id="sobre">
         <div class="about">
-          <div>
-            <span class="eyebrow">Sobre</span>
+          <div data-reveal>
             <h2>Feito para RPG de mesa</h2>
             <p>O projeto nasceu de uma campanha caseira e cresceu até virar uma mesa virtual completa. A ideia é servir a qualquer sistema e cenário de RPG de mesa: você monta o mapa, os personagens e as regras que quiser.</p>
             <p>Hoje o mapa de exemplo é ambientado em uma campanha inspirada em JoJo's Bizarre Adventure. Em breve, o cenário e o visual ficam totalmente personalizáveis.</p>
           </div>
-          <div class="about-box">
+          <div class="about-box" data-reveal>
             <h3>Em desenvolvimento</h3>
             <ul>
               <li>Cenários e mapas personalizados</li>
@@ -129,7 +178,7 @@
     </main>
 
     <footer class="footer">
-      <span>© <span id="year"></span> Xandre · Criado por Pablo Vasconcelos</span>
+      <span class="foot-credit">© <span id="year"></span> Xandre · Criado por Pablo Vasconcelos</span>
       <a href="#inicio">Voltar ao topo ↑</a>
     </footer>
   </div>
@@ -147,6 +196,10 @@
         <button type="button" data-tab="personagens" class="tab">Personagens</button>
       </nav>
       <div class="top-actions">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Alternar tema claro e escuro">
+          <svg data-theme-icon="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+          <svg data-theme-icon="sun" viewBox="0 0 24 24" class="hidden" aria-hidden="true"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+        </button>
         <span class="who" id="who"></span>
         <button class="btn btn-ghost" type="button" id="btn-logout">Sair</button>
       </div>

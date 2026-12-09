@@ -766,6 +766,35 @@ test("estático: index.html é Xandre, com crédito e módulo do portal", () => 
   // slots de logo preservados
   assert.match(html, /id="logo-slot"/);
   assert.match(html, /id="logo-slot-app"/);
+  // PR 13 — estrutura do XPRPG: navbar, estrelas, hero, destinos,
+  // planos, tema e menu mobile
+  assert.match(html, /id="navbar"/);
+  assert.match(html, /id="star-container"/);
+  assert.match(html, /id="mobile-menu-toggle"/);
+  assert.match(html, /data-theme-toggle/);
+  assert.match(html, /id="destinos"/);
+  assert.match(html, /id="planos"/);
+  assert.match(html, /data-reveal/);
+  assert.match(html, /Escolha seu Destino/);
+});
+
+test("estático: planos da landing usam os dados do src/online/plans.js", () => {
+  const html = read("index.html");
+  const plans = read("src/online/plans.js");
+  // Preços do plans.js — não inventados aqui
+  assert.match(plans, /iniciado[\s\S]{0,200}R\$ 0/);
+  assert.match(plans, /aventureiro[\s\S]{0,200}R\$ 14,90/);
+  assert.match(plans, /mestre-dos-magos[\s\S]{0,200}R\$ 24,90/);
+  // Os mesmos preços na landing
+  assert.match(html, /R\$ 0/);
+  assert.match(html, /R\$ 14,90/);
+  assert.match(html, /R\$ 24,90/);
+  assert.match(html, /data-plan-card="iniciado"/);
+  assert.match(html, /data-plan-card="aventureiro"/);
+  assert.match(html, /data-plan-card="mestre-dos-magos"/);
+  assert.match(html, /POPULAR/);
+  assert.match(html, /Mapa 3D em Tempo Real/);
+  assert.match(html, /Atmosfera Animada/);
 });
 
 test("estático: todos os ids que o portal acessa existem no index.html", () => {
@@ -776,6 +805,7 @@ test("estático: todos os ids que o portal acessa existem no index.html", () => 
     read("src/portal/campaigns.js"),
     read("src/portal/characters.js"),
     read("src/portal/shell.js"),
+    read("src/portal/animations.js"),
     read("src/portal/main.js"),
   ].join("\n");
   const ids = new Set();
@@ -790,12 +820,18 @@ test("estático: todos os ids que o portal acessa existem no index.html", () => 
   assert.ok(ids.size > 15, `esperava >15 ids, achou ${ids.size}`);
 });
 
-test("estático: tokens.css define a identidade preto e branco", () => {
+test("estático: tokens.css define a identidade do XPRPG (fundo cinza, preto como acento)", () => {
   const css = read("styles/tokens.css").replace(/\/\*[\s\S]*?\*\//g, "");
-  assert.match(css, /--bg: #fafafa/);
-  assert.match(css, /--text: #111111/);
-  assert.match(css, /--accent: #111111/);
+  assert.match(css, /--bg: #f3f4f6/);
+  assert.match(css, /--text: #0d0d0d/);
+  assert.match(css, /--accent: #000000/);
   assert.match(css, /--accent-ink: #ffffff/);
+  assert.match(css, /--nav-scrolled-bg: rgba\(0, 0, 0, 0\.95\)/);
+  assert.match(css, /--ease-spring: cubic-bezier\(0\.34, 1\.56, 0\.64, 1\)/);
+  assert.match(css, /--ease-out: cubic-bezier\(0\.16, 1, 0\.3, 1\)/);
+  assert.match(css, /--font-ui: "Inter"/);
+  assert.match(css, /--font-title: "Inter"/);
+  assert.match(css, /body\.dark-mode/);
   assert.doesNotMatch(css, /#d9ab3a|#8f63d9|gold|violet/i);
 });
 
@@ -805,6 +841,24 @@ test("estático: portal.css não tem roxo nem dourado", () => {
   assert.match(css, /btn-primary/);
   assert.doesNotMatch(css, /btn-gold/);
   assert.match(css, /var\(--accent\)/);
+  // PR 13 — efeitos do XPRPG reconstruídos
+  assert.match(css, /\.navbar\.scrolled/);
+  assert.match(css, /\.shooting-star/);
+  assert.match(css, /\[data-reveal\]/);
+  assert.match(css, /\.plan-card/);
+  assert.match(css, /\.badge/);
+  assert.match(css, /\.modal\.open/);
+  assert.match(css, /@keyframes toast-in/);
+  assert.match(css, /prefers-reduced-motion/);
+});
+
+test("estático: animações do portal são importadas pelo main e exportadas pelo barrel", () => {
+  const main = read("src/portal/main.js");
+  const barrel = read("src/portal/index.js");
+  assert.match(main, /createAnimations/);
+  assert.match(main, /animations\.init\(\)/);
+  assert.match(barrel, /export \* from "\.\/animations\.js"/);
+  assert.match(read("src/portal/animations.js"), /THEME_KEY/);
 });
 
 test("estático: nenhum módulo do portal referencia portal.js ou mapa3d.js no código", () => {

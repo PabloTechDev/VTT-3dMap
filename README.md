@@ -7,18 +7,22 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 12 — Painel / portal (Xandre, preto e branco).**
-> O `index.html` agora carrega `src/portal/main.js` como
-> `<script type="module">` no lugar do `portal.js` antigo —
-> o painel refatorado (auth, campanhas, personagens, shell,
-> UI) está ao vivo, com a marca Xandre e a identidade
-> minimalista em preto e branco de `styles/tokens.css`.
-> O `portal.js` continua no repo como rollback de uma linha
-> (ver `docs/PR12.md`). O mapa continua ao vivo com o
-> `src/main.js` (PR 11). Ver `docs/PR1.md`, `docs/PR2.md`,
-> `docs/PR3.md`, `docs/PR4.md`, `docs/PR5.md`, `docs/PR6.md`,
-> `docs/PR7.md`, `docs/PR8.md`, `docs/PR9.md`,
-> `docs/PR10.md`, `docs/PR11.md` e `docs/PR12.md`.
+> **Estado atual: PR 13 — Painel / portal com a identidade visual do XPRPG.**
+> A landing foi reestruturada espelhando a experiência do XPRPG
+> antigo (navbar que encolhe ao rolar, hero, cards de destinos,
+> seção de planos, modais com entrada de mola, estrelas cadentes
+> no modo escuro, reveal-on-scroll), reconstruída do zero com o
+> código limpo e modular: `styles/tokens.css` é o sistema de
+> design completo, `src/portal/animations.js` concentra o
+> comportamento interativo e o `index.html` traz a seção de
+> planos com os dados do `src/online/plans.js` (Iniciado R$ 0,
+> Aventureiro R$ 14,90/mês, Mestre dos Magos R$ 24,90/mês).
+> Nada do código legado do XPRPG foi copiado — ver
+> `docs/XPRPG-DESIGN.md`. O mapa não muda neste PR.
+> Ver `docs/PR1.md`, `docs/PR2.md`, `docs/PR3.md`, `docs/PR4.md`,
+> `docs/PR5.md`, `docs/PR6.md`, `docs/PR7.md`, `docs/PR8.md`,
+> `docs/PR9.md`, `docs/PR10.md`, `docs/PR11.md`, `docs/PR12.md`
+> e `docs/PR13.md`.
 
 ## Estrutura
 
@@ -62,6 +66,7 @@ src/
     characters.js         # personagens do jogador, entrar/renomear/sair
     shell.js              # casca do painel, abas, render, eventos
     ui.js                 # toast, openForm genérico, esc
+    animations.js         # navbar, tema, menu mobile, estrelas, reveal (PR 13)
     main.js               # createPortalApp(ctx): wiring + bootstrap
     index.js              # barrel do portal
 styles/
@@ -106,8 +111,9 @@ tests/
   phone.test.mjs          # 44 testes Node, sem dependências (PR 8)
   vision-fog.test.mjs     # 26 testes Node, sem dependências (PR 9)
   cloud.test.mjs          # 42 testes Node, sem dependências (PR 10)
-  integration.test.mjs    # 8 testes Node de integração estática (PR 11)
-  portal.test.mjs         # 44 testes Node, sem dependências (PR 12)
+  integration.test.mjs    # 8 testes Node de integração estática (PR 11 + PR 13)
+  portal.test.mjs         # 46 testes Node, sem dependências (PR 12 + PR 13)
+  animations.test.mjs     # 11 testes Node, sem dependências (PR 13)
   fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5 + PR 6 + PR 7 + PR 8 + PR 9 + PR 10 + PR 12)
 docs/
   PR1.md                  # o que entra, decisões, invariantes, testes
@@ -122,22 +128,24 @@ docs/
   PR10.md                 # idem, com o inventário da seção 12e, o seam de planos e a preparação para o futuro
   PR11.md                 # idem, com a cobertura de ids, o grafo de imports, o rollback e o roteiro de teste manual
   PR12.md                 # idem, com o mapa portal.js → src/portal/, a marca Xandre, os tokens e a preparação para o futuro
+  PR13.md                 # idem, com o visual do XPRPG reconstruído, o que foi NÃO copiado e as animações
+  XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
 
 ## Como rodar os testes
 
 ```sh
-node --test tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
 Sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 12 importam os módulos dos PRs 1, 2, 3, 4, 5,
+Os testes do PR 13 importam os módulos dos PRs 1, 2, 3, 4, 5,
 6, 7, 8, 9, 10 e 11 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
 `src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`, `src/main.js`,
 `src/portal/*`), que já estão na `main`. Para rodar fora do repositório,
 sobreponha esta pasta sobre uma cópia da `main` (ou dos diretórios dos
-PRs 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 e 11) — ver `docs/PR12.md`.
+PRs 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 e 12) — ver `docs/PR13.md`.
 
 ## Como adicionar uma região nova
 

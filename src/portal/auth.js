@@ -105,11 +105,16 @@ export function createAuth({
     const modal = get("modal-auth");
     if (!modal) return;
     modal.hidden = false;
+    // Entrada de mola (PR 13), igual ao openForm do ui.js.
+    later(() => modal.classList.add("open"), 0);
     later(() => get("auth-form").elements.email.focus(), 30);
   }
   function closeAuth() {
     const modal = get("modal-auth");
-    if (modal) modal.hidden = true;
+    if (modal) {
+      modal.classList.remove("open");
+      modal.hidden = true;
+    }
   }
   function bindAuth() {
     const form = get("auth-form"),
