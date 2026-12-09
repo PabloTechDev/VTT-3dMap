@@ -44,6 +44,13 @@
  * (depois da pausa de análise), é ele que vai dizer o que
  * cada conta pode fazer no painel (ex.: criar campanha,
  * importar token 3D).
+ *
+ * PR 13 (identidade visual do XPRPG): o `bootstrap` também
+ * inicia as animações (`src/portal/animations.js`) — navbar
+ * que encolhe ao rolar, tema claro/escuro, menu mobile,
+ * estrelas cadentes e reveal-on-scroll. O `init()` das
+ * animações roda ANTES de `shell.bind()` para o tema salvo
+ * ser aplicado sem piscar a página clara.
  */
 
 "use strict";
@@ -53,6 +60,7 @@ import { createAuth } from "./auth.js";
 import { createCampaigns } from "./campaigns.js";
 import { createCharacters } from "./characters.js";
 import { createShell } from "./shell.js";
+import { createAnimations } from "./animations.js";
 
 /**
  * Monta o painel. `ctx` (tudo opcional):
@@ -191,8 +199,19 @@ export function createPortalApp(ctx = {}) {
   });
   boxes.shell = shell;
 
+  // Animações da landing (PR 13): navbar, tema, menu mobile,
+  // estrelas e reveal — sem dependência dos outros módulos.
+  const animations = createAnimations({
+    document: doc,
+    window: win,
+    storage,
+    setTimeout: setTimeoutFn,
+  });
+  boxes.animations = animations;
+
   // --- bootstrap (ordem INVARIANTE do original) ---
   function bootstrap() {
+    animations.init();
     shell.bind();
     auth.bindAuth();
     auth.setup().catch((e) => {
@@ -210,6 +229,7 @@ export function createPortalApp(ctx = {}) {
     campaigns,
     characters,
     shell,
+    animations,
     bootstrap,
   };
 

@@ -16,4 +16,5 @@ export * from "./auth.js";
 export * from "./campaigns.js";
 export * from "./characters.js";
 export * from "./shell.js";
+export * from "./animations.js";
 export * from "./main.js";

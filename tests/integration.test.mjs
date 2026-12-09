@@ -1,6 +1,7 @@
 /**
  * Xandre — tests/integration.test.mjs
  * PR 11 (Integração — mapa3d.html passa a carregar src/main.js)
+ * PR 13 (o portal passa a ter ids próprios no index.html)
  *
  * Teste estático, sem dependências e sem navegador: lê o
  * `mapa3d.html` do delta e os `src/` da árvore combinada e
@@ -11,7 +12,10 @@
  *     vêm antes do `main.js`;
  * (c) todo id de elemento acessado pelos módulos existe no
  *     HTML ou é criado dinamicamente pelo próprio módulo
- *     (celular) — cobertura 100%, nenhum id faltante;
+ *     (celular) — cobertura 100%, nenhum id faltante.
+ *     PR 13: os ids do portal (`navbar`, `star-container`,
+ *     `mobile-menu-toggle`…) vivem no `index.html`, não no
+ *     `mapa3d.html` — os dois HTMLs entram no conjunto;
  * (d) todo import relativo dos módulos resolve para um arquivo
  *     existente (grafo de imports fechado);
  * (e) nenhuma referência de código a `mapa3d.js` dentro de
@@ -33,6 +37,8 @@ import path from "node:path";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = path.join(ROOT, "src");
 const HTML = readFileSync(path.join(ROOT, "mapa3d.html"), "utf-8");
+// PR 13: os ids do portal vivem no index.html, não no mapa.
+const PORTAL_HTML = readFileSync(path.join(ROOT, "index.html"), "utf-8");
 const CSS = readFileSync(path.join(ROOT, "mapa3d.css"), "utf-8");
 const MAIN = readFileSync(path.join(SRC, "main.js"), "utf-8");
 
@@ -123,7 +129,9 @@ function dynamicallyCreatedIds() {
 }
 
 test("todo id acessado pelos módulos existe no HTML ou é criado pelo próprio módulo", () => {
-  const htmlIds = new Set([...HTML.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  const htmlIds = new Set(
+    [...HTML.matchAll(/\sid="([^"]+)"/g), ...PORTAL_HTML.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]),
+  );
   const dyn = dynamicallyCreatedIds();
   const accessed = accessedIds();
   const missing = [...accessed].filter((id) => !htmlIds.has(id) && !dyn.has(id));

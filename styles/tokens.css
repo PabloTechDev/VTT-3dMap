@@ -1,53 +1,106 @@
 /* ==========================================================================
    Xandre — styles/tokens.css
-   PR 12 (Painel / portal — rebrand preto e branco)
+   PR 13 (Painel / portal — identidade visual do XPRPG, reconstruída)
    --------------------------------------------------------------------------
-   Fonte ÚNICA de verdade de cor, tipografia, espaçamento e raio
-   do portal — e, no futuro, do mapa (ver docs/PR12.md).
-   O `portal.css` original tinha a paleta roxa + dourada do mapa
-   antigo (`--bg: #0d0818`, `--gold: #d9ab3a`, `--violet: #8f63d9`);
-   aqui não há roxo nem dourado: a identidade Xandre é
-   minimalista em preto e branco, de alto contraste, como a
-   referência XPRpg do Pablo — fundo claro, texto quase preto,
-   uma única cor de destaque (preto) e cores funcionais
-   contidas só para perigo/ok.
-   --------------------------------------------------------------------------
-   Como usar: importe este arquivo ANTES de `portal.css`
-   (e, no futuro, antes de `mapa3d.css`).
+   Fonte ÚNICA de verdade de cor, tipografia, espaçamento, forma,
+   movimento e ritmo do portal — e, no futuro, do mapa
+   (ver docs/PR12.md e docs/XPRPG-DESIGN.md).
+
+   Os valores vêm da engenharia reversa do XPRPG
+   (PabloTechDev/xprpgofc, `index.html` + `planos.html`):
+   fundo cinza bem claro #F3F4F6 (não branco puro), texto
+   quase preto #0d0d0d, uma única cor de destaque (preto),
+   Inter 300/400/600/800, navbar fixa que encolhe ao rolar,
+   easings expo-out e de mola. Não há roxo nem dourado aqui:
+   o dourado do XPRPG era só decoração de plano pago e não
+   foi trazido (ver docs/XPRPG-DESIGN.md §10).
+
+   Os nomes dos tokens são os do PR 12 (compatíveis com o
+   `portal.css` e com os módulos) — só os VALORES mudaram
+   para os do XPRPG, e o sistema ganhou os tokens de
+   movimento, navbar, cards e modo escuro que faltavam.
    Para mudar a identidade, mude SÓ este arquivo.
    ========================================================================== */
 :root {
-  /* --- superfícies (claro, alto contraste) --- */
-  --bg: #fafafa;
-  --bg-2: #f0f0f0;
+  /* --- superfícies (XPRPG: cinza claro, alto contraste) --- */
+  --bg: #f3f4f6;
+  --bg-2: #e9ebee;
   --panel: #ffffff;
   --panel-2: #f5f5f5;
   --field: #ffffff;
 
   /* --- linhas --- */
-  --line: #e5e5e5;
+  --line: #e5e7eb;
   --line-strong: #a3a3a3;
 
   /* --- texto --- */
-  --text: #111111;
-  --muted: #6b6b6b;
+  --text: #0d0d0d;
+  --muted: #6b7280;
+  --faint: #9ca3af;
 
   /* --- destaque (a única "cor" da marca: preto) --- */
-  --accent: #111111;
+  --accent: #000000;
   --accent-2: #000000;
   --accent-ink: #ffffff;
 
   /* --- funcionais (só perigo/ok, contidos) --- */
-  --danger: #b91c1c;
+  --danger: #ef4444;
   --ok: #15803d;
 
   /* --- forma --- */
   --radius: 12px;
+  --radius-sm: 6px;
+  --radius-lg: 16px;
 
-  /* --- tipografia --- */
+  /* --- tipografia (XPRPG: só Inter, títulos em 800) --- */
   --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-title: "Oswald", "Inter", sans-serif;
+  --font-title: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   /* --- layout --- */
-  --maxw: 1120px;
+  --maxw: 1400px;
+
+  /* --- navbar (XPRPG: fixa, 90px → 70px ao rolar) --- */
+  --nav-height: 90px;
+  --nav-height-scrolled: 70px;
+  --nav-scrolled-bg: rgba(0, 0, 0, 0.95);
+  --nav-scrolled-text: #ffffff;
+
+  /* --- cards de mundo (XPRPG: altos, com arte) --- */
+  --card-height: 420px;
+
+  /* --- movimento (XPRPG: expo-out e mola) --- */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 0.15s;
+  --dur-med: 0.3s;
+  --dur-slow: 0.6s;
+
+  /* --- sombras (XPRPG) --- */
+  --shadow-card: 0 20px 40px -12px rgba(0, 0, 0, 0.2);
+  --shadow-modal: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+  --shadow-dropdown: 0 20px 40px -10px rgba(0, 0, 0, 0.3);
+  --shadow-nav: 0 10px 30px -10px rgba(0, 0, 0, 0.3);
+}
+
+/* --- modo escuro (XPRPG: body.dark-mode, invertido) --- */
+body.dark-mode {
+  --bg: #121212;
+  --bg-2: #1a1a1a;
+  --panel: #1a1a1a;
+  --panel-2: #242424;
+  --field: #1e1e1e;
+
+  --line: #333333;
+  --line-strong: #4b5563;
+
+  --text: #e5e7eb;
+  --muted: #9ca3af;
+  --faint: #6b7280;
+
+  --accent: #ffffff;
+  --accent-2: #ffffff;
+  --accent-ink: #121212;
+
+  --nav-scrolled-bg: rgba(255, 255, 255, 0.9);
+  --nav-scrolled-text: #000000;
 }
