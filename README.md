@@ -7,22 +7,19 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 13 — Painel / portal com a identidade visual do XPRPG.**
-> A landing foi reestruturada espelhando a experiência do XPRPG
-> antigo (navbar que encolhe ao rolar, hero, cards de destinos,
-> seção de planos, modais com entrada de mola, estrelas cadentes
-> no modo escuro, reveal-on-scroll), reconstruída do zero com o
-> código limpo e modular: `styles/tokens.css` é o sistema de
-> design completo, `src/portal/animations.js` concentra o
-> comportamento interativo e o `index.html` traz a seção de
-> planos com os dados do `src/online/plans.js` (Iniciado R$ 0,
-> Aventureiro R$ 14,90/mês, Mestre dos Magos R$ 24,90/mês).
-> Nada do código legado do XPRPG foi copiado — ver
-> `docs/XPRPG-DESIGN.md`. O mapa não muda neste PR.
-> Ver `docs/PR1.md`, `docs/PR2.md`, `docs/PR3.md`, `docs/PR4.md`,
-> `docs/PR5.md`, `docs/PR6.md`, `docs/PR7.md`, `docs/PR8.md`,
-> `docs/PR9.md`, `docs/PR10.md`, `docs/PR11.md`, `docs/PR12.md`
-> e `docs/PR13.md`.
+> **Estado atual: PR 14 — Registro modular de estruturas (+ tenda).**
+> Os tipos de construção deixaram de viver em listas planas
+> paralelas em `src/entities/specs.js` e passaram a viver num
+> registro central: cada construção é um arquivo próprio em
+> `src/entities/structures/<id>.js` (definição padronizada com
+> validação) e o índice `src/entities/structures/index.js`
+> registra todas. Adicionar uma construção nova é criar o
+> arquivo + 1 linha no índice — `build.js`, `objects.js` e
+> `specs.js` não precisam mudar (os exports antigos continuam
+> funcionando, derivados do registro). A Tenda entra como prova
+> da arquitetura, com botão no painel de construção do mapa.
+> Ver `docs/COMO-CRIAR-UMA-ESTRUTURA.md`, `docs/PR14.md` e
+> `docs/PR1.md` a `docs/PR13.md`.
 
 ## Estrutura
 
@@ -73,7 +70,14 @@ styles/
   tokens.css              # design tokens preto e branco (fonte única de verdade)
   portal.css              # portal sobre os tokens (sem roxo/dourado)
   entities/
-    specs.js              # VEHICLE_SPEC, OBJ_COLOR, OBJ_DEF_H, MAX_OBJECTS
+    structures/           # registro central de estruturas (PR 14)
+      registry.js         # createRegistry, validateStructureDef, StructureDef
+      index.js            # importa e registra as 19 definições
+      rect.js circle.js triangle.js pole.js rock.js tree.js
+      building.js car.js bus.js metro.js bike.js wall.js
+      hut.js campfire.js palm.js grassL.js grassM.js grassH.js
+      tent.js             # Tenda — prova da arquitetura (PR 14)
+    specs.js              # exports antigos derivados do registro (compat.)
     objects.js            # sanitizeObject, geometria, objectParts/Features
     poles.js              # luz dos postes, flicker (createPoles)
     drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild
@@ -112,6 +116,7 @@ tests/
   vision-fog.test.mjs     # 26 testes Node, sem dependências (PR 9)
   cloud.test.mjs          # 42 testes Node, sem dependências (PR 10)
   integration.test.mjs    # 8 testes Node de integração estática (PR 11 + PR 13)
+  structures.test.mjs     # 28 testes Node, sem dependências (PR 14)
   portal.test.mjs         # 46 testes Node, sem dependências (PR 12 + PR 13)
   animations.test.mjs     # 11 testes Node, sem dependências (PR 13)
   fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5 + PR 6 + PR 7 + PR 8 + PR 9 + PR 10 + PR 12)
@@ -129,23 +134,40 @@ docs/
   PR11.md                 # idem, com a cobertura de ids, o grafo de imports, o rollback e o roteiro de teste manual
   PR12.md                 # idem, com o mapa portal.js → src/portal/, a marca Xandre, os tokens e a preparação para o futuro
   PR13.md                 # idem, com o visual do XPRPG reconstruído, o que foi NÃO copiado e as animações
+  PR14.md                 # idem, com o registro de estruturas, a tenda e as decisões
+  COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
 
 ## Como rodar os testes
 
 ```sh
-node --test tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/structures.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
 Sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 13 importam os módulos dos PRs 1, 2, 3, 4, 5,
-6, 7, 8, 9, 10 e 11 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
-`src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`, `src/main.js`,
-`src/portal/*`), que já estão na `main`. Para rodar fora do repositório,
-sobreponha esta pasta sobre uma cópia da `main` (ou dos diretórios dos
-PRs 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 e 12) — ver `docs/PR13.md`.
+Os testes do PR 14 importam os módulos dos PRs 1, 2, 3, 4, 5,
+6, 7, 8, 9, 10, 11, 12 e 13 (`src/config`, `src/core/*`, `src/map/*`,
+`src/entities/*`, `src/ui/*`, `src/camera/*`, `src/phone/*`,
+`src/online/*`, `src/main.js`, `src/portal/*`), que já estão na
+`main`. Para rodar fora do repositório, sobreponha esta pasta
+sobre uma cópia da `main` (ou dos diretórios dos PRs 1 a 13) —
+ver `docs/PR14.md`.
+
+## Como criar uma estrutura nova
+
+1. Copie `src/entities/structures/tent.js` para
+   `src/entities/structures/<id>.js` e troque os dados
+   (id em kebab-case, rótulo, categoria, cor, altura,
+   geometria, dica).
+2. Acrescente uma linha ao índice em
+   `src/entities/structures/index.js`.
+3. Rode `node --test tests/structures.test.mjs`.
+
+Nenhum outro arquivo precisa mudar — a estrutura aparece
+sozinha na UI de construção. Ver o tutorial completo em
+`docs/COMO-CRIAR-UMA-ESTRUTURA.md`.
 
 ## Como adicionar uma região nova
 

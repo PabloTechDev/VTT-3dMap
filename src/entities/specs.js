@@ -1,12 +1,42 @@
 /**
  * Xandre — src/entities/specs.js
  * PR 3 (Entidades: estruturas, postes e veículos)
+ * PR 14 (Frente A — o registro de estruturas vira a fonte única de verdade)
  *
  * Constantes e especificações da seção 5a de `mapa3d.js`
- * (linhas 918–1019), copiadas VERBATIM.
+ * (linhas 918–1019), copiadas VERBATIM no PR 3.
+ *
+ * PR 14: os valores que antes viviam aqui em listas planas
+ * paralelas (OBJ_TYPES, OBJ_LABEL, OBJ_COLOR, OBJ_DEF_H,
+ * BUILD_STATUS, VEHICLE_SPEC, SHAPE_MODES, PATH_MODES,
+ * POINT_MODES, PROP_TYPES) agora são DERIVADOS do registro
+ * central (`src/entities/structures/registry.js`, populado
+ * por `src/entities/structures/index.js` — importado abaixo
+ * pelo efeito colateral, para o registro existir antes de
+ * qualquer derivação). Os exports continuam os mesmos —
+ * mesmos nomes, mesmos valores para os 18 tipos originais —
+ * só a origem mudou: uma estrutura nova registrada em
+ * `structures/` (ex.: a tenda) aparece aqui automaticamente,
+ * sem tocar neste arquivo. Nada que consome estes exports
+ * (`objects.js`, `build.js`, `vehicles.js`, `gizmo.js`…)
+ * precisou mudar.
+ *
+ * Regras da derivação (ver `structures/registry.js`):
+ * - OBJ_TYPES: ids na ordem de registro (18 originais + tenda).
+ * - SHAPE/PATH/POINT_MODES: por geometria ("shape"/"path"/"point").
+ * - PROP_TYPES: todas as categorias menos "forma" e "veiculo"
+ *   (formas livres vão para a camada de desenho; veículos, para
+ *   a de carros — o resto é prop).
+ * - OBJ_DEF_H: altura padrão de cada tipo, menos a categoria
+ *   "forma" (retângulo/círculo/triângulo tiram a altura do
+ *   arrasto; o padrão 12 continua em `makeShape`/`sanitizeObject`).
+ * - BUILD_STATUS: "select"/"erase" continuam literais aqui
+ *   (são modos, não estruturas); o resto vem do `hint` de cada
+ *   definição. VEHICLE_SPEC vem dos campos de veículo da
+ *   definição (`h` é o `height`).
  *
  * MAX_OBJECTS = 800 agora é REAL, não só referência: a partir
- * deste PR, `createStore()` do PR 1 pode recebê-lo como
+ * do PR 3, `createStore()` do PR 1 pode recebê-lo como
  * `deps.maxObjects` (ver `docs/PR3.md` e o teste de integração
  * em `tests/entities.test.mjs`). Antes ele vivia em
  * `src/config/constants.js` só como valor documentado; aqui ele
@@ -22,95 +52,50 @@
 
 "use strict";
 
-export const OBJ_TYPES = [
-  "rect", "circle", "triangle", "pole", "rock", "tree", "building", "car",
-  "bus", "metro", "bike", "wall", "hut", "campfire", "palm", "grassL", "grassM", "grassH",
-];
-export const SHAPE_MODES = ["rect", "circle", "triangle", "building"];
-export const PATH_MODES = ["wall"]; // muro/cerca: desenhado à mão livre, vira UM objeto
-export const POINT_MODES = [
-  "pole", "rock", "tree", "car", "bus", "metro", "bike", "hut", "campfire", "palm", "grassL", "grassM", "grassH",
-];
-export const PROP_TYPES = ["pole", "rock", "tree", "building", "wall", "hut", "campfire", "palm", "grassL", "grassM", "grassH"];
+import "./structures/index.js"; // registra as estruturas antes de derivar
+import { list, get as getStructure } from "./structures/registry.js";
+
+const ALL = list(); // ordem de registro = 18 tipos originais + tenda
+
+export const OBJ_TYPES = ALL.map((d) => d.id);
+export const SHAPE_MODES = ALL.filter((d) => d.geometry === "shape").map((d) => d.id);
+export const PATH_MODES = ALL.filter((d) => d.geometry === "path").map((d) => d.id); // muro/cerca: desenhado à mão livre, vira UM objeto
+export const POINT_MODES = ALL.filter((d) => d.geometry === "point").map((d) => d.id);
+export const PROP_TYPES = ALL.filter((d) => d.category !== "forma" && d.category !== "veiculo").map((d) => d.id);
 // Veículos (mesma mecânica: embarcar, dirigir com WASD, câmera 3ª pessoa, faróis, defeito).
 // hx/hy = meias-medidas (m); h = altura; cap = passageiros; speed (m/s); turn (rad/s).
-export const VEHICLE_SPEC = {
-  car: { hx: 2.3, hy: 1, h: 1.8, cap: 8, speed: 18, turn: 7, label: "Carro", em: "dentro do carro", beam: 14 },
-  bus: { hx: 6, hy: 1.3, h: 3.1, cap: 60, speed: 15, turn: 4, label: "Ônibus", em: "dentro do ônibus", beam: 18 },
-  metro: { hx: 19.4, hy: 1.5, h: 3.4, cap: 99, speed: 22, turn: 2.2, label: "Metrô", em: "dentro do metrô", beam: 26 },
-  bike: { hx: 1, hy: 0.35, h: 1.1, cap: 2, speed: 10, turn: 8, label: "Bicicleta", em: "na bicicleta", beam: 7, smoke: false, photo: true },
-};
+export const VEHICLE_SPEC = Object.fromEntries(
+  ALL.filter((d) => d.category === "veiculo").map((d) => [
+    d.id,
+    {
+      hx: d.hx,
+      hy: d.hy,
+      h: d.height,
+      cap: d.cap,
+      speed: d.speed,
+      turn: d.turn,
+      label: d.label,
+      em: d.em,
+      beam: d.beam,
+      ...(d.smoke !== undefined ? { smoke: d.smoke } : {}),
+      ...(d.photo !== undefined ? { photo: d.photo } : {}),
+    },
+  ]),
+);
 
-export const isVehicle = (d) => !!d && !!VEHICLE_SPEC[d.type];
+export const isVehicle = (d) => !!d && getStructure(d.type)?.category === "veiculo";
 
-export const OBJ_LABEL = {
-  rect: "Retângulo",
-  circle: "Círculo",
-  triangle: "Triângulo",
-  pole: "Poste",
-  rock: "Rocha",
-  tree: "Árvore",
-  building: "Prédio",
-  car: "Carro",
-  bus: "Ônibus",
-  metro: "Metrô",
-  bike: "Bicicleta",
-  wall: "Muro/Cerca",
-  hut: "Cabana",
-  campfire: "Fogueira",
-  palm: "Palmeira",
-  grassL: "Mato baixo",
-  grassM: "Mato médio",
-  grassH: "Mato alto",
-};
-export const OBJ_COLOR = {
-  rect: "#6f5a8d",
-  circle: "#6f5a8d",
-  triangle: "#6f5a8d",
-  pole: "#2b2b35",
-  rock: "#7b7884",
-  tree: "#1e6b3a",
-  building: "#9a93a8",
-  car: "#b83a4b",
-  bus: "#d9a01e",
-  metro: "#b9c0cf",
-  bike: "#2f7fd0",
-  wall: "#8a7f72",
-  hut: "#8a5a33",
-  campfire: "#6b4226",
-  palm: "#3f9b4a",
-  grassL: "#7cc455",
-  grassM: "#4fa63f",
-  grassH: "#2f8a3a",
-};
-export const OBJ_DEF_H = {
-  pole: 9, rock: 5, tree: 18, building: 24, car: 1.8, bus: 3.1, metro: 3.4, bike: 1.1,
-  wall: 2.5, hut: 4.5, campfire: 0.5, palm: 9, grassL: 0.5, grassM: 1.2, grassH: 2.6,
-};
+export const OBJ_LABEL = Object.fromEntries(ALL.map((d) => [d.id, d.label]));
+export const OBJ_COLOR = Object.fromEntries(ALL.map((d) => [d.id, d.color]));
+export const OBJ_DEF_H = Object.fromEntries(
+  ALL.filter((d) => d.category !== "forma").map((d) => [d.id, d.height]),
+);
 export const GHOST_TIERS = [20, 40, 60, 80]; // % de transparência (0 = sólido, camada normal)
 export const BUILD_STATUS = {
   select:
     "Selecionar: clique numa estrutura, arraste para mover · Shift/Ctrl + clique soma várias · Shift + arrastar faz caixa · Ctrl+D duplica · R gira · Delete apaga · Espaço + arrastar move a câmera.",
   erase: "Limpar: clique na estrutura que quer apagar.",
-  rect: "Retângulo: segure o botão esquerdo e arraste (fica alinhado com a sua tela) · Espaço + arrastar move a câmera.",
-  circle: "Círculo: segure o botão esquerdo e arraste · Espaço + arrastar move a câmera.",
-  triangle:
-    "Triângulo: segure o botão esquerdo e arraste · Espaço + arrastar move a câmera.",
-  pole: "Poste: clique no mapa para colocar.",
-  rock: "Rocha: clique no mapa para colocar.",
-  tree: "Árvore: clique no mapa para plantar.",
-  building: "Prédio: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera.",
-  car: "Carro: clique no mapa para colocar. Depois selecione tokens, clique no carro e dirija com WASD.",
-  bus: "Ônibus: clique no mapa para colocar. Cabem muitos tokens; selecione-os, clique no ônibus e dirija com WASD.",
-  metro: "Metrô (3 vagões): clique no mapa para colocar. Mesma mecânica do carro; a fumaça sai do último vagão.",
-  bike: "Bicicleta: clique no mapa para colocar. Leva no máximo 2 tokens (mostra a foto de cada um).",
-  wall: "Muro/Cerca: segure o botão esquerdo e arraste desenhando o caminho (vira um objeto só) · Espaço + arrastar move a câmera.",
-  hut: "Cabana: clique no mapa para colocar.",
-  campfire: "Fogueira: clique no mapa para acender (solta fumaça).",
-  palm: "Palmeira: clique no mapa para plantar.",
-  grassL: "Mato baixo: clique no mapa para colocar.",
-  grassM: "Mato médio: clique no mapa para colocar.",
-  grassH: "Mato alto: clique no mapa para colocar.",
+  ...Object.fromEntries(ALL.map((d) => [d.id, d.hint])),
 };
 export const MIN_HALF = 0.75; // metros
 export const MAX_OBJECTS = 800;
