@@ -359,6 +359,29 @@ export function createApp(ctx = {}) {
     refreshFog: () => {
       if (boxes.fog) boxes.fog.refreshFog();
     },
+    // PR 24 — desfazer de estruturas (`history.js`): a instância
+    // do histórico vive no `tokens` (é ela que atende o botão e
+    // o Ctrl+Z), e estes hooks são o caminho dela até o mapa.
+    // `refreshDrawings`/`updatePoleLighting` são os módulos reais
+    // (PR 3); `refreshSelection` reconstrói gizmo + painel a
+    // partir da seleção podada; `validateInterior` fecha o
+    // interior quando o desfazer apagou o pai aberto (PR 21).
+    refreshDrawings: () => {
+      if (boxes.drawings) boxes.drawings.refreshDrawings();
+    },
+    updatePoleLighting: () => {
+      if (boxes.poles) boxes.poles.updatePoleLighting();
+    },
+    refreshSelection: () => {
+      if (boxes.gizmo) {
+        boxes.gizmo.setObjSelection(state.selectedObjectIds);
+        boxes.gizmo.afterObjectsChange(state.drawings);
+      }
+    },
+    validateInterior: () => {
+      if (boxes.interiors && !boxes.interiors.validateActive())
+        boxes.interiors.exitInterior();
+    },
     openConfirm: (opts) => {
       if (boxes.dialogs) return boxes.dialogs.openConfirm(opts);
       return undefined;
