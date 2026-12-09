@@ -20,6 +20,13 @@
  * - `fogGeoJSON()` (PR 2) é importado de `src/map/geojson.js`;
  *   a fonte `fog-source` vem de `runtime.map` ou de
  *   `hooks.fogSource`.
+ * - PR 22: `updatePoleLighting()` NÃO escreve mais na
+ *   `fog-source` direto — quem escreve nela é só o `refreshFog`
+ *   (`map/fog.js`, via `hooks.refreshFog`, ligado no `main.js`),
+ *   para a névoa da visão do jogador não voltar a ser a de
+ *   `explored` quando um poste pisca. Sem o hook (uso isolado /
+ *   testes antigos), mantém a escrita direta com o `fogGeoJSON`
+ *   original.
  * - `refreshCars()` (vehicles.js) → `hooks.refreshCars`
  *   (default no-op; a ligação real acontece no `main.js` do
  *   PR 7, que recebe os dois factories e os conecta — o objeto
@@ -170,8 +177,17 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
       changed = true;
     }
     if (runtime.mapLoaded) {
-      const src = mapSource("fog-source");
-      if (src) src.setData(fogGeoJSON({ state, geo, poleLit: runtime.poleLit }));
+      // PR 22: a `fog-source` tem UM escritor — `refreshFog`
+      // (`map/fog.js`), que na visão do jogador desenha o FOV atual
+      // em vez de `explored`. Escrever aqui direto com o `fogGeoJSON`
+      // original faria a névoa voltar ao rastro permanente toda vez
+      // que um poste piscasse. Sem o hook (uso isolado), a escrita
+      // direta continua valendo (vista do mestre / testes antigos).
+      if (typeof hooks.refreshFog === "function") hooks.refreshFog();
+      else {
+        const src = mapSource("fog-source");
+        if (src) src.setData(fogGeoJSON({ state, geo, poleLit: runtime.poleLit }));
+      }
     }
     onTokensVisibility();
     return true;

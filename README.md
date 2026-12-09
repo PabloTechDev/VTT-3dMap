@@ -7,14 +7,14 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 21 — Entrar na Estrutura (sub-cena / interior isolado).**
-> Qualquer estrutura (menos veículo) pode ser entrada: a câmera
-> voa para uma vista superior do interior, a cidade some da
-> renderização e só o pai e os filhos dele aparecem, sobre um
-> piso escuro; tokens se movem lá dentro normalmente, e sair
-> (botão "Sair" ou Esc) restaura câmera e seleção. O interior
-> vive no campo `children` do desenho pai, viaja no save e é
-> compatível com saves antigos. Ver `docs/PR21.md`, `docs/PR20.md`
+> **Estado atual: PR 22 — FOV em tempo real sem rastro permanente.**
+> Na visão do jogador, o campo de visão agora acompanha os tokens
+> passo a passo — o destino abre ao chegar e a origem fecha ao se
+> afastar — em todas as superfícies que o jogador vê (terreno e
+> pins), com a névoa de visão ligada ou desligada. O mestre
+> continua vendo tudo, saves antigos carregam sem rastro e os
+> alcances do PR 19 não mudam (Dia 300 m / Entardecer 150 m /
+> Noite 60 m). Ver `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md`
 > e `docs/PR1.md` a `docs/PR19.md`.
 
 ## Estrutura
@@ -35,11 +35,11 @@ src/
     index.js              # barrel para o main futuro
   map/
     trees.js              # generateTrees(), treeParts() — RNG intocável
-    geojson.js            # máscara, moldura, grade, névoa, cellPolygon
-    fog.js                # createFog(): névoa de guerra
+    geojson.js            # máscara, moldura, grade, névoa, cellPolygon (predicado `visible`, PR 22)
+    fog.js                # createFog(): névoa de guerra (na visão do jogador, desenha o FOV atual, PR 22)
     wind.js               # luz do mapa, vento (seção 9)
     map.js                # createMapApp(): initMap, chão, prédios (seção 10)
-    vision-fog.js         # createVisionFog(): névoa de visão (seção 12d) + FOV dinâmico por horário (PR 19)
+    vision-fog.js         # createVisionFog(): névoa de visão (seção 12d) + FOV dinâmico por horário (PR 19) + `isCellVisibleToPlayers` (PR 22)
     index.js              # barrel do mapa
   camera/
     camera.js             # câmera dos jogadores, câmera do carro (seção 12b)
@@ -80,11 +80,11 @@ styles/
                           # (chama, palmeira e matos refeitos no PR 20)
                           # (`children` do interior validado aqui, PR 21)
     interiors.js          # entrar/sair, filhos, isolamento, piso, FOV (PR 21)
-    poles.js              # luz dos postes, flicker (createPoles)
+    poles.js              # luz dos postes, flicker (createPoles) — a `fog-source` agora é escrita via `refreshFog` (PR 22)
     drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild
     vehicles.js           # carros, passageiros, WASD, fumaça, seleção
     tokens.js             # tokens: marcadores, movimento, alcance, diálogo
-    pins.js               # pins editáveis: marcadores, lista, placing
+    pins.js               # pins editáveis: marcadores, lista, placing (visibilidade pelo FOV atual, PR 22)
     index.js              # barrel das entidades
   ui/
     build.js              # construção: formas, muros, modos, atalhos
@@ -94,9 +94,9 @@ styles/
     minimap.js            # minimapa
     toasts.js             # showToast (2800 ms, fade 0,25 s, remove 260 ms)
     dialogs.js            # openConfirm, confirmDialogOk
-    status.js             # setStatus, applyToolUI/ViewMode/Layers/Sidebar
+    status.js             # setStatus, applyToolUI/ViewMode/Layers/Sidebar (troca de vista recalcula a névoa, PR 22)
     token-list.js         # renderTokenList
-    events.js             # bindEvents, handleKeyDown, export/import save
+    events.js             # bindEvents, handleKeyDown, export/import save (troca de horário recalcula a névoa, PR 22)
     index.js              # barrel da UI
   adapter.js              # documentação executável de como integrar (PR 7)
 tests/
@@ -104,19 +104,20 @@ tests/
   map.test.mjs            # 13 testes Node, sem dependências (PR 2)
   entities.test.mjs       # 26 testes Node, sem dependências (PR 3)
   tokens.test.mjs         # 29 testes Node, sem dependências (PR 4)
-  pins.test.mjs           # 13 testes Node, sem dependências (PR 4)
+  pins.test.mjs           # 13 testes Node, sem dependências (PR 4 + PR 22)
   build.test.mjs          # 19 testes Node, sem dependências (PR 5)
   gizmo.test.mjs          # 19 testes Node, sem dependências (PR 5 + PR 18)
   token-list.test.mjs     # 5 testes Node, sem dependências (PR 18)
   section9.test.mjs       # 24 testes Node, sem dependências (PR 5)
   chrome.test.mjs         # 17 testes Node, sem dependências (PR 6)
-  events.test.mjs         # 35 testes Node, sem dependências (PR 6)
+  events.test.mjs         # 36 testes Node, sem dependências (PR 6 + PR 22)
   map-init.test.mjs       # 15 testes Node, sem dependências (PR 7)
   camera.test.mjs         # 25 testes Node, sem dependências (PR 7)
   main.test.mjs           # 14 testes Node, sem dependências (PR 7 + PR 8 + PR 9 + PR 10)
   phone.test.mjs          # 44 testes Node, sem dependências (PR 8)
   vision-fog.test.mjs     # 26 testes Node, sem dependências (PR 9)
   vision-fov.test.mjs     # 26 testes Node, sem dependências (PR 19)
+  vision-fov-realtime.test.mjs  # 15 testes Node, sem dependências (PR 22)
   cloud.test.mjs          # 42 testes Node, sem dependências (PR 10)
   integration.test.mjs    # 8 testes Node de integração estática (PR 11 + PR 13)
   structures.test.mjs     # 28 testes Node, sem dependências (PR 14 + PR 20)
@@ -127,7 +128,7 @@ tests/
   logo.test.mjs           # 4 testes estáticos da logo (PR 17)
   portal.test.mjs         # 46 testes Node, sem dependências (PR 12 + PR 13)
   animations.test.mjs     # 11 testes Node, sem dependências (PR 13)
-  fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5 + PR 6 + PR 7 + PR 8 + PR 9 + PR 10 + PR 12)
+  fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5 + PR 6 + PR 7 + PR 8 + PR 9 + PR 10 + PR 12 + PR 22)
 docs/
   PR1.md                  # o que entra, decisões, invariantes, testes
   PR2.md                  # idem, com a prova de determinismo das árvores
@@ -150,6 +151,7 @@ docs/
   PR19.md                 # idem, com o FOV dinâmico, o ciclo do dia e o que muda/fica na névoa (PR 19)
   PR20.md                 # idem, com a chama, a palmeira e os matos refeitos e as 5 estruturas novas (PR 20)
   PR21.md                 # idem, com o interior (entrar/sair, filhos, isolamento, teto, FOV) e os próximos passos (PR 21)
+  PR22.md                 # idem, com o diagnóstico do rastro permanente, a correção (FOV na `fog-layer` e nos pins) e o que muda/fica (PR 22)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
@@ -157,18 +159,18 @@ docs/
 ## Como rodar os testes
 
 ```sh
-node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
-583 testes (552 dos PRs 1–20 + 31 novos do PR 21), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
+599 testes (583 dos PRs 1–21 + 15 novos do PR 22 + 1 novo em `events.test.mjs`), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 21 importam os módulos dos PRs 1 a 20
+Os testes do PR 22 importam os módulos dos PRs 1 a 21
 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
 `src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`,
 `src/main.js`, `src/portal/*`), que já estão na `main`. Para
 rodar fora do repositório, sobreponha esta pasta sobre uma
 cópia da `main` (ou dos diretórios dos PRs 1 a 14) —
-ver `docs/PR21.md`.
+ver `docs/PR22.md`.
 
 ## Como criar uma estrutura nova
 

@@ -28,6 +28,11 @@
  *   `syncVisionFogUI`: da seção 12d (névoa de visão), ainda não
  *   migrada — hooks no-op até o PR que a trouxer. `applyLayersUI`
  *   e `applyViewModeUI` continuam funcionando sem ela.
+ * - `refreshFog`: do módulo `fog` passado, senão de `hooks`
+ *   (PR 22) — trocar de vista muda o DADO da névoa de exploração
+ *   (mestre: `explored`; jogador: FOV atual), não só a opacidade;
+ *   sem ele, a troca de vista deixaria o dado velho até o próximo
+ *   movimento de token.
  * - `map`: `hooks.map` ou `runtime.map`; `mapLoaded` é
  *   `runtime.mapLoaded`.
  */
@@ -43,6 +48,7 @@ export function createChrome({
   runtime = {},
   tokens = null,
   pins = null,
+  fog = null,
   hooks = {},
 } = {}) {
   if (!state) {
@@ -91,6 +97,11 @@ export function createChrome({
   const syncVisionFogUI = () => {
     if (typeof hooks.syncVisionFogUI === "function")
       return hooks.syncVisionFogUI();
+  };
+  // PR 22: o dado da névoa depende da vista (ver cabeçalho).
+  const refreshFog = () => {
+    if (fog && typeof fog.refreshFog === "function") return fog.refreshFog();
+    if (typeof hooks.refreshFog === "function") return hooks.refreshFog();
   };
 
   function setStatus(text) {
@@ -151,6 +162,12 @@ export function createChrome({
         explorationFogOpacity(state),
       );
     }
+    // PR 22: trocar de vista muda o DADO da névoa, não só a
+    // opacidade — o `refreshFog` redesenha a `fog-source` com o
+    // predicado da vista nova (jogador: FOV atual; mestre:
+    // `explored`). Sem isto, o jogador continuaria vendo o rastro
+    // de `explored` até o próximo movimento de token.
+    refreshFog();
     updateTokenVisibility();
     updatePinVisibility();
     renderTokenList();

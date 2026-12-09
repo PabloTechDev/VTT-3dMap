@@ -505,6 +505,31 @@ export function rectObj(id, over = {}) {
 }
 
 /**
+ * A célula (col, row) está coberta por alguma feature de uma
+ * névoa em GeoJSON? (PR 22.) As features da névoa são retângulos
+ * por linha, então basta o teste de caixa envolvente no centro da
+ * célula. `false` = a célula está visível (sem névoa).
+ */
+export function isCellFogged(fc, geo, col, row) {
+  if (!fc || !Array.isArray(fc.features)) return false;
+  const lng = geo.bounds.west + (col + 0.5) * geo.dlon;
+  const lat = geo.bounds.south + (row + 0.5) * geo.dlat;
+  for (const f of fc.features) {
+    const ring = f.geometry.coordinates[0];
+    const xs = ring.map((p) => p[0]);
+    const ys = ring.map((p) => p[1]);
+    if (
+      lng >= Math.min(...xs) &&
+      lng < Math.max(...xs) &&
+      lat >= Math.min(...ys) &&
+      lat < Math.max(...ys)
+    )
+      return true;
+  }
+  return false;
+}
+
+/**
  * Monta a mesa com os módulos reais. `now` é o relógio injetado
  * (o teste avança `ctx.clock.now` para testar throttles).
  * `hooks.setTimeout` roda na hora (debounce de 16 ms do
@@ -586,7 +611,7 @@ export function makeCtx() {
   const wind = createWind({ state, geo, runtime, drawings, poles, hooks });
   const hover = createHover({ state, geo, runtime, fog, tokens, vehicles, build, gizmo, pins, store, hooks });
   const tokenList = createTokenList({ state, geo, runtime, tokens, fog, vehicles, hooks });
-  const chrome = createChrome({ state, geo, runtime, tokens, pins, hooks });
+  const chrome = createChrome({ state, geo, runtime, tokens, pins, fog, hooks });
   const toasts = createToasts({ hooks });
   const events = createEvents({
     state, geo, region, runtime, store, fog, tokens, pins, vehicles,
@@ -596,6 +621,7 @@ export function makeCtx() {
   // Ligações cruzadas (o `main.js` do PR 7 fará o mesmo).
   hooks.moveTokenToCell = tokens.moveTokenToCell;
   hooks.pushHistory = tokens.pushHistory;
+  hooks.refreshFog = () => fog.refreshFog(); // PR 22: espelha o `main.js`
   hooks.selectObject = gizmo.selectObject;
   hooks.setObjSelection = gizmo.setObjSelection;
   hooks.hitFootprint = hitFootprint;

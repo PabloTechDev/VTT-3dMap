@@ -84,6 +84,19 @@
  *   os marcadores (`entities/tokens.js`:
  *   `isTokenVisibleToPlayers` usa o FOV atual em vez da
  *   memória de `explored`).
+ *
+ * PR 22 (FOV em tempo real sem rastro permanente — ver
+ * docs/PR22.md):
+ * - `isCellVisibleToPlayers(state, geo, col, row, poleLit)` é a
+ *   fonte única de "o jogador vê esta célula agora?": FOV atual
+ *   ou poste aceso quando o FOV dinâmico está ligado; a regra
+ *   antiga (`explored`) quando ele está desligado ou na vista do
+ *   mestre. A névoa de exploração (`map/fog.js`) e os pins
+ *   (`entities/pins.js`) passam a usá-la na visão do jogador —
+ *   antes, as duas liam `explored` e o mapa ficava "descoberto"
+ *   para sempre onde os tokens já tinham passado, porque a névoa
+ *   de visão nasce desligada (`visionFog.on: false`) e era a
+ *   única camada com o FOV dinâmico.
  */
 
 "use strict";
@@ -215,6 +228,34 @@ export function isCellInFov(state, geo, col, row, opts = {}) {
     if (Math.sqrt(dx * dx + dy * dy) <= rad) return true;
   }
   return false;
+}
+
+/**
+ * Uma célula está visível para os jogadores AGORA? (PR 22, pura.)
+ * Fonte única da pergunta "o jogador vê esta célula neste instante?",
+ * usada pela névoa de exploração (`map/fog.js`) e pelos pins
+ * (`entities/pins.js`) — as duas superfícies que, antes do PR 22,
+ * liam `state.explored` e deixavam um rastro permanente:
+ * - FOV dinâmico ligado (visão do jogador + `dynamicFov`, PR 19):
+ *   dentro do campo de visão atual (`isCellInFov`) ou iluminada
+ *   por poste aceso (`poleLit`, runtime). Nada de memória: ao
+ *   andar para longe, a célula fecha de novo;
+ * - fora dele (vista do mestre, ou `dynamicFov: false` — o opt-out
+ *   documentado no PR 19): a regra antiga, célula explorada ou
+ *   iluminada por poste. O mestre continua vendo o mapa como
+ *   antes, e quem desligou o FOV dinâmico mantém o comportamento
+ *   antigo.
+ * `poleLit` pode ser `null` (sem runtime: só o FOV/explored vale).
+ * A leitura de `explored` é feita aqui, inline, em vez de importar
+ * `isCellExplored` de `map/fog.js` — `fog.js` importa este módulo
+ * e o ciclo entre os dois quebraria a camada (ver `map/fog.js`).
+ * Célula fora do grid lê `undefined` no `Uint8Array` e conta como
+ * não explorada, igual a `isCellExplored`.
+ */
+export function isCellVisibleToPlayers(state, geo, col, row, poleLit, opts = {}) {
+  if (poleLit && poleLit[geo.cellIndex(col, row)] === 1) return true;
+  if (isDynamicFov(state)) return isCellInFov(state, geo, col, row, opts);
+  return state.explored[geo.cellIndex(col, row)] === 1;
 }
 
 /**
