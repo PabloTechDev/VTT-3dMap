@@ -7,16 +7,19 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 6 — Interface geral + Eventos.**
-> Toasts, diálogos de confirmação, linha de status, lista de
-> tokens, UI de ferramentas/visão/camadas/sidebar e todos os
-> eventos (teclado global, exportar/importar save) extraídos,
-> somando às seções 1–3 do PR 1, 4, 5 (GeoJSON) e 6 do PR 2,
-> 5a e 5b do PR 3, 7 e 8 do PR 4 e à UI de construção/edição
-> e à seção 9 do PR 5. O `mapa3d.html` atual continua
-> carregando o `mapa3d.js` antigo; nada destes PRs está
-> integrado ao mapa ainda. Ver `docs/PR1.md`, `docs/PR2.md`,
-> `docs/PR3.md`, `docs/PR4.md`, `docs/PR5.md` e `docs/PR6.md`.
+> **Estado atual: PR 7 — main.js: init do mapa + câmera/sync + bootstrap.**
+> `createApp(ctx)` monta todos os módulos e os liga
+> (bootstrap mestre/jogadores), somando a seção 10
+> (`initMap`), a seção 12b (câmera dos jogadores, sync
+> entre abas, câmera do carro) e a seção 13 (bootstrap)
+> às seções 1–3 do PR 1, 4, 5 (GeoJSON) e 6 do PR 2,
+> 5a e 5b do PR 3, 7 e 8 do PR 4, à UI de construção/edição
+> e à seção 9 do PR 5 e à interface geral + eventos do
+> PR 6. O `mapa3d.html` atual continua carregando o
+> `mapa3d.js` antigo; nada destes PRs está integrado ao
+> mapa ainda. Ver `docs/PR1.md`, `docs/PR2.md`,
+> `docs/PR3.md`, `docs/PR4.md`, `docs/PR5.md`,
+> `docs/PR6.md` e `docs/PR7.md`.
 
 ## Estrutura
 
@@ -39,7 +42,13 @@ src/
     geojson.js            # máscara, moldura, grade, névoa, cellPolygon
     fog.js                # createFog(): névoa de guerra
     wind.js               # luz do mapa, vento (seção 9)
+    map.js                # createMapApp(): initMap, chão, prédios (seção 10)
     index.js              # barrel do mapa
+  camera/
+    camera.js             # câmera dos jogadores, câmera do carro (seção 12b)
+    sync.js               # sync mestre ↔ jogadores (seção 12b)
+    index.js              # barrel da câmera
+  main.js                 # createApp(ctx): wiring + bootstrap (seção 13)
   entities/
     specs.js              # VEHICLE_SPEC, OBJ_COLOR, OBJ_DEF_H, MAX_OBJECTS
     objects.js            # sanitizeObject, geometria, objectParts/Features
@@ -73,7 +82,10 @@ tests/
   section9.test.mjs       # 24 testes Node, sem dependências (PR 5)
   chrome.test.mjs         # 17 testes Node, sem dependências (PR 6)
   events.test.mjs         # 35 testes Node, sem dependências (PR 6)
-  fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5 + PR 6)
+  map-init.test.mjs       # 15 testes Node, sem dependências (PR 7)
+  camera.test.mjs         # 25 testes Node, sem dependências (PR 7)
+  main.test.mjs           # 11 testes Node, sem dependências (PR 7)
+  fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5 + PR 6 + PR 7)
 docs/
   PR1.md                  # o que entra, decisões, invariantes, testes
   PR2.md                  # idem, com a prova de determinismo das árvores
@@ -81,21 +93,23 @@ docs/
   PR4.md                  # idem, com hooks de tokens/pins e o wiring
   PR5.md                  # idem, com hooks de UI/seção 9 e a correção do hover
   PR6.md                  # idem, com o inventário dos 47 handlers da seção 12
+  PR7.md                  # idem, com ordem das camadas, ordem de init e hooks futuros
 ```
 
 ## Como rodar os testes
 
 ```sh
-node --test tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
 Sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 6 importam os módulos dos PRs 1, 2, 3, 4 e 5
-(`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
-`src/ui/*`), que já estão na `main`. Para rodar fora do
-repositório, sobreponha esta pasta sobre uma cópia da `main`
-(ou dos diretórios dos PRs 1, 2, 3, 4 e 5) — ver `docs/PR6.md`.
+Os testes do PR 7 importam os módulos dos PRs 1, 2, 3, 4, 5
+e 6 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
+`src/ui/*`, `src/camera/*`, `src/main.js`), que já estão na
+`main`. Para rodar fora do repositório, sobreponha esta pasta
+sobre uma cópia da `main` (ou dos diretórios dos PRs 1, 2, 3,
+4, 5 e 6) — ver `docs/PR7.md`.
 
 ## Como adicionar uma região nova
 

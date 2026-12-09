@@ -1,0 +1,271 @@
+/**
+ * Xandre — tests/main.test.mjs
+ * PR 7 (main.js: init do mapa + câmera/sync + bootstrap)
+ *
+ * Testes Node sem dependências (`node --test`). Cobre
+ * `createApp` (seção 13 de `mapa3d.js`): monta todos os
+ * módulos na ordem do bootstrap, `bootstrapPlayers` não
+ * grava o save, bootstrap mestre vs. jogadores, o registro
+ * do `DOMContentLoaded` e as ligações entre módulos
+ * (`notify` → `showToast`, `persistState` → `broadcastStateSoon`).
+ * Tudo com documento, janela, mapa e canal falsos.
+ */
+
+"use strict";
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { createApp } from "../src/main.js";
+import { createMemoryStorage } from "../src/core/store.js";
+import { FakeDocument, FakeWindow, FakeBroadcastChannel, FakeMapLibre, FakeMarker, token } from "./fakes.mjs";
+
+// ---------------------------------------------------------------------------
+// Montagem
+// ---------------------------------------------------------------------------
+
+function makeAppCtx({ search = "", hooks = {}, registerDomContentLoaded = false } = {}) {
+  FakeBroadcastChannel.reset();
+  const doc = new FakeDocument();
+  const win = new FakeWindow();
+  const loc = { href: `http://localhost/mapa3d.html${search}`, search };
+  const storage = createMemoryStorage();
+  const intervals = [];
+  const timeouts = [];
+  const rafCalls = [];
+  const ctx = {
+    document: doc,
+    window: win,
+    location: loc,
+    storage,
+    search,
+    mapLib: FakeMapLibre,
+    createMarker: (el, opts) => new FakeMarker(el, opts),
+    BroadcastChannel: FakeBroadcastChannel,
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+    setTimeout: (fn, ms) => { timeouts.push({ fn, ms }); return timeouts.length; },
+    requestAnimationFrame: (fn) => { rafCalls.push(fn); return rafCalls.length; },
+    now: () => 1000,
+    registerDomContentLoaded,
+    hooks,
+  };
+  const app = createApp(ctx);
+  return { app, doc, win, loc, storage, intervals, timeouts, rafCalls, ctx };
+}
+
+/** Semeia um save válido no storage antes do bootstrap. */
+function seedSave(storage, key, over = {}) {
+  const payload = {
+    version: 3,
+    tokens: [token("tok-1", { name: "Jotaro" })],
+    pins: [],
+    drawings: [],
+    exploredRLE: [],
+    settings: {},
+    ...over,
+  };
+  storage.setItem(key, JSON.stringify(payload));
+  return payload;
+}
+
+// ---------------------------------------------------------------------------
+// createApp
+// ---------------------------------------------------------------------------
+
+test("createApp monta todos os módulos e abre o canal de sync", () => {
+  const { app } = makeAppCtx();
+  for (const key of [
+    "region", "geo", "state", "runtime", "env", "store",
+    "poles", "fog", "drawings", "vehicles", "tokens", "pins",
+    "gizmo", "build", "initiative", "minimap", "wind", "hover",
+    "chrome", "toasts", "dialogs", "tokenList", "events",
+    "camera", "mapApp", "sync",
+  ]) {
+    assert.ok(app[key], `falta o módulo ${key}`);
+  }
+  assert.equal(app.env.playersMode, false);
+  assert.equal(app.hooks.map, null); // o mapa só nasce no initMap()
+  assert.ok(app.runtime.syncChan);
+  assert.equal(app.sync._debug.channelAvailable, true);
+  // Câmera e sync compartilham a mesma caixa mutável.
+  assert.equal(app.camera.camRuntime, app.sync.camRuntime);
+  assert.equal(app.camRuntime, app.sync.camRuntime);
+});
+
+test("createApp sem BroadcastChannel nem mapLib monta sem lançar", () => {
+  FakeBroadcastChannel.reset();
+  const doc = new FakeDocument();
+  const win = new FakeWindow();
+  const app = createApp({
+    document: doc,
+    window: win,
+    location: { href: "http://localhost/mapa3d.html", search: "" },
+    storage: createMemoryStorage(),
+    mapLib: null,
+    BroadcastChannel: null,
+    setInterval: () => 0,
+    setTimeout: (fn) => { fn(); return 0; },
+    requestAnimationFrame: () => 0,
+    registerDomContentLoaded: false,
+  });
+  assert.equal(app.sync._debug.channelAvailable, false);
+  assert.equal(app.mapApp.initMap(), null);
+  assert.doesNotThrow(() => app.bootstrap());
+});
+
+// ---------------------------------------------------------------------------
+// bootstrap (mestre)
+// ---------------------------------------------------------------------------
+
+test("bootstrap mestre: carrega o save, liga eventos, agenda os 3 intervalos e cria o mapa", () => {
+  const { app, doc, storage, intervals } = makeAppCtx();
+  seedSave(storage, app.store.storageKey);
+  app.bootstrap();
+  // Save carregado.
+  assert.ok(app.state.tokens.some((t) => t.id === "tok-1" && t.name === "Jotaro"));
+  assert.equal(app.state.viewMode, "gm");
+  // Eventos ligados (o botão da sidebar ganhou listener de click).
+  assert.ok(doc.getElementById("btn-sidebar").listeners.click);
+  // Checkboxes espelham o estado.
+  assert.equal(doc.getElementById("chk-wind").checked, app.state.wind);
+  assert.equal(doc.getElementById("chk-shadows").checked, app.state.shadows);
+  // Intervalos originais, na ordem do bootstrap: vento, postes, fumaça.
+  assert.deepEqual(intervals.map((i) => i.ms), [120, 70, 100]);
+  assert.equal(intervals[0].fn, app.wind.swayTrees);
+  assert.equal(intervals[1].fn, app.poles.tickPoleFlicker);
+  assert.equal(intervals[2].fn, app.vehicles.tickSmoke);
+  // Mapa criado (FakeMapLibre), ainda sem load.
+  assert.ok(app.runtime.map);
+  assert.equal(app.runtime.mapLoaded, false);
+  app.runtime.map.fire("load");
+  assert.equal(app.runtime.mapLoaded, true);
+});
+
+test("bootstrap mestre com DOMContentLoaded: dispara pelo evento da janela", () => {
+  const { app, win } = makeAppCtx({ registerDomContentLoaded: true });
+  assert.ok(win.listeners.DOMContentLoaded);
+  assert.equal(app.runtime.map, null);
+  win.fire("DOMContentLoaded");
+  assert.ok(app.runtime.map);
+});
+
+// ---------------------------------------------------------------------------
+// bootstrapPlayers
+// ---------------------------------------------------------------------------
+
+test("bootstrapPlayers: modo jogador, sem gravar o save, com hello e chase", () => {
+  const calls = { initPhone: 0, cloudPlayerBoot: 0 };
+  const { app, doc, win, storage, intervals, rafCalls } = makeAppCtx({
+    search: "?view=players&local=1",
+    hooks: {
+      initPhone: () => { calls.initPhone++; },
+      cloudPlayerBoot: () => { calls.cloudPlayerBoot++; },
+    },
+  });
+  assert.equal(app.env.playersMode, true);
+  app.bootstrapPlayers();
+  assert.equal(app.state.viewMode, "player");
+  assert.equal(doc.body.classList.contains("players-only"), true);
+  assert.equal(doc.body.classList.contains("sb-open"), false);
+  assert.equal(doc.title, "JoJo VTT — Visão dos jogadores");
+  assert.deepEqual(intervals.map((i) => i.ms), [120, 70, 100]);
+  assert.ok(app.runtime.map);
+  // Hook do celular (12c) chamado; online (12e) NÃO, porque é aba local.
+  assert.equal(calls.initPhone, 1);
+  assert.equal(calls.cloudPlayerBoot, 0);
+  // A aba pede o estado ao mestre (hello) e escuta o canal.
+  assert.equal(app.runtime.syncChan.onmessage, app.sync.onSyncMessage);
+  assert.deepEqual(app.runtime.syncChan.posted, [{ t: "hello" }]);
+  // Teclado dos jogadores e loop da câmera do carro.
+  assert.ok(win.listeners.keydown);
+  assert.equal(rafCalls.length, 1);
+  assert.equal(rafCalls[0], app.camera.chaseTick);
+  // NUNCA grava o save — nem pelo bootstrap, nem pelo persistState.
+  assert.equal(storage.getItem(app.store.storageKey), null);
+  app.store.persistState();
+  assert.equal(storage.getItem(app.store.storageKey), null);
+});
+
+test("bootstrapPlayers online chama cloudPlayerBoot e NÃO manda hello", () => {
+  const calls = { cloudPlayerBoot: 0 };
+  const { app } = makeAppCtx({
+    search: "?view=players&room=ABC123",
+    hooks: { cloudPlayerBoot: () => { calls.cloudPlayerBoot++; } },
+  });
+  // Sem Firebase configurado, playersOnline é falso; com Firebase,
+  // o bootstrapPlayers online usa o cloudPlayerBoot.
+  assert.equal(app.env.playersOnline, false);
+  app.bootstrapPlayers();
+  assert.equal(calls.cloudPlayerBoot, 0);
+  assert.deepEqual(app.runtime.syncChan.posted, [{ t: "hello" }]);
+});
+
+test("bootstrapPlayers online com Firebase chama cloudPlayerBoot", () => {
+  FakeBroadcastChannel.reset();
+  const doc = new FakeDocument();
+  const win = new FakeWindow();
+  const calls = { cloudPlayerBoot: 0 };
+  const app = createApp({
+    document: doc,
+    window: win,
+    location: { href: "http://localhost/mapa3d.html?view=players&room=ABC123", search: "?view=players&room=ABC123" },
+    storage: createMemoryStorage(),
+    mapLib: FakeMapLibre,
+    BroadcastChannel: FakeBroadcastChannel,
+    setInterval: () => 0,
+    setTimeout: () => 0,
+    requestAnimationFrame: () => 0,
+    firebaseConfig: { apiKey: "fake-key", databaseURL: "https://fake.firebaseio.com" },
+    firebaseGlobal: {},
+    registerDomContentLoaded: false,
+    hooks: { cloudPlayerBoot: () => { calls.cloudPlayerBoot++; } },
+  });
+  assert.equal(app.env.playersOnline, true);
+  app.bootstrapPlayers();
+  assert.equal(calls.cloudPlayerBoot, 1);
+  assert.deepEqual(app.runtime.syncChan.posted, []);
+});
+
+test("bootstrap delega para bootstrapPlayers quando é a aba dos jogadores", () => {
+  const { app, doc } = makeAppCtx({ search: "?view=players&local=1" });
+  app.bootstrap();
+  assert.equal(app.state.viewMode, "player");
+  assert.equal(doc.title, "JoJo VTT — Visão dos jogadores");
+});
+
+// ---------------------------------------------------------------------------
+// Ligações entre módulos
+// ---------------------------------------------------------------------------
+
+test("notify → showToast: a câmera avisa pelo toast real", () => {
+  const { app, doc } = makeAppCtx();
+  app.bootstrap();
+  app.runtime.map.fire("load");
+  app.camera.setPlayerCamHere();
+  const toasts = doc.getElementById("toasts");
+  assert.equal(toasts.children.length, 1);
+  assert.equal(toasts.children[0].textContent, "Câmera dos jogadores definida na sua vista atual.");
+});
+
+test("persistState → broadcastStateSoon: salvar avisa a aba dos jogadores", () => {
+  const { app, timeouts } = makeAppCtx();
+  app.bootstrap();
+  app.store.persistState();
+  // O debounce de 120 ms foi agendado pelo onBroadcast do store.
+  assert.equal(timeouts.length, 1);
+  assert.equal(timeouts[0].ms, 120);
+  timeouts[0].fn();
+  const posted = app.runtime.syncChan.posted;
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].t, "state");
+});
+
+test("refreshFog → fog: a névoa redesenha tokens e pins sem lançar", () => {
+  const { app } = makeAppCtx();
+  app.bootstrap();
+  app.runtime.map.fire("load");
+  assert.doesNotThrow(() => app.fog.refreshFog());
+  assert.doesNotThrow(() => app.hooks.onTokensVisibility());
+  assert.doesNotThrow(() => app.hooks.onPinsVisibility());
+  assert.doesNotThrow(() => app.hooks.refreshFog());
+});

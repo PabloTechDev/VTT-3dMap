@@ -20,6 +20,13 @@
  * Atualização do PR 6: o barrel de `src/ui/` agora inclui também
  * `toasts.js`, `dialogs.js`, `status.js`, `token-list.js` e
  * `events.js` (seções 11 e 12). Nenhuma outra linha mudou.
+ *
+ * Atualização do PR 7: acrescenta o barrel de `src/camera/`
+ * (câmera e sync, seção 12b). `SYNC_CHANNEL` existe em
+ * `config/constants.js` e em `camera/sync.js` com o MESMO
+ * valor (`"jojo_vtt_sync_v1"`); o export explícito abaixo
+ * resolve a ambiguidade do `export *` e fixa a fonte canônica:
+ * `config/constants.js` (mesmo padrão do `MAX_OBJECTS`).
  */
 
 "use strict";
@@ -36,9 +43,11 @@ export * from "./history.js";
 export * from "../map/index.js";
 export * from "../entities/index.js";
 export * from "../ui/index.js";
+export * from "../camera/index.js";
 // `MAX_OBJECTS` existe nos dois lugares com o MESMO valor (800):
 // em `config/constants.js` (PR 1, só referência) e em
 // `entities/specs.js` (PR 3, o valor real, onde o original o usava).
 // O export explícito abaixo resolve a ambiguidade do `export *`
 // e fixa a fonte canônica a partir deste PR: `entities/specs.js`.
 export { MAX_OBJECTS } from "../entities/specs.js";
+export { SYNC_CHANNEL } from "../config/constants.js";
