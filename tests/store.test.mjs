@@ -178,7 +178,11 @@ test("applyPayload v3, mesmo grid: tokens, pins, settings e seleção", () => {
   assert.equal(migrated, false);
   assert.equal(state.tokens.length, 1);
   assert.equal(state.tokens[0].name, "Ana");
-  assert.equal(state.selectedTokenId, "tok-1");
+  // PR 18: a seleção não é salva e o carregamento não escolhe
+  // mais o primeiro token — depois de carregar, nada está
+  // selecionado (antes, `selectedTokenId` nascia `"tok-1"`).
+  assert.equal(state.selectedTokenId, null);
+  assert.deepEqual(state.selectedTokenIds, []);
   assert.equal(state.viewMode, "player");
   assert.equal(state.lightPreset, "night");
   assert.equal(state.brushRadius, 3);

@@ -412,7 +412,16 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
       const vf = settings.visionFog && typeof settings.visionFog === "object" ? settings.visionFog : {};
       state.visionFog = { on: !!vf.on, radius: clamp(Number(vf.radius) || 100, 30, 400) };
     }
-    state.selectedTokenId = state.tokens.length ? state.tokens[0].id : null;
+    // PR 18: a seleção NÃO é salva (`buildSavePayload` não a
+    // inclui), então depois de carregar não há token
+    // selecionado — o original escolhia `tokens[0]` aqui e a
+    // sidebar nascia com o primeiro token destacado, mesmo sem
+    // o mestre ter selecionado nada. `null` reflete o estado
+    // real; `getSelectedTokens()` já trata `null` como
+    // "nenhum selecionado". (O `deleteToken` continua
+    // escolhendo o primeiro restante quando o selecionado é
+    // excluído — comportamento original, preservado.)
+    state.selectedTokenId = null;
     state.selectedObjectId = null;
     state.selectedObjectIds = [];
     state.selectedTokenIds = [];

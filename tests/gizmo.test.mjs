@@ -3,12 +3,23 @@
  *
  * Testes de seleção, hover, gizmo, roda de giro e painel —
  * com a mesa real montada por tests/fakes.mjs.
+ *
+ * Atualização do PR 18: reprodução do bug 1 (alças de
+ * redimensionamento sumidas) com um marcador que imita o
+ * MapLibre de verdade (`RealisticMarker`: o construtor ignora
+ * `lngLat` e nada entra no mapa sem `addTo`), matriz de alças
+ * por tipo de estrutura, limites do arraste (MIN_HALF, altura
+ * 0,5..300) e o caminho sem MapLibre.
  */
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeCtx, mapEvent, rectObj, FakeEl } from "./fakes.mjs";
-import { viewRot, groupCenter, hitFootprint } from "../src/ui/gizmo.js";
+import { makeCtx, mapEvent, rectObj, FakeEl, FakeDocument, FakeWindow, FakeBroadcastChannel, FakeMapLibre } from "./fakes.mjs";
+import { viewRot, groupCenter, hitFootprint, createGizmo } from "../src/ui/gizmo.js";
+import { createApp } from "../src/main.js";
+import { createMemoryStorage } from "../src/core/store.js";
+import { MIN_HALF } from "../src/entities/specs.js";
+import { localToLngLat } from "../src/entities/objects.js";
 
 test("viewRot: bearing -15° vira +15° em radianos; sem mapa, 0", () => {
   const ctx = makeCtx();
@@ -262,4 +273,217 @@ test("afterObjectsChange: redesenha, reposiciona e religa a luz do poste", () =>
   gizmo.afterObjectChange(pole);
   assert.ok((map.sources.get("drawings-source")?.sets || 0) > before); // redesenhou
   assert.equal(gizmo._debug.gizmoId, "p"); // seleção e gizmo intactos
+});
+
+// ---------------------------------------------------------------------------
+// PR 18 — Bug 1: alças de redimensionamento sumiram
+// ---------------------------------------------------------------------------
+
+/**
+ * Marcador que imita o MapLibre de verdade — e NÃO o `FakeMarker`
+ * dos PRs anteriores, que mascarava o bug: o construtor do
+ * MapLibre ignora `lngLat` (`MarkerOptions` não tem esse campo)
+ * e o marcador só entra no mapa com `.addTo(map)`.
+ */
+class RealisticMarker {
+  constructor(el, opts = {}) {
+    this.el = el;
+    this.opts = opts;
+    this.lngLat = null; // construtor NÃO aceita lngLat
+    this.addedTo = null;
+    this.removed = false;
+    this._listeners = {};
+  }
+  setLngLat(ll) { this.lngLat = ll; return this; }
+  getLngLat() { return this.lngLat; }
+  setRotation(r) { this.rotation = r; return this; }
+  getElement() { return this.el; }
+  setDraggable(d) { this.draggable = d; return this; }
+  addTo(map) { this.addedTo = map; return this; }
+  remove() { this.removed = true; this.addedTo = null; }
+  on(type, fn) { (this._listeners[type] ||= []).push(fn); return this; }
+  off(type, fn) {
+    if (!this._listeners[type]) return this;
+    this._listeners[type] = this._listeners[type].filter((f) => f !== fn);
+    return this;
+  }
+}
+
+function approxLngLat(a, b, eps = 1e-9) {
+  return Math.abs(a[0] - b[0]) < eps && Math.abs(a[1] - b[1]) < eps;
+}
+
+/** Monta o app inteiro (`createApp`) com o MapLibre realista. */
+function makeRealisticApp({ drawings = [] } = {}) {
+  FakeBroadcastChannel.reset();
+  const doc = new FakeDocument();
+  const win = new FakeWindow();
+  const loc = { href: "http://localhost/mapa3d.html", search: "" };
+  const storage = createMemoryStorage();
+  const app = createApp({
+    document: doc,
+    window: win,
+    location: loc,
+    storage,
+    search: "",
+    // SEM `ctx.createMarker`: o `main.js` constrói o hook a partir
+    // de `mapLib.Marker` — o caminho de produção do bug.
+    mapLib: { ...FakeMapLibre, Marker: RealisticMarker },
+    BroadcastChannel: FakeBroadcastChannel,
+    setInterval: () => 0,
+    setTimeout: (fn) => { fn(); return 0; },
+    requestAnimationFrame: () => 0,
+    now: () => 1000,
+    registerDomContentLoaded: false,
+  });
+  storage.setItem(app.store.storageKey, JSON.stringify({
+    version: 3,
+    tokens: [],
+    pins: [],
+    drawings,
+    exploredRLE: [],
+    settings: {},
+  }));
+  app.bootstrap();
+  // `initMap()` marca `mapLoaded` no evento `load` do mapa, que o
+  // `FakeMap` não dispara — o mesmo que `makeCtx()` faz.
+  app.runtime.mapLoaded = true;
+  return { app, doc, win, storage };
+}
+
+test("PR 18 — buildGizmo: as alças entram no mapa (reprodução do bug 1)", () => {
+  const { app } = makeRealisticApp({ drawings: [rectObj("a")] });
+  app.gizmo.selectObject("a");
+  const handles = app.gizmo._debug.gizmo;
+  assert.equal(handles.length, 5); // 4 bordas + altura
+  // Sem a correção, `addedTo` é null em todas: o marcador é
+  // construído mas nunca anexado ao mapa (e o `lngLat` do
+  // construtor é ignorado pelo MapLibre).
+  for (const h of handles) {
+    assert.equal(h.marker.addedTo, app.runtime.map, `${h.kind} não foi anexada ao mapa`);
+    assert.ok(h.marker.lngLat, `${h.kind} sem posição`);
+  }
+  const d = app.state.drawings[0];
+  const edgeX = handles.find((g) => g.kind === "edge" && g.axis === "x" && g.side === 1);
+  const edgeY = handles.find((g) => g.kind === "edge" && g.axis === "y" && g.side === -1);
+  const height = handles.find((g) => g.kind === "height");
+  assert.ok(approxLngLat(edgeX.marker.lngLat, localToLngLat(d, d.hx, 0)));
+  assert.ok(approxLngLat(edgeY.marker.lngLat, localToLngLat(d, 0, -d.hy)));
+  assert.ok(approxLngLat(height.marker.lngLat, [d.cx, d.cy]));
+});
+
+test("PR 18 — buildGizmo: createMarker realista anexa as alças (isolado do main)", () => {
+  const ctx = makeCtx();
+  const { state, map, doc } = ctx;
+  state.drawings.push(rectObj("a"));
+  const gizmo = createGizmo({
+    state,
+    geo: ctx.geo,
+    runtime: ctx.runtime,
+    drawings: ctx.drawings,
+    poles: ctx.poles,
+    store: ctx.store,
+    hooks: {
+      document: doc,
+      getEl: (id) => doc.getElementById(id),
+      map,
+      createMarker: (el, opts) => new RealisticMarker(el, opts),
+    },
+  });
+  gizmo.selectObject("a");
+  const handles = gizmo._debug.gizmo;
+  assert.equal(handles.length, 5);
+  for (const h of handles) assert.equal(h.marker.addedTo, map);
+});
+
+test("PR 18 — buildGizmo: alças por tipo de estrutura", () => {
+  const ctx = makeCtx();
+  const { state, gizmo } = ctx;
+  const mk = (id, type, over = {}) => ({
+    id, type, cx: -46.62, cy: -23.6575, hx: 10, hy: 8, rot: 0,
+    height: 12, color: "#6f5a8d", alpha: 0,
+    ...(type === "wall" ? { w: 1.2, pts: [[-10, 0], [10, 0]] } : {}),
+    ...over,
+  });
+  // 4 bordas + altura (formas, prédios, casas, vegetação, tenda...)
+  for (const type of ["rect", "circle", "triangle", "building", "hut", "tree", "rock", "campfire", "palm", "grassL", "grassM", "grassH", "tent"]) {
+    state.drawings.push(mk(`o-${type}`, type));
+    gizmo.selectObject(`o-${type}`);
+    assert.deepEqual(
+      gizmo._debug.gizmo.map((g) => g.kind),
+      ["edge", "edge", "edge", "edge", "height"],
+      `${type} deveria ter 4 bordas + altura`,
+    );
+  }
+  // Poste e muro: só altura (não dá para esticar a lateral).
+  for (const type of ["pole", "wall"]) {
+    state.drawings.push(mk(`o-${type}`, type));
+    gizmo.selectObject(`o-${type}`);
+    assert.deepEqual(gizmo._debug.gizmo.map((g) => g.kind), ["height"], `${type} deveria ter só altura`);
+  }
+  // Veículos: nenhuma alça (tamanho fixo da especificação).
+  for (const type of ["car", "bus", "metro", "bike"]) {
+    state.drawings.push(mk(`o-${type}`, type));
+    gizmo.selectObject(`o-${type}`);
+    assert.deepEqual(gizmo._debug.gizmo, [], `${type} não deveria ter alça`);
+  }
+});
+
+test("PR 18 — gizmo drag: borda não encolhe abaixo de MIN_HALF; altura presa em 0,5..300", () => {
+  const ctx = makeCtx();
+  const { state, gizmo, map } = ctx;
+  map.pitch = 55;
+  const d = rectObj("a", { hx: 10, hy: 8, height: 12 });
+  state.drawings.push(d);
+  gizmo.selectObject("a");
+  const cen = map.project([d.cx, d.cy]); // { x: 1450, y: 2170 }
+  const down = (el, x, y, id) => el.fire("pointerdown", {
+    button: 0, clientX: x, clientY: y, pointerId: id,
+    preventDefault() {}, stopPropagation() {},
+  });
+  // Borda +x arrastada 20 px para dentro (u ≈ -20 m, além do centro):
+  // o mínimo é 2*MIN_HALF de largura total, ou seja, hx = MIN_HALF.
+  const edgeX = gizmo._debug.gizmo.find((g) => g.kind === "edge" && g.axis === "x" && g.side === 1);
+  down(edgeX.el, cen.x, cen.y, 1);
+  edgeX.el.fire("pointermove", { clientX: cen.x - 20, clientY: cen.y, pointerId: 1 });
+  assert.ok(d.hx >= MIN_HALF && d.hx < MIN_HALF + 0.01, `hx=${d.hx}, esperado ${MIN_HALF}`);
+  edgeX.el.fire("pointerup", {});
+  // Altura arrastada 100 px para baixo: bateria no piso de 0,5 m.
+  const height = gizmo._debug.gizmo.find((g) => g.kind === "height");
+  down(height.el, cen.x, cen.y, 2);
+  height.el.fire("pointermove", { clientX: cen.x, clientY: cen.y + 100, pointerId: 2 });
+  assert.equal(d.height, 0.5);
+  height.el.fire("pointerup", {});
+  // Altura arrastada 150 px para cima: bateria no teto de 300 m
+  // (~2,56 m por px a zoom 15, pitch 55°: 12 + 150*2,56 > 300).
+  down(height.el, cen.x, cen.y, 3);
+  height.el.fire("pointermove", { clientX: cen.x, clientY: cen.y - 150, pointerId: 3 });
+  assert.equal(d.height, 300);
+  height.el.fire("pointerup", {});
+});
+
+test("PR 18 — buildGizmo sem MapLibre: sem marcador, a lógica roda sem lançar", () => {
+  const ctx = makeCtx();
+  const { state, map, doc } = ctx;
+  state.drawings.push(rectObj("a"));
+  // Sem `hooks.createMarker` e sem o global `maplibregl`, o
+  // fallback retorna null: antes da correção, `positionGizmo`
+  // lançava TypeError em `g.marker.setLngLat`.
+  const gizmo = createGizmo({
+    state,
+    geo: ctx.geo,
+    runtime: ctx.runtime,
+    drawings: ctx.drawings,
+    poles: ctx.poles,
+    store: ctx.store,
+    hooks: {
+      document: doc,
+      getEl: (id) => doc.getElementById(id),
+      map,
+    },
+  });
+  assert.doesNotThrow(() => gizmo.selectObject("a"));
+  assert.equal(gizmo._debug.gizmo.length, 5);
+  assert.ok(gizmo._debug.gizmo.every((g) => g.marker === null));
+  assert.doesNotThrow(() => gizmo.positionGizmo());
 });

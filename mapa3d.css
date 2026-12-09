@@ -2654,10 +2654,19 @@ body.players-only #phone-fab:not([hidden]) {
    mas a área de TOQUE chega a ~44px sem mudar o desenho. As alças
    são marcadores MapLibre com anchor:center, então crescer não
    desloca o centro; os botões do celular ganham ::after invisível. */
+/* PR 18: as alças também ganham o ::after invisível (padrão dos
+   `.cb-chip` abaixo) — antes só o visual crescia (28px/36px) e o
+   comentário acima prometia ~44px sem cumprir. */
 @media (pointer: coarse) {
   .gz-edge {
+    position: relative;
     width: 28px;
     height: 28px;
+  }
+  .gz-edge::after {
+    content: "";
+    position: absolute;
+    inset: -8px; /* 28 + 16 = 44px de área de toque */
   }
   .gz-h-inner {
     left: -18px;
@@ -2665,6 +2674,11 @@ body.players-only #phone-fab:not([hidden]) {
     width: 36px;
     height: 36px;
     font-size: 15px;
+  }
+  .gz-h-inner::after {
+    content: "";
+    position: absolute;
+    inset: -4px; /* 36 + 8 = 44px de área de toque */
   }
   #rw-hit {
     stroke-width: 44;

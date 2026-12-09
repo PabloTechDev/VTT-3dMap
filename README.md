@@ -7,12 +7,12 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 17 — Logo do Xandre na página inicial.**
-> A logo enviada pelo Pablo entra como `assets/logo.svg` (SVG com fundo
-> transparente, viewBox recortado) nos slots `#logo-slot` e
-> `#logo-slot-app`; o texto "Xandre" ao lado da logo sai da página
-> inicial e o modo escuro inverte a logo para branco. Ver `docs/PR17.md`,
-> `docs/PR16.md` e `docs/PR1.md` a `docs/PR15.md`.
+> **Estado atual: PR 18 — Alças de redimensionamento de volta + destaque da sidebar.**
+> O gizmo volta a posicionar e anexar as alças ao mapa (`setLngLat` +
+> `addTo`, como pins/tokens já faziam), com alvo de toque de 44 px no
+> celular; a sidebar re-renderiza a cada seleção (`hooks.renderTokenList`
+> ligado no `main.js`) e o carregamento não seleciona mais o primeiro
+> token. Ver `docs/PR18.md`, `docs/PR17.md` e `docs/PR1.md` a `docs/PR16.md`.
 
 ## Estrutura
 
@@ -98,7 +98,8 @@ tests/
   tokens.test.mjs         # 29 testes Node, sem dependências (PR 4)
   pins.test.mjs           # 13 testes Node, sem dependências (PR 4)
   build.test.mjs          # 19 testes Node, sem dependências (PR 5)
-  gizmo.test.mjs          # 14 testes Node, sem dependências (PR 5)
+  gizmo.test.mjs          # 19 testes Node, sem dependências (PR 5 + PR 18)
+  token-list.test.mjs     # 5 testes Node, sem dependências (PR 18)
   section9.test.mjs       # 24 testes Node, sem dependências (PR 5)
   chrome.test.mjs         # 17 testes Node, sem dependências (PR 6)
   events.test.mjs         # 35 testes Node, sem dependências (PR 6)
@@ -134,6 +135,7 @@ docs/
   PR15.md                 # idem, com a auditoria mobile/desktop (antes/depois) e as pendências
   PR16.md                 # idem, com o diagnóstico da importação quebrada e a correção
   PR17.md                 # idem, com a integração da logo (PR 17)
+  PR18.md                 # idem, com o diagnóstico das alças sumidas e do destaque da sidebar (PR 18)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
@@ -141,18 +143,18 @@ docs/
 ## Como rodar os testes
 
 ```sh
-node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
-Sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
+511 testes (501 dos PRs 1–17 + 5 novos de gizmo + 5 novos de token-list), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 17 importam os módulos dos PRs 1 a 16
+Os testes do PR 18 importam os módulos dos PRs 1 a 17
 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
 `src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`,
 `src/main.js`, `src/portal/*`), que já estão na `main`. Para
 rodar fora do repositório, sobreponha esta pasta sobre uma
 cópia da `main` (ou dos diretórios dos PRs 1 a 14) —
-ver `docs/PR17.md`.
+ver `docs/PR18.md`.
 
 ## Como criar uma estrutura nova
 

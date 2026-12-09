@@ -40,6 +40,19 @@
  * `gizmoId = null` E chamava `clearGizmo()`. Aqui `clearGizmo()`
  * também zera `gizmoId` — `buildGizmo()` o rederiva da seleção
  * de qualquer forma, então o efeito observável é idêntico.
+ *
+ * PR 18 (alças de redimensionamento): `buildGizmo()` agora
+ * posiciona e anexa cada marcador ao mapa (`setLngLat` +
+ * `addTo`), como pins/tokens/câmera já faziam. Antes ele só
+ * construía o marcador via `hooks.createMarker` — que no
+ * `main.js` só faz `new Marker({ element, ...opts })` — e
+ * passava `lngLat` no construtor, que o MapLibre ignora
+ * (`MarkerOptions` não tem `lngLat`); sem `addTo`, as alças
+ * nunca entravam no DOM e o redimensionamento "sumiu". O
+ * fallback local já fazia os dois passos; agora o caminho do
+ * hook também faz. `positionGizmo()` ignora marcadores
+ * `null` (sem MapLibre, a lógica roda sem alça, como o
+ * cabeçalho já prometia).
  */
 
 "use strict";
@@ -276,6 +289,16 @@ export function createGizmo({
       }
       def.el = el;
       def.marker = createMarker(el, { anchor: "center", lngLat: [d.cx, d.cy] });
+      // PR 18: `createMarker` só CONSTRÓI o marcador — quem
+      // posiciona e anexa ao mapa é o chamador (pins, tokens e
+      // câmera fazem `setLngLat(...).addTo(map)`; o fallback
+      // local deste arquivo também). Sem estes dois passos as
+      // alças nunca entram no DOM (o construtor do MapLibre
+      // ignora `lngLat` e nada chama `addTo`).
+      if (def.marker) {
+        if (typeof def.marker.setLngLat === "function") def.marker.setLngLat([d.cx, d.cy]);
+        if (typeof def.marker.addTo === "function") def.marker.addTo(map());
+      }
       gizmo.push(def);
       attachGizmoDrag(def);
     }
@@ -288,6 +311,7 @@ export function createGizmo({
     const sp = Math.sin((m.getPitch() * Math.PI) / 180);
     const ppm = currentPPM();
     for (const g of gizmo) {
+      if (!g.marker) continue; // PR 18: sem MapLibre, sem alça — a lógica roda
       if (g.kind === "edge") {
         g.marker.setLngLat(
           localToLngLat(d, g.axis === "x" ? g.side * d.hx : 0, g.axis === "y" ? g.side * d.hy : 0),
