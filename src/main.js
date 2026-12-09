@@ -45,6 +45,17 @@
  * dentro) e o `build` recebe o factory para guardar o que é
  * construído dentro como filho do pai. Ver `docs/PR21.md`.
  *
+ * Atualização do PR 23: o vazamento de camadas para o interior
+ * e a câmera dos jogadores lá dentro — `hooks.interiorParent` /
+ * `hooks.isPlayersMode` / `hooks.renderCamUI` delegam para
+ * `boxes.interiors` / `env` / `boxes.camera`. O `status` e o
+ * `wind` leem `hooks.isInsideInterior` a cada chamada (as
+ * camadas da cidade não voltam lá dentro), os `pins` leem
+ * `hooks.interiorParent` (só pins dentro da pegada aparecem),
+ * a câmera grava `playerCam.interior` e o `sync` alinha a
+ * sessão de interior da aba dos jogadores com ele. Ver
+ * `docs/PR23.md`.
+ *
  * `createApp(ctx)` é testável e NÃO toca no DOM real sem um
  * `ctx` injetado: `document`, `window`, `location`,
  * `localStorage`, `MapLibre`, `BroadcastChannel`,
@@ -488,6 +499,11 @@ export function createApp(ctx = {}) {
   hooks.canEnterInterior = (d) => canEnterInterior(d);
   hooks.enterInterior = (id) => interiors.enterInterior(id);
   hooks.exitInterior = () => interiors.exitInterior();
+  // PR 23: o pai do interior aberto (para os pins filtrarem pela
+  // pegada dele) e o modo da aba (a barra não promete Esc/Sair
+  // para os jogadores, que não têm o botão).
+  hooks.interiorParent = () => interiors.activeParent();
+  hooks.isPlayersMode = () => env.playersMode;
 
   const vehicles = createVehicles({ state, geo, runtime, poleRuntime, fog, poles, hooks });
   boxes.vehicles = vehicles;
@@ -544,6 +560,9 @@ export function createApp(ctx = {}) {
   // PR 21: o isolamento das camadas da cidade só existe depois
   // do `mapApp` — ligado aqui, antes de qualquer bootstrap.
   hooks.applyInteriorView = (active) => mapApp.applyInteriorView(active);
+  // PR 23: a seção "Câmera dos Jogadores" muda o rótulo do botão
+  // ao entrar/sair do interior (`interiors.js` chama este hook).
+  hooks.renderCamUI = () => camera.renderCamUI();
 
   // O celular usa o mesmo storage do save (chave própria,
   // `PHONE_KEY`, nunca o save) — no navegador, o localStorage.

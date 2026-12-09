@@ -46,12 +46,23 @@
  * da célula (`isCellVisibleToPlayers`, de `map/vision-fog.js` —
  * dentro do FOV atual ou iluminada por poste; com o FOV dinâmico
  * desligado, volta a ser `explored`). Na vista do mestre nada muda.
+ *
+ * PR 23 (Pins vazando para o interior — ver docs/PR23.md):
+ * dentro de um interior, só os pins dentro da pegada do pai
+ * aparecem — pins da cidade (fora da pegada) são elementos
+ * externos e não vazam para dentro, na vista do mestre nem na
+ * do jogador (a regra do FOV do PR 22 continua valendo por
+ * cima, na visão do jogador). O pai chega por
+ * `hooks.interiorParent()` e o "estar dentro" por
+ * `hooks.isInsideInterior()` (o `main.js` liga os dois); sem
+ * eles, o comportamento é o de antes.
  */
 
 "use strict";
 
 import { $, ic, escapeHTML } from "../core/utils.js";
 import { isCellVisibleToPlayers } from "../map/vision-fog.js";
+import { isPointInsideParent } from "./interiors.js";
 import { ICON_CHOICES } from "../config/constants.js";
 
 export function createPins({
@@ -141,11 +152,27 @@ export function createPins({
     // está visível AGORA (dentro do FOV atual ou iluminada por poste)
     // — antes, bastava estar em `explored` e o pin ficava visível
     // para sempre, mesmo depois de os jogadores irem embora.
+    // PR 23: dentro de um interior, só os pins dentro da pegada do
+    // pai aparecem — um pin da cidade é um elemento externo e não
+    // vaza para dentro (vale nas duas vistas; na do jogador, o FOV
+    // continua valendo por cima). Sem o pai (fiação incompleta), o
+    // isolamento manda e nenhum pin aparece lá dentro.
     const poleLit = runtime.poleLit || null;
+    const insideInterior =
+      typeof hooks.isInsideInterior === "function" && hooks.isInsideInterior();
+    const interiorParent =
+      insideInterior && typeof hooks.interiorParent === "function"
+        ? hooks.interiorParent()
+        : null;
     for (const pin of state.pins) {
       const entry = pinMarkers.get(pin.id);
       if (!entry) continue;
       let visible = state.showPins;
+      if (visible && insideInterior) {
+        visible =
+          !!interiorParent &&
+          isPointInsideParent(interiorParent, pin.coords[0], pin.coords[1]);
+      }
       if (visible && state.viewMode === "player") {
         const cell = geo.lngLatToCell(pin.coords[0], pin.coords[1]);
         visible =

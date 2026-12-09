@@ -108,18 +108,45 @@ export function createCamera({ state, geo, region, runtime = {}, env = {}, hooks
     return { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
   }
 
+  // PR 23 — a câmera dos jogadores carrega ONDE ela foi definida:
+  // dentro de um interior, ganha o marcador `interior` (id do pai),
+  // e a aba dos jogadores entra nesse interior ao recebê-la (ver
+  // `src/camera/sync.js`, `alignInteriorWithPlayerCam`). Fora, a
+  // câmera é a de sempre, sem o campo. Lido a cada chamada.
+  const isInsideInterior = () =>
+    typeof hooks.isInsideInterior === "function" && hooks.isInsideInterior();
+  const interiorParent = () =>
+    isInsideInterior() && typeof hooks.interiorParent === "function"
+      ? hooks.interiorParent()
+      : null;
+  function playerCamFromCurrentMap() {
+    const cam = currentMapCam();
+    if (!cam) return null;
+    const parent = interiorParent();
+    return parent ? { ...cam, interior: parent.id } : cam;
+  }
+
   function setCamControl(on) {
     if (!runtime.mapLoaded || on === state.camControl) return;
     if (on) {
       cam.gmCamBackup = currentMapCam();
       if (state.camMode !== "free") setCamMode("free");
+      // PR 23: a câmera dos jogadores estava dentro de um interior —
+      // o mestre entra nele para controlar de lá (senão ele
+      // controlaria a vista da cidade a partir da pegada da casa).
+      if (
+        state.playerCam &&
+        typeof state.playerCam.interior === "string" &&
+        typeof hooks.enterInterior === "function"
+      )
+        hooks.enterInterior(state.playerCam.interior);
       state.camControl = true;
       runtime.map.stop();
       runtime.map.jumpTo(camToJump(state.playerCam)); // entro exatamente onde os jogadores estão
       setStatus("Controlando a câmera dos jogadores: o que você enquadrar aparece para eles ao vivo.");
     } else {
       state.camControl = false;
-      state.playerCam = currentMapCam();
+      state.playerCam = playerCamFromCurrentMap();
       sendCam(false);
       persistSoon();
       if (cam.gmCamBackup) runtime.map.easeTo({ ...camToJump(cam.gmCamBackup), duration: 700 });
@@ -131,7 +158,7 @@ export function createCamera({ state, geo, region, runtime = {}, env = {}, hooks
   }
 
   function onControlledMove() {
-    state.playerCam = currentMapCam();
+    state.playerCam = playerCamFromCurrentMap();
     if (cam.camSendRAF) return;
     cam.camSendRAF = raf(() => {
       cam.camSendRAF = 0;
@@ -142,7 +169,7 @@ export function createCamera({ state, geo, region, runtime = {}, env = {}, hooks
   function setPlayerCamHere() {
     if (!runtime.mapLoaded) return;
     if (state.camMode !== "free") setCamMode("free");
-    state.playerCam = currentMapCam();
+    state.playerCam = playerCamFromCurrentMap();
     sendCam(false);
     persistSoon();
     updatePcamMarker();
@@ -153,6 +180,12 @@ export function createCamera({ state, geo, region, runtime = {}, env = {}, hooks
     const car = mode === "free" ? null : getObject(state, mode);
     if (mode !== "free" && !isVehicle(car)) mode = "free";
     if (state.camControl && mode !== "free") setCamControl(false);
+    // PR 23: a câmera de um veículo é da cidade — trocar para ela
+    // dentro de um interior sairia com a cidade oculta (o chase
+    // levaria a câmera para o carro, mas a vista continuaria
+    // isolada). Sair primeiro mantém a invariante.
+    if (mode !== "free" && isInsideInterior() && typeof hooks.exitInterior === "function")
+      hooks.exitInterior();
     state.camMode = mode;
     sendCam(false);
     renderCamUI();
@@ -209,6 +242,15 @@ export function createCamera({ state, geo, region, runtime = {}, env = {}, hooks
       b.setAttribute("aria-pressed", String(state.camControl));
       b.textContent = state.camControl ? "Soltar controle (voltar à minha câmera)" : "Assumir controle da câmera";
     }
+    // PR 23: dentro de um interior, o botão deixa claro que a
+    // câmera dos jogadores será definida LÁ DENTRO (e não na
+    // cidade). O texto é reaplicado ao entrar/sair, via
+    // `hooks.renderCamUI` em `interiors.js`.
+    const setBtn = getEl("btn-pcam-set");
+    if (setBtn)
+      setBtn.textContent = isInsideInterior()
+        ? "Definir câmera dos jogadores aqui (Interior)"
+        : "Definir câmera dos jogadores aqui";
     const h = getEl("pcam-state");
     if (h)
       h.textContent = state.camControl

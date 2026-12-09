@@ -176,18 +176,33 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
 
   // --- sanitizadores (verbatim, seção 3) ---------------------------------
 
-  /** Valida/limita uma câmera ({center, zoom, pitch, bearing}). */
+  /** Valida/limita uma câmera ({center, zoom, pitch, bearing}).
+   * PR 23: preserva o marcador opcional `interior` (id do pai)
+   * quando ele existe nos desenhos — é o que diz à aba dos
+   * jogadores que esta câmera foi definida dentro de um interior
+   * (ver docs/PR23.md). Sem ele (saves antigos, câmera da
+   * cidade), a câmera é a de fora, como antes. */
   function sanitizeCam(c) {
     const base = state.playerCam || region.initialView;
     if (!c || typeof c !== "object") return { center: base.center.slice(), zoom: base.zoom, pitch: base.pitch, bearing: base.bearing };
     const ok = Array.isArray(c.center) && c.center.length === 2 && Number.isFinite(Number(c.center[0])) && Number.isFinite(Number(c.center[1]));
     const center = ok ? geo.clampLngLat(Number(c.center[0]), Number(c.center[1])) : region.initialView.center.slice();
-    return {
+    const cam = {
       center,
       zoom: clamp(Number.isFinite(Number(c.zoom)) ? Number(c.zoom) : region.initialView.zoom, 13.4, 22),
       pitch: clamp(Number.isFinite(Number(c.pitch)) ? Number(c.pitch) : region.initialView.pitch, 0, 70),
       bearing: Number.isFinite(Number(c.bearing)) ? Number(c.bearing) : region.initialView.bearing,
     };
+    // Pai apagado (ou save corrompido): o marcador some e a câmera
+    // volta a ser da cidade — o sync não entra num interior órfão.
+    if (
+      typeof c.interior === "string" &&
+      c.interior &&
+      Array.isArray(state.drawings) &&
+      state.drawings.some((d) => d.id === c.interior)
+    )
+      cam.interior = c.interior;
+    return cam;
   }
 
   function sanitizeToken(t, idx) {
