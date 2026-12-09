@@ -104,24 +104,37 @@ export function gridLinesGeoJSON(geo) {
 
 /**
  * Células não exploradas viram faixas horizontais contínuas (poucos polígonos, 60 fps).
- * Uma célula vira névoa quando não foi explorada E não está iluminada
+ * Uma célula vira névoa quando não está visível E não está iluminada
  * por um poste (`poleLit`, runtime — ver `createRuntime()` no PR 1).
+ *
+ * PR 22: "visível" é um predicado injetável (`opts.visible`). Sem ele,
+ * vale a regra original (célula explorada); com ele, vale o predicado
+ * — a névoa de exploração (`map/fog.js`) passa, na visão do jogador,
+ * um predicado de FOV atual (`isCellVisibleToPlayers`), para o mapa
+ * fechar atrás dos tokens em vez de guardar rastro permanente. Na
+ * vista do mestre o predicado não é passado e nada muda.
  *
  * @param {object} opts
  * @param {object} opts.state — `state` do PR 1 (`state.explored`).
  * @param {object} opts.geo — `createGeo(region)` do PR 1.
  * @param {Uint8Array} opts.poleLit — células iluminadas por postes.
+ * @param {Function} [opts.visible] — `(col, row) => boolean`: a célula
+ *   está visível agora? Sem ele, célula explorada.
  */
-export function fogGeoJSON({ state, geo, poleLit }) {
+export function fogGeoJSON({ state, geo, poleLit, visible }) {
   const { bounds, cols, rows, dlon, dlat } = geo;
   const features = [];
+  const isVisible =
+    typeof visible === "function"
+      ? visible
+      : (c, r) => state.explored[geo.cellIndex(c, r)] === 1;
   for (let row = 0; row < rows; row++) {
     const south = bounds.south + row * dlat;
     const north = south + dlat;
     let col = 0;
     while (col < cols) {
       const isFog = (c) =>
-        state.explored[geo.cellIndex(c, row)] === 0 && poleLit[geo.cellIndex(c, row)] === 0;
+        !isVisible(c, row) && poleLit[geo.cellIndex(c, row)] === 0;
       if (isFog(col)) {
         const start = col;
         while (col < cols && isFog(col)) col++;

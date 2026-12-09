@@ -477,7 +477,15 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       // PR 19: a opacidade inicial segue `explorationFogOpacity()` —
       // na visão do jogador com a névoa de visão ligada, a exploração
       // nasce apagada (o FOV dinâmico manda); com ela desligada, 0.99.
-      m.addSource("fog-source", { type: "geojson", data: fogGeoJSON({ state, geo, poleLit: runtime.poleLit }) });
+      // PR 22: o DADO inicial também segue a vista — `deps.fog`
+      // (quando existe) devolve o GeoJSON da vista atual (na visão
+      // do jogador, o FOV atual; no mestre, `explored`). Sem ele,
+      // cai no `fogGeoJSON` original (vista do mestre / testes).
+      const fogData =
+        deps.fog && typeof deps.fog.fogGeoJSON === "function"
+          ? deps.fog.fogGeoJSON()
+          : fogGeoJSON({ state, geo, poleLit: runtime.poleLit });
+      m.addSource("fog-source", { type: "geojson", data: fogData });
       m.addLayer({
         id: "fog-layer",
         type: "fill-extrusion",

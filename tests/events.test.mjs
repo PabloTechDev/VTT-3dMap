@@ -14,7 +14,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { makeCtx, token, rectObj } from "./fakes.mjs";
+import { makeCtx, token, rectObj, isCellFogged } from "./fakes.mjs";
 import { createEvents } from "../src/ui/events.js";
 
 /** Mesa com os registros de botões que `bindEvents` lê na ligação. */
@@ -86,6 +86,24 @@ test("light-preset: muda o preset de luz e salva", () => {
   ctx.presetNight.fire("click");
   assert.equal(ctx.state.lightPreset, "night");
   assert.equal(ctx.calls.persist, 1);
+});
+
+test("light-preset: trocar o horário recalcula a névoa da visão do jogador (PR 22)", () => {
+  const ctx = wiredCtx();
+  ctx.state.viewMode = "player";
+  ctx.state.tokens = [token("t1", { type: "player", col: 100, row: 100, vision: 3 })];
+  ctx.state.explored[ctx.geo.cellIndex(110, 100)] = 1; // 10 células: visível de dia
+  ctx.fog.refreshFog();
+  assert.equal(
+    isCellFogged(ctx.map.getSource("fog-source").data, ctx.geo, 110, 100),
+    false,
+  ); // dia (FOV 20): vê
+  ctx.presetNight.fire("click");
+  assert.equal(ctx.state.lightPreset, "night");
+  assert.equal(
+    isCellFogged(ctx.map.getSource("fog-source").data, ctx.geo, 110, 100),
+    true,
+  ); // noite (FOV 4): a célula fecha junto com o horário, sem andar
 });
 
 test("chk-trees / chk-grid / chk-pins / chk-snap-grid: sincronizam camadas e salvam", () => {

@@ -185,7 +185,7 @@ test("buildPinMarkers: reconstruir remove os marcadores antigos", () => {
   assert.equal(ctx.runtime.pinMarkers.size, 1);
 });
 
-test("updatePinVisibility: gm vê tudo; player só vê pin revelado e não-gmOnly", () => {
+test("updatePinVisibility: gm vê tudo; player só vê pin dentro do FOV e não-gmOnly (PR 22)", () => {
   const ctx = makeCtx();
   ctx.runtime.map = fakeMap();
   const explored = pin({ id: "p1", name: "Visível" });
@@ -196,12 +196,27 @@ test("updatePinVisibility: gm vê tudo; player só vê pin revelado e não-gmOnl
   // revela a célula do pin visível (e a do gmOnly, mesma coordenada)
   const cell = ctx.geo.lngLatToCell(-46.6295, -23.6462);
   ctx.state.explored[ctx.geo.cellIndex(cell.col, cell.row)] = 1;
+  // PR 22: `explored` sozinho não basta mais — o pin só aparece para
+  // o jogador se a célula dele está no FOV ATUAL de algum jogador.
+  // Sem jogador por perto, o pin some mesmo revelado (era o rastro
+  // permanente: revelado uma vez, visível para sempre).
   ctx.state.viewMode = "player";
   ctx.pins.updatePinVisibility();
   const disp = (id) => ctx.runtime.pinMarkers.get(id).el.style.display;
+  assert.equal(disp("p1"), "none"); // explorado, mas fora do FOV
+  // Um jogador parado na célula do pin abre o FOV sobre ele.
+  ctx.state.tokens.push({ id: "t1", type: "player", vision: 3, col: cell.col, row: cell.row });
+  ctx.pins.updatePinVisibility();
   assert.equal(disp("p1"), "flex");
   assert.equal(disp("p2"), "none");
-  assert.equal(disp("p3"), "none"); // gmOnly, mesmo revelado
+  assert.equal(disp("p3"), "none"); // gmOnly, mesmo revelado e no FOV
+  // O jogador vai embora: o pin fecha junto com o FOV, mesmo com a
+  // célula continuando em `explored`.
+  ctx.state.tokens[0].col = 0;
+  ctx.state.tokens[0].row = 0;
+  ctx.pins.updatePinVisibility();
+  assert.equal(disp("p1"), "none");
+  assert.equal(ctx.state.explored[ctx.geo.cellIndex(cell.col, cell.row)], 1); // o dado não muda
   // gm vê tudo (inclusive na névoa)
   ctx.state.viewMode = "gm";
   ctx.pins.updatePinVisibility();

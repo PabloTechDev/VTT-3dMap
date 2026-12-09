@@ -516,7 +516,7 @@ export function createApp(ctx = {}) {
   const hover = createHover({ state, geo, runtime, fog, tokens, vehicles, build, gizmo, pins, store, hooks });
   boxes.hover = hover;
 
-  const chrome = createChrome({ state, geo, runtime, tokens, pins, hooks });
+  const chrome = createChrome({ state, geo, runtime, tokens, pins, fog, hooks });
   boxes.chrome = chrome;
 
   const toasts = createToasts({ hooks });

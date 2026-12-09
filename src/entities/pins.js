@@ -37,12 +37,21 @@
  * dos jogadores mesmo em célula explorada; novo pin nasce no
  * centro da tela com ícone `pin`, cor `#d9ab3a`, nome vazio;
  * `readPinForm` usa `"Pin"` quando o nome vem vazio.
+ *
+ * PR 22 (FOV em tempo real sem rastro permanente — ver docs/PR22.md):
+ * a regra acima era a do original, mas deixava um rastro permanente
+ * de pins: revelada uma vez, a célula mostrava o pin para sempre,
+ * mesmo depois de os jogadores andarem para longe. Na visão do
+ * jogador, a visibilidade do pin passa a ser a visibilidade ATUAL
+ * da célula (`isCellVisibleToPlayers`, de `map/vision-fog.js` —
+ * dentro do FOV atual ou iluminada por poste; com o FOV dinâmico
+ * desligado, volta a ser `explored`). Na vista do mestre nada muda.
  */
 
 "use strict";
 
 import { $, ic, escapeHTML } from "../core/utils.js";
-import { isCellExplored } from "../map/fog.js";
+import { isCellVisibleToPlayers } from "../map/vision-fog.js";
 import { ICON_CHOICES } from "../config/constants.js";
 
 export function createPins({
@@ -128,13 +137,21 @@ export function createPins({
 
   function updatePinVisibility() {
     const pinMarkers = runtime.pinMarkers || new Map();
+    // PR 22: na visão do jogador, o pin só aparece se a célula dele
+    // está visível AGORA (dentro do FOV atual ou iluminada por poste)
+    // — antes, bastava estar em `explored` e o pin ficava visível
+    // para sempre, mesmo depois de os jogadores irem embora.
+    const poleLit = runtime.poleLit || null;
     for (const pin of state.pins) {
       const entry = pinMarkers.get(pin.id);
       if (!entry) continue;
       let visible = state.showPins;
       if (visible && state.viewMode === "player") {
         const cell = geo.lngLatToCell(pin.coords[0], pin.coords[1]);
-        visible = !pin.gmOnly && !!cell && isCellExplored(state, geo, cell.col, cell.row);
+        visible =
+          !pin.gmOnly &&
+          !!cell &&
+          isCellVisibleToPlayers(state, geo, cell.col, cell.row, poleLit);
       }
       entry.el.style.display = visible ? "flex" : "none";
     }

@@ -442,6 +442,12 @@ export function createEvents({
         state.lightPreset = b.dataset.light;
         applyMapLight();
         drawVisionFogSoon();
+        // PR 22: o horário muda o alcance do FOV (dia 300 m / noite
+        // 60 m), então o DADO da névoa de exploração na visão do
+        // jogador muda junto — sem isto, o círculo visível só
+        // mudaria na névoa de visão (quando ligada) e o próximo
+        // movimento de token.
+        refreshFog();
         persist();
       }),
     );
