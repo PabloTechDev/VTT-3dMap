@@ -9,6 +9,12 @@
  * do `DOMContentLoaded` e as ligações entre módulos
  * (`notify` → `showToast`, `persistState` → `broadcastStateSoon`).
  * Tudo com documento, janela, mapa e canal falsos.
+ *
+ * Atualização do PR 8: o hook `initPhone` do PR 7 virou o
+ * celular real (`app.phone`): o teste do `bootstrapPlayers`
+ * agora prova que o `initPhone` de verdade rodou (número
+ * gerado, listener do `phone-fab` registrado), em vez de
+ * contar chamadas de um hook futuro.
  */
 
 "use strict";
@@ -79,7 +85,7 @@ test("createApp monta todos os módulos e abre o canal de sync", () => {
     "poles", "fog", "drawings", "vehicles", "tokens", "pins",
     "gizmo", "build", "initiative", "minimap", "wind", "hover",
     "chrome", "toasts", "dialogs", "tokenList", "events",
-    "camera", "mapApp", "sync",
+    "camera", "mapApp", "sync", "phone",
   ]) {
     assert.ok(app[key], `falta o módulo ${key}`);
   }
@@ -154,11 +160,10 @@ test("bootstrap mestre com DOMContentLoaded: dispara pelo evento da janela", () 
 // ---------------------------------------------------------------------------
 
 test("bootstrapPlayers: modo jogador, sem gravar o save, com hello e chase", () => {
-  const calls = { initPhone: 0, cloudPlayerBoot: 0 };
+  const calls = { cloudPlayerBoot: 0 };
   const { app, doc, win, storage, intervals, rafCalls } = makeAppCtx({
     search: "?view=players&local=1",
     hooks: {
-      initPhone: () => { calls.initPhone++; },
       cloudPlayerBoot: () => { calls.cloudPlayerBoot++; },
     },
   });
@@ -168,10 +173,15 @@ test("bootstrapPlayers: modo jogador, sem gravar o save, com hello e chase", () 
   assert.equal(doc.body.classList.contains("players-only"), true);
   assert.equal(doc.body.classList.contains("sb-open"), false);
   assert.equal(doc.title, "JoJo VTT — Visão dos jogadores");
-  assert.deepEqual(intervals.map((i) => i.ms), [120, 70, 100]);
+  assert.deepEqual(intervals.map((i) => i.ms), [120, 70, 100, 20000]); // vento, postes, fumaça + relógio do celular (PR 8)
   assert.ok(app.runtime.map);
-  // Hook do celular (12c) chamado; online (12e) NÃO, porque é aba local.
-  assert.equal(calls.initPhone, 1);
+  // Celular real (12c, PR 8): o initPhone de verdade rodou —
+  // número gerado e salvo na chave própria, listener do fab.
+  assert.ok(app.phone);
+  assert.match(app.phone.phone.data.number, /^119\d{8}$/);
+  assert.equal(storage.getItem(app.phone.PHONE_KEY) !== null, true);
+  assert.equal(doc.getElementById("phone-fab").listeners.click.length, 1);
+  // Online (12e) NÃO, porque é aba local.
   assert.equal(calls.cloudPlayerBoot, 0);
   // A aba pede o estado ao mestre (hello) e escuta o canal.
   assert.equal(app.runtime.syncChan.onmessage, app.sync.onSyncMessage);
