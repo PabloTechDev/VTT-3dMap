@@ -28,6 +28,41 @@
  * `createHistory()` devolve as funções ligadas a um `state`;
  * as versões puras aceitam `(state, ...)` explícito e são
  * exportadas para os testes.
+ *
+ * PR 24 (Desfazer Ctrl+Z — estruturas): o histórico passa a
+ * guardar DOIS tipos de ação na MESMA pilha, em ordem
+ * cronológica (um Ctrl+Z desfaz a última ação, seja ela de
+ * token ou de estrutura — ver `docs/PR24.md`):
+ * - Ações de movimento (PR 4, sem `kind`): `{ id, from, to }`
+ *   ou `{ group: [...] }` — só tokens, aplicadas por
+ *   `applyMoveAction` como antes, sem nenhuma mudança.
+ * - Ações de desenho (`{ kind: "drawings", before, after }`):
+ *   snapshots profundos de `state.drawings` ANTES e DEPOIS de
+ *   uma mutação de estruturas (criar, apagar, mover,
+ *   redimensionar, girar, duplicar). O snapshot é o formato
+ *   inteiro do desenho — incluindo os `children` de interiores
+ *   (PR 21), que vivem aninhados no pai — então um desfazer
+ *   dentro de um interior restaura os filhos junto, sem nenhum
+ *   código especial para interiores. `pushDrawingsHistory`
+ *   compara `before`/`after` e NÃO empilha quando nada mudou
+ *   (clique sem arrasto, por exemplo) — e, nesse caso, também
+ *   não limpa o redo.
+ * - `applyDrawingsAction` restaura o snapshot (sempre clonado
+ *   de novo, para o snapshot guardado nunca virar apelido do
+ *   estado vivo), poda a seleção de estruturas para os ids que
+ *   ainda existem, valida a sessão de interior (se o pai aberto
+ *   sumiu, o interior fecha — hook `validateInterior`) e chama
+ *   os hooks de redesenho na ordem: `refreshDrawings`,
+ *   `refreshSelection` (gizmo + painel), `updatePoleLighting`,
+ *   `persistState`. Todos opcionais — sem eles, só o dado é
+ *   restaurado, como `applyMoveAction` já fazia com os seus.
+ * - `undoMove`/`redoMove` despacham pelo `kind` da ação e
+ *   mantêm os nomes (são a API que os botões e os testes
+ *   conhecem); hoje eles desfazem qualquer ação, não só
+ *   movimentos. O limite continua 20 ações, somando os dois
+ *   tipos — um snapshot guarda o `state.drawings` inteiro
+ *   (até 800 objetos), então 20 entradas são o teto de memória
+ *   aceito por este PR (ver `docs/PR24.md`, "Riscos").
  */
 
 "use strict";
@@ -82,20 +117,96 @@ export function applyMoveAction(state, action, reverse, hooks = {}) {
   if (typeof hooks.persistState === "function") hooks.persistState();
 }
 
-/** Desfaz o último movimento (vai para a pilha de redo). */
+// --- snapshots de desenhos (PR 24) ------------------------------------------
+
+/**
+ * Cópia profunda de uma lista de desenhos. Desenhos são só
+ * dados JSON (números, strings, booleanos, arrays — `pts`,
+ * `children`), então o clone por JSON é o mesmo caminho do
+ * save (PR 1) e nunca carrega função, marcador ou referência
+ * do mapa junto.
+ */
+export function cloneDrawings(drawings) {
+  return JSON.parse(JSON.stringify(drawings || []));
+}
+
+/** Todos os ids de uma lista de desenhos, incluindo filhos (PR 21). */
+export function drawingIds(drawings) {
+  const ids = [];
+  const walk = (list) => {
+    for (const d of list || []) {
+      ids.push(d.id);
+      if (Array.isArray(d.children)) walk(d.children);
+    }
+  };
+  walk(drawings);
+  return ids;
+}
+
+/**
+ * Empilha uma ação de desenho a partir do snapshot de ANTES da
+ * mutação. O `after` é o `state.drawings` atual, clonado aqui —
+ * e o `before` também é clonado, então quem chama pode passar
+ * o array vivo sem medo de apelido. Quando nada mudou
+ * (`before` igual a `after`), não empilha nada e NÃO limpa o
+ * redo: um clique sem arrasto não pode apagar um refazer.
+ * Devolve `true` quando empilhou, `false` quando não houve
+ * mudança.
+ */
+export function pushDrawingsHistory(state, before, hooks = {}) {
+  const beforeSnap = cloneDrawings(before);
+  const afterSnap = cloneDrawings(state.drawings);
+  if (JSON.stringify(beforeSnap) === JSON.stringify(afterSnap)) return false;
+  pushHistory(state, { kind: "drawings", before: beforeSnap, after: afterSnap }, hooks);
+  return true;
+}
+
+/**
+ * Restaura um snapshot de desenhos (desfazer: `before`;
+ * refazer: `after`). O snapshot guardado é clonado de novo
+ * antes de virar o estado vivo — sem isto, a próxima mutação
+ * corromperia o histórico. A seleção é podada para os ids que
+ * ainda existem (o objeto desfeito pode ter sumido); a sessão
+ * de interior é validada antes do redesenho (o pai aberto pode
+ * ter sumido junto). Depois, redesenha, reconstrói a seleção,
+ * reacende os postes e persiste — tudo por hooks opcionais.
+ */
+export function applyDrawingsAction(state, action, reverse, hooks = {}) {
+  state.drawings = cloneDrawings(reverse ? action.before : action.after);
+  const alive = new Set(drawingIds(state.drawings));
+  state.selectedObjectIds = (state.selectedObjectIds || []).filter((id) => alive.has(id));
+  if (state.selectedObjectId && !alive.has(state.selectedObjectId)) {
+    state.selectedObjectId = state.selectedObjectIds.length
+      ? state.selectedObjectIds[state.selectedObjectIds.length - 1]
+      : null;
+  }
+  if (typeof hooks.validateInterior === "function") hooks.validateInterior();
+  if (typeof hooks.refreshDrawings === "function") hooks.refreshDrawings();
+  if (typeof hooks.refreshSelection === "function") hooks.refreshSelection();
+  if (typeof hooks.updatePoleLighting === "function") hooks.updatePoleLighting();
+  if (typeof hooks.persistState === "function") hooks.persistState();
+}
+
+/**
+ * Desfaz a última ação (vai para a pilha de redo). O `kind`
+ * decide o aplicador: `drawings` restaura o snapshot,
+ * qualquer outra coisa é movimento de token (PR 4).
+ */
 export function undoMove(state, hooks = {}) {
   const a = state.history.pop();
   if (!a) return;
-  applyMoveAction(state, a, true, hooks);
+  if (a.kind === "drawings") applyDrawingsAction(state, a, true, hooks);
+  else applyMoveAction(state, a, true, hooks);
   state.redo.push(a);
   updateHistoryButtons(state, hooks);
 }
 
-/** Refaz o último movimento desfeito (volta para o histórico). */
+/** Refaz a última ação desfeita (volta para o histórico). */
 export function redoMove(state, hooks = {}) {
   const a = state.redo.pop();
   if (!a) return;
-  applyMoveAction(state, a, false, hooks);
+  if (a.kind === "drawings") applyDrawingsAction(state, a, false, hooks);
+  else applyMoveAction(state, a, false, hooks);
   state.history.push(a);
   updateHistoryButtons(state, hooks);
 }
@@ -107,13 +218,26 @@ export function redoMove(state, hooks = {}) {
  * do objeto `hooks` a cada chamada — não fotografados na criação
  * — para o `main.js` (PR 7) poder ligá-los depois, como o PR 3
  * faz com `hooks.refreshCars`.
+ *
+ * PR 24: os hooks de desenho (`refreshDrawings`,
+ * `refreshSelection`, `updatePoleLighting`, `validateInterior`)
+ * seguem a mesma regra — o `main.js` os delega para as caixas
+ * (`boxes.drawings` / `boxes.poles` / `boxes.gizmo` /
+ * `boxes.interiors`), então a instância do `tokens` (que é quem
+ * atende o botão e o Ctrl+Z) restaura desenhos sem conhecer o
+ * mapa. `build` e `gizmo` criam a sua própria instância sobre o
+ * mesmo `state` só para empilhar — as pilhas vivem no `state`,
+ * não no factory, então todas as instâncias veem o mesmo
+ * histórico.
  */
 export function createHistory({ state, hooks = {} } = {}) {
   if (!state) throw new Error("createHistory({ state }): state é obrigatório.");
   return {
     pushHistory: (action) => pushHistory(state, action, hooks),
+    pushDrawingsHistory: (before) => pushDrawingsHistory(state, before, hooks),
     updateHistoryButtons: () => updateHistoryButtons(state, hooks),
     applyMoveAction: (action, reverse) => applyMoveAction(state, action, reverse, hooks),
+    applyDrawingsAction: (action, reverse) => applyDrawingsAction(state, action, reverse, hooks),
     undoMove: () => undoMove(state, hooks),
     redoMove: () => redoMove(state, hooks),
   };

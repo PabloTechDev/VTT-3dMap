@@ -35,6 +35,15 @@
  * `#sb-scrim` e deslize para a esquerda na sidebar — e `handleKeyDown`
  * fecha a sidebar com Escape em tela estreita. Nada muda no desktop
  * nem nos fluxos existentes; os ids novos vivem no `mapa3d.html`.
+ *
+ * PR 24 (Desfazer Ctrl+Z): `handleKeyDown` passa a tratar
+ * Ctrl+Z (desfazer), Ctrl+Shift+Z e Ctrl+Y (refazer) — a última
+ * ação, seja movimento de token ou de estrutura (`history.js`).
+ * O atalho fica DEPOIS da guarda de input/textarea/select, então
+ * o Ctrl+Z dentro de um campo continua sendo do navegador, e
+ * ANTES do WASD/dirigir, para nunca mover um token junto. Na
+ * aba dos jogadores não há `bindEvents` (`bootstrapPlayers`,
+ * `main.js`), então lá não há Ctrl+Z — jogador não edita o mapa.
  */
 
 "use strict";
@@ -353,11 +362,29 @@ export function createEvents({
 
     if (handleBuildKey(e)) return;
 
+    // PR 24: Ctrl+Z desfaz, Ctrl+Shift+Z / Ctrl+Y refaz — a última
+    // ação, seja movimento de token ou de estrutura (`history.js`).
+    // Só chega aqui fora de input/textarea/select (a guarda acima
+    // devolve o Ctrl+Z ao navegador nesses campos) e sem diálogo
+    // aberto. Funciona sem nada selecionado e antes do WASD, para
+    // o Ctrl+Z nunca mover um token junto.
+    const key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && key === "z") {
+      e.preventDefault();
+      if (e.shiftKey) redoMove();
+      else undoMove();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && key === "y") {
+      e.preventDefault();
+      redoMove();
+      return;
+    }
+
     if (driveKey(e)) return; // carro selecionado: WASD dirige
 
     const sel = getSelectedTokens();
     if (!sel.length) return;
-    const key = e.key.toLowerCase();
     let dCol = 0,
       dRow = 0;
     if (key === "arrowup" || key === "w") dRow = 1;

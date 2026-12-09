@@ -64,6 +64,7 @@
 "use strict";
 
 import { clamp, $ } from "../core/utils.js";
+import { createHistory, cloneDrawings } from "../core/history.js";
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
 import {
   BUILD_STATUS,
@@ -173,6 +174,10 @@ export function createGizmo({
     }
     return null;
   });
+  // PR 24 — desfazer de estruturas: esta instância só EMPILHA
+  // (as pilhas vivem no `state`; o desfazer chega pelo
+  // `tokens.undoMove()` — botão e Ctrl+Z — ver `history.js`).
+  const history = createHistory({ state, hooks });
 
   // --- estado do gizmo (runtime, nunca salvo) -----------------------------
   let hoverKey = "";
@@ -361,6 +366,9 @@ export function createGizmo({
       e.stopPropagation();
       if (typeof el.setPointerCapture === "function") el.setPointerCapture(e.pointerId);
       const snap = { cx: d.cx, cy: d.cy, hx: d.hx, hy: d.hy, rot: d.rot, height: d.height };
+      // PR 24: snapshot de antes do arrasto — soltar empilha o
+      // redimensionamento (o diff ignora o clique sem arrasto).
+      const before = cloneDrawings(state.drawings);
       const startY = e.clientY;
       const move = (ev) => {
         if (g.kind === "height") {
@@ -394,6 +402,8 @@ export function createGizmo({
         el.removeEventListener("pointercancel", up);
         persistState();
         updatePoleLighting();
+        // PR 24: redimensionar / mudar a altura entra no histórico.
+        history.pushDrawingsHistory(before);
       };
       el.addEventListener("pointermove", move);
       el.addEventListener("pointerup", up);
@@ -470,6 +480,9 @@ export function createGizmo({
       e.stopPropagation();
       if (typeof hit.setPointerCapture === "function") hit.setPointerCapture(e.pointerId);
       const cen = groupCenter(ds);
+      // PR 24: snapshot de antes do giro — soltar empilha a
+      // rotação (o diff ignora o clique sem giro).
+      const before = cloneDrawings(state.drawings);
       const ang = (ev) => {
         const ll = pointerLngLat(ev);
         return Math.atan2((ll.lat - cen[1]) * METERS_PER_DEG_LAT, (ll.lng - cen[0]) * METERS_PER_DEG_LON);
@@ -503,6 +516,8 @@ export function createGizmo({
         hit.removeEventListener("pointerup", up);
         hit.removeEventListener("pointercancel", up);
         persistState();
+        // PR 24: girar (uma ou várias) entra no histórico.
+        history.pushDrawingsHistory(before);
       };
       hit.addEventListener("pointermove", move);
       hit.addEventListener("pointerup", up);

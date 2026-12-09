@@ -64,6 +64,7 @@
 "use strict";
 
 import { clamp, $ } from "../core/utils.js";
+import { createHistory, cloneDrawings } from "../core/history.js";
 import {
   CELL_METERS,
   METERS_PER_DEG_LAT,
@@ -236,6 +237,14 @@ export function createBuild({
     if (vehicles && typeof vehicles.releasePassengers === "function") return vehicles.releasePassengers(car);
     if (typeof hooks.releasePassengers === "function") return hooks.releasePassengers(car);
   };
+  // PR 24 — desfazer de estruturas: esta instância só EMPILHA
+  // (as pilhas vivem no `state`, então o `tokens.undoMove()` —
+  // botão e Ctrl+Z — vê as mesmas ações; ver `history.js`).
+  // Os botões são resolvidos por `hooks.undoEl`/`hooks.redoEl`
+  // ou pelo `document`, como no PR 4.
+  const history = createHistory({ state, hooks });
+  /** Empilha o estado dos desenhos de antes da mutação (nada empilha se nada mudou). */
+  const recordDrawings = (before) => history.pushDrawingsHistory(before);
   // PR 21 — interior: o factory do interior chega por parâmetro
   // (o `main.js` passa) ou por `hooks.interiors`; lido a cada
   // chamada, como os outros módulos. Sem ele, tudo cai na cidade.
@@ -393,6 +402,9 @@ export function createBuild({
     }
     // PR 21: dentro de um interior, o objeto novo vira filho do
     // pai aberto (e `addChild` pode recusar pelo teto global).
+    // PR 24: o snapshot é tirado ANTES de guardar — o desfazer
+    // apaga o objeto criado (dentro ou fora do interior).
+    const before = cloneDrawings(state.drawings);
     if (!addDrawing(o)) {
       notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
       return;
@@ -401,9 +413,13 @@ export function createBuild({
     selectObject(o.id);
     updatePoleLighting();
     persistState();
+    recordDrawings(before);
   }
 
-  function deleteObject(id, quiet = false) {
+  function deleteObject(id, quiet = false, opts = {}) {
+    // PR 24: o snapshot é tirado antes de apagar — o desfazer
+    // restaura o objeto (pai ou filho de interior) inteiro.
+    const before = cloneDrawings(state.drawings);
     // PR 21: apagar o pai do interior aberto fecha o interior
     // primeiro (a sessão é restaurada para a cidade).
     if (isInsideInterior()) {
@@ -421,6 +437,7 @@ export function createBuild({
       setObjHover(null);
       refreshDrawings();
       persistState();
+      if (!opts.noHistory) recordDrawings(before);
       if (!quiet) notify(`${OBJ_LABEL[removedChild.type]} removido.`, "warn");
       return;
     }
@@ -434,12 +451,18 @@ export function createBuild({
     refreshDrawings();
     updatePoleLighting();
     persistState();
+    if (!opts.noHistory) recordDrawings(before);
     if (!quiet) notify(`${OBJ_LABEL[removed.type]} removido.`, "warn");
   }
   function deleteSelectedObjects() {
     const ids = state.selectedObjectIds.slice();
     if (!ids.length) return;
-    ids.forEach((id) => deleteObject(id, true));
+    // PR 24: apagar vários de uma vez é UMA ação no histórico
+    // (um Ctrl+Z traz todas de volta) — cada `deleteObject`
+    // recebe `noHistory` e o lote empilha uma vez só.
+    const before = cloneDrawings(state.drawings);
+    ids.forEach((id) => deleteObject(id, true, { noHistory: true }));
+    recordDrawings(before);
     notify(ids.length === 1 ? "Estrutura removida." : `${ids.length} estruturas removidas.`, "warn");
   }
   /** Ctrl+D: duplica as estruturas selecionadas (ao lado, para a direita/baixo da tela) e passa a seleção para as cópias. */
@@ -476,6 +499,9 @@ export function createBuild({
     const api = interiorsApi();
     const parentId =
       api && typeof api.activeParentId === "function" ? api.activeParentId() : null;
+    // PR 24: duplicar é uma ação só no histórico — o desfazer
+    // apaga todas as cópias de uma vez.
+    const before = cloneDrawings(state.drawings);
     copies.forEach((c, i) => {
       if (parentId && ds[i].id === parentId) state.drawings.push(c);
       else addDrawing(c);
@@ -484,6 +510,7 @@ export function createBuild({
     setObjSelection(copies.map((c) => c.id));
     if (copies.some((c) => c.type === "pole")) updatePoleLighting();
     persistState();
+    recordDrawings(before);
     notify(copies.length === 1 ? "Estrutura duplicada." : `${copies.length} estruturas duplicadas.`, "ok");
   }
 
@@ -515,9 +542,15 @@ export function createBuild({
       refreshDrawings();
     }
     if (state.moveDrag) {
+      const md = state.moveDrag;
       state.moveDrag = null;
       persistState();
       updatePoleLighting();
+      // PR 24: o arrasto pode ter terminado fora do mapa (sem
+      // `finishDraw`) — se a posição mudou, o movimento é real e
+      // entra no histórico. O `pushDrawingsHistory` ignora o
+      // clique puro (nada mudou).
+      if (md.before) recordDrawings(md.before);
     }
     const m = map();
     if (m && !runtime.measureStart) m.dragPan.enable();
@@ -568,6 +601,9 @@ export function createBuild({
         moved: false,
         collapse,
         id0: o.id,
+        // PR 24: snapshot de antes do arrasto — o `finishDraw` /
+        // `cancelBuildDrag` empilha o movimento a partir dele.
+        before: cloneDrawings(state.drawings),
       };
       map().dragPan.disable();
       return true;
@@ -612,6 +648,9 @@ export function createBuild({
       if (!md.moved && md.collapse) selectObject(md.id0);
       persistState();
       updatePoleLighting();
+      // PR 24: o movimento entra no histórico — o `pushDrawingsHistory`
+      // ignora o clique puro (nada mudou) pelo diff do snapshot.
+      if (md.before) recordDrawings(md.before);
       return true;
     }
     if (state.drawPath) {
@@ -624,11 +663,14 @@ export function createBuild({
       if (path.length >= 2 && wallLenM(path) >= 2 && countObjects(state.drawings) < MAX_OBJECTS) {
         const o = makeWallObj(path, false, { newObjId, random: randomFn });
         // PR 21: dentro de um interior, o muro vira filho do pai aberto.
+        // PR 24: snapshot antes de guardar — o desfazer apaga o muro.
+        const before = cloneDrawings(state.drawings);
         if (!addDrawing(o)) notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
         else {
           refreshDrawings();
           selectObject(o.id);
           persistState();
+          recordDrawings(before);
         }
       } else refreshDrawings();
       return true;
@@ -645,11 +687,14 @@ export function createBuild({
     if (big && countObjects(state.drawings) < MAX_OBJECTS) {
       o.hx = Math.max(o.hx, MIN_HALF);
       o.hy = Math.max(o.hy, MIN_HALF);
+      // PR 24: snapshot antes de guardar — o desfazer apaga a forma.
+      const before = cloneDrawings(state.drawings);
       if (!addDrawing(o)) notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
       else {
         refreshDrawings();
         selectObject(o.id);
         persistState();
+        recordDrawings(before);
       }
     } else refreshDrawings();
     return true;
