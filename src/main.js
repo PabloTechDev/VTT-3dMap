@@ -1,12 +1,19 @@
 /**
  * Xandre — src/main.js
  * PR 7 (main.js: init do mapa + câmera/sync + bootstrap)
+ * + PR 8 (Celular do jogador — seção 12c)
  *
  * Ponto de entrada do app refatorado: cria todos os módulos
  * dos PRs 1–6 + PR 7 e liga uns aos outros, exatamente como
  * a seção 13 de `mapa3d.js` (linhas 7476–7531) fazia no
  * monólito — `bootstrapPlayers` e `bootstrap`, com a mesma
  * ordem de init (ver docs/PR7.md).
+ *
+ * Atualização do PR 8: o celular (seção 12c) agora é real —
+ * `createPhone()` é criado aqui e `hooks.initPhone` /
+ * `phoneToggle` / `phoneEscape` delegam para `boxes.phone`
+ * (o hook `futureHooks.initPhone` só é usado se o celular
+ * não existir, o que não acontece no app montado).
  *
  * `createApp(ctx)` é testável e NÃO toca no DOM real sem um
  * `ctx` injetado: `document`, `window`, `location`,
@@ -38,14 +45,15 @@
  *    → `pins` → `gizmo` → `build` → `initiative` →
  *    `minimap` → `wind` → `hover` → `chrome` → `toasts`
  *    → `dialogs` → `tokenList` → `events`;
- * 6. `camera` → `mapApp` (PR 7).
+ * 6. `camera` → `mapApp` (PR 7) → `phone` (PR 8).
  *
  * O que AINDA NÃO está ligado (hooks no-op, ver docs/PR7.md):
- * - 12c celular: `initPhone`, `phoneToggle`, `phoneEscape`;
  * - 12d névoa de visão: `addVisionFogLayers`,
  *   `drawVisionFogSoon`, `bindVisionFogEvents`;
  * - 12e online/Firebase: `cloud`, `cloudSend`,
  *   `cloudPlayerBoot`, `bindOnlineEvents`.
+ * O celular (12c) foi ligado no PR 8: `hooks.initPhone` /
+ * `phoneToggle` / `phoneEscape` delegam para `boxes.phone`.
  *
  * INTEGRAÇÃO: o `mapa3d.html` atual continua carregando o
  * `mapa3d.js` antigo — este PR NÃO muda o HTML e NÃO integra
@@ -79,6 +87,7 @@ import { createEvents } from "./ui/events.js";
 import { createMapApp } from "./map/map.js";
 import { createCamera } from "./camera/camera.js";
 import { createSync } from "./camera/sync.js";
+import { createPhone } from "./phone/phone.js";
 
 /**
  * Monta o app. `ctx` (tudo opcional, exceto quando o teste
@@ -93,12 +102,14 @@ import { createSync } from "./camera/sync.js";
  * - `BroadcastChannel` (canal entre abas);
  * - `setTimeout`, `setInterval`, `requestAnimationFrame`,
  *   `cancelAnimationFrame`, `now`;
- * - `hooks`: hooks futuros (12c/12d/12e) — `initPhone`,
- *   `phoneToggle`, `phoneEscape`, `addVisionFogLayers`,
+ * - `hooks`: hooks futuros (12d/12e) — `addVisionFogLayers`,
  *   `drawVisionFogSoon`, `bindVisionFogEvents`,
  *   `bindOnlineEvents`, `cloudPlayerBoot`, `cloud`,
  *   `cloudSend`, `warn`, `notify` (fallback quando não há
- *   `toasts`).
+ *   `toasts`). O celular (12c) é real desde o PR 8: os hooks
+ *   `initPhone`/`phoneToggle`/`phoneEscape` delegam para o
+ *   `phone` criado aqui (o `futureHooks.initPhone` só é usado
+ *   se o celular não existir).
  * - `registerDomContentLoaded` (padrão `true`): registra
  *   `bootstrap` no `DOMContentLoaded`, como o original.
  */
@@ -257,10 +268,20 @@ export function createApp(ctx = {}) {
     bindCamEvents: () => {
       if (boxes.camera) boxes.camera.bindCamEvents();
     },
-    // --- hooks futuros (12c / 12d / 12e): no-op por padrão ---
-    initPhone: futureHooks.initPhone || (() => {}),
-    phoneToggle: futureHooks.phoneToggle || (() => {}),
-    phoneEscape: futureHooks.phoneEscape || (() => {}),
+    // --- celular (12c, PR 8): delega para o phone real ---
+    initPhone: () => {
+      if (boxes.phone) return boxes.phone.initPhone();
+      if (typeof futureHooks.initPhone === "function") return futureHooks.initPhone();
+    },
+    phoneToggle: () => {
+      if (boxes.phone) return boxes.phone.phoneToggle();
+      if (typeof futureHooks.phoneToggle === "function") return futureHooks.phoneToggle();
+    },
+    phoneEscape: () => {
+      if (boxes.phone) return boxes.phone.phoneEscape();
+      if (typeof futureHooks.phoneEscape === "function") return futureHooks.phoneEscape();
+    },
+    // --- hooks futuros (12d / 12e): no-op por padrão ---
     addVisionFogLayers: futureHooks.addVisionFogLayers || (() => {}),
     drawVisionFogSoon: futureHooks.drawVisionFogSoon || (() => {}),
     bindVisionFogEvents: futureHooks.bindVisionFogEvents || (() => {}),
@@ -349,6 +370,11 @@ export function createApp(ctx = {}) {
   const mapApp = createMapApp({ state, geo, region, runtime, env, hooks, deps: boxes, mapLib: ctx.mapLib || null });
   boxes.mapApp = mapApp;
 
+  // O celular usa o mesmo storage do save (chave própria,
+  // `PHONE_KEY`, nunca o save) — no navegador, o localStorage.
+  const phone = createPhone({ state, runtime, env, hooks, storage });
+  boxes.phone = phone;
+
   // --- bootstrap (seção 13, ordem INVARIANTE) ---
   function bootstrapPlayers() {
     if (doc) {
@@ -366,7 +392,7 @@ export function createApp(ctx = {}) {
     setIntervalFn(poles.tickPoleFlicker, 70);
     setIntervalFn(vehicles.tickSmoke, 100);
     mapApp.initMap();
-    hooks.initPhone(); // 12c — hook no-op até o PR do celular
+    hooks.initPhone(); // 12c — celular real desde o PR 8
     if (env.playersOnline) hooks.cloudPlayerBoot(); // 12e — hook no-op até o PR do online
     else if (runtime.syncChan) {
       runtime.syncChan.onmessage = sync.onSyncMessage;
@@ -439,6 +465,7 @@ export function createApp(ctx = {}) {
     events,
     camera,
     mapApp,
+    phone,
     bootstrap,
     bootstrapPlayers,
   };

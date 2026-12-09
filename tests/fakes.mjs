@@ -15,6 +15,13 @@
  * `chrome`, `dialogs`, `toasts` e `events`, e liga
  * `hooks.renderTokenList` / `hooks.openConfirm` /
  * `hooks.confirmDialogOk` de verdade (contando as chamadas).
+ *
+ * Atualização do PR 8: `FakeEl` ganhou `focus()` e
+ * `offsetWidth`; `FakeDocument` ganhou `head` e `title`;
+ * `FakeContext` ganhou `drawImage`/`clip`/`fillText`/`font`/
+ * `textAlign`/`textBaseline`; `FakeCanvas` ganhou `toDataURL`
+ * e `getBoundingClientRect` — tudo para os testes do celular
+ * (`captureScene`, `ytLoadApi`, `phoneShoot`).
  */
 
 import { getRegion } from "../src/config/regions.js";
@@ -122,6 +129,8 @@ export class FakeEl {
   getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
   setPointerCapture() {}
   blur() { this._blurred = true; }
+  focus() { this._focused = true; }
+  get offsetWidth() { return 100; }
   get classList() {
     const self = this;
     return {
@@ -215,6 +224,15 @@ export class FakeContext {
   setLineDash(d) { this.ops.push({ op: "setLineDash", dash: d }); }
   save() { this.ops.push({ op: "save" }); }
   restore() { this.ops.push({ op: "restore" }); }
+  drawImage(img, ...args) { this.ops.push({ op: "drawImage", img, args }); }
+  clip() { this.ops.push({ op: "clip" }); }
+  fillText(text, x, y) { this.ops.push({ op: "fillText", text, x, y }); }
+  set font(v) { this._font = v; }
+  get font() { return this._font || "10px sans-serif"; }
+  set textAlign(v) { this._textAlign = v; }
+  get textAlign() { return this._textAlign || "start"; }
+  set textBaseline(v) { this._textBaseline = v; }
+  get textBaseline() { return this._textBaseline || "alphabetic"; }
 }
 
 export class FakeCanvas {
@@ -224,6 +242,8 @@ export class FakeCanvas {
     this.ctx = new FakeContext(this);
   }
   getContext() { return this.ctx; }
+  toDataURL(type, quality) { return "data:image/jpeg;base64,fake"; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: this.width, height: this.height }; }
 }
 
 export class FakeDocument {
@@ -232,6 +252,8 @@ export class FakeDocument {
     this.activeElement = null;
     this.drawButtons = [];
     this.body = new FakeEl("body");
+    this.head = new FakeEl("head");
+    this.title = "";
     this.toolSegButtons = [];
     this.brushButtons = [];
     this.lightPresetButtons = [];
