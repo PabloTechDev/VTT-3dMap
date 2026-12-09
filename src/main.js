@@ -303,6 +303,19 @@ export function createApp(ctx = {}) {
     setStatus: (text) => {
       if (boxes.chrome) boxes.chrome.setStatus(text);
     },
+    // PR 18: a lista de tokens da sidebar SÓ era renderizada no
+    // bootstrap (`tokenList.renderTokenList()` direto, abaixo).
+    // Todos os outros chamadores — `tokens`/`vehicles` (a cada
+    // seleção) e `status` (modo de visão/camadas) — passam por
+    // `hooks.renderTokenList`, que nunca existiu aqui: a lista
+    // ficava congelada no primeiro render e o destaque não
+    // acompanhava o token selecionado. O `fakes.mjs` dos testes
+    // já ligava esse hook — por isso os 501 testes não viam
+    // o bug. Mesmo padrão de delegação dos hooks vizinhos.
+    renderTokenList: () => {
+      if (boxes.tokenList) return boxes.tokenList.renderTokenList();
+      if (typeof futureHooks.renderTokenList === "function") return futureHooks.renderTokenList();
+    },
     persistState: () => {
       if (boxes.store) boxes.store.persistState();
     },
