@@ -70,7 +70,8 @@
 import { clamp, $, initials, validImage } from "../core/utils.js";
 import { SIZE_METERS as SIZE_METERS_CFG, CELL_METERS as CELL_METERS_CFG } from "../config/constants.js";
 import { tokenPosition, effVision } from "../core/geo.js";
-import { isCellExplored, applyFogCircle as applyFogCirclePure } from "../map/fog.js";
+import { applyFogCircle as applyFogCirclePure } from "../map/fog.js";
+import { isCellInFov } from "../map/vision-fog.js";
 import { circlePolygon as circlePolygonTrees } from "../map/trees.js";
 import { getObject as getObjectFromState } from "./objects.js";
 import { isVehicle } from "./specs.js";
@@ -91,11 +92,36 @@ export function getSelectedToken(state) {
  * célula já foi explorada, ou se um poste a ilumina (`poleLit`).
  * Pura — `poleLit` é o array do runtime (PR 1).
  */
-export function isTokenVisibleToPlayers(state, geo, token, poleLit) {
+/**
+ * Um token é visível para os jogadores? (PR 4, atualizada no PR 19.)
+ * - jogador: sempre;
+ * - célula iluminada por poste aceso (`poleLit`): sim;
+ * - PR 19: dentro do campo de visão ATUAL de algum jogador
+ *   (`isCellInFov`): sim — a visibilidade é função da posição
+ *   atual dos tokens, sem memória permanente de descoberta.
+ *   Antes, bastava a célula estar em `explored` (revelada uma
+ *   vez, visível para sempre); isso contradiz o FOV dinâmico —
+ *   o jogador veria o terreno de B limpo na névoa, mas não o
+ *   inimigo parado nele. Ver `docs/PR19.md`.
+ * `opts.tokenPosition` resolve a posição real (token dentro de
+ * veículo usa a posição do veículo); sem ele, vale o centro da
+ * célula (`geo.tokenPosition` sem `getObject`).
+ */
+export function isTokenVisibleToPlayers(state, geo, token, poleLit, opts = {}) {
+  if (token.type === "player") return true;
+  let col = token.col,
+    row = token.row;
+  if (typeof opts.tokenPosition === "function") {
+    const [lng, lat] = opts.tokenPosition(token);
+    const cell = geo.lngLatToCell(lng, lat);
+    if (cell) {
+      col = cell.col;
+      row = cell.row;
+    }
+  }
   return (
-    token.type === "player" ||
-    isCellExplored(state, geo, token.col, token.row) ||
-    (poleLit ? poleLit[geo.cellIndex(token.col, token.row)] === 1 : false)
+    (poleLit ? poleLit[geo.cellIndex(col, row)] === 1 : false) ||
+    isCellInFov(state, geo, col, row, opts)
   );
 }
 
@@ -276,7 +302,10 @@ export function createTokens({
 
   // --- visibilidade --------------------------------------------------------
   const poleLit = runtime.poleLit || new Uint8Array(geo.cols * geo.rows);
-  const visibleToPlayers = (t) => isTokenVisibleToPlayers(state, geo, t, poleLit);
+  // PR 19: passa a posição real dos tokens (veículo incluso), para
+  // a visibilidade seguir o FOV atual e não o centro da célula.
+  const visibleToPlayers = (t) =>
+    isTokenVisibleToPlayers(state, geo, t, poleLit, { tokenPosition: tokenPos });
   const selected = () => getSelectedToken(state);
 
   // --- histórico (src/core/history.js) --------------------------------------

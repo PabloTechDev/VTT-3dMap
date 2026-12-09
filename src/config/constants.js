@@ -16,6 +16,8 @@
  *   (src/core/store.js) NÃO o usa silenciosamente: `applyPayload()` só
  *   aplica o limite quando `deps.maxObjects` é injetado (ver PR1.md).
  * - SAVE_VERSION = 3: versão do payload de `buildSavePayload()`.
+ * - FOV_RANGE_* (PR 19): alcance base do campo de visão dinâmico por
+ *   horário, em metros. Ver o comentário junto às constantes.
  */
 
 "use strict";
@@ -38,6 +40,22 @@ export const SOUTH = -23.6785;
 
 // Visão/exploração varia com a hora: de dia enxerga mais, à noite menos.
 export const VISION_MULT = { day: 1.5, dusk: 1, night: 0.5 };
+
+// Alcance base do campo de visão dinâmico por horário (PR 19), em metros.
+// É o raio em volta de cada token jogador na visão do jogador: de dia
+// enxerga bem longe, ao entardecer menos, à noite bem menos — mas o que
+// está dentro do alcance continua visível. O slider "Alcance da visão
+// dos jogadores" (`state.visionFog.radius`, 100 m por padrão) escala
+// estes valores proporcionalmente (100 = alcance base exato; 200 = o
+// dobro). Os valores foram escolhidos para a grade de 15 m: dia cobre
+// 20 células (um quarteirão largo), entardecer 10 e noite 4 — à noite
+// o jogador vê o suficiente para se mover e lutar por perto, sem
+// enxergar a rua inteira. Ver `src/map/vision-fog.js` (`fovRangeMeters`)
+// e `docs/PR19.md`.
+export const FOV_RANGE_DAY = 300;
+export const FOV_RANGE_DUSK = 150;
+export const FOV_RANGE_NIGHT = 60;
+export const FOV_RANGE = { day: FOV_RANGE_DAY, dusk: FOV_RANGE_DUSK, night: FOV_RANGE_NIGHT };
 
 // Tamanho do token em metros (seção 1).
 export const SIZE_METERS = { S: 3, M: 5, L: 9 };

@@ -82,7 +82,7 @@ export function createState(region, opts = {}) {
     playerCam: { center: initialView.center.slice(), zoom: initialView.zoom, pitch: initialView.pitch, bearing: initialView.bearing },
     camMode: "free", // "free" ou o id de um carro
     camControl: false, // mestre controlando a câmera dos jogadores
-    visionFog: { on: false, radius: 100 }, // névoa de visão: escurece com a distância dos jogadores
+    visionFog: { on: false, radius: 100, dynamicFov: true }, // névoa de visão: escurece com a distância dos jogadores; PR 19: dynamicFov liga o campo de visão dinâmico na vista do jogador (sem memória de exploração)
   };
   return state;
 }

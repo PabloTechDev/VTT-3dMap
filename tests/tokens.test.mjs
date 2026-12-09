@@ -259,13 +259,24 @@ test("history: undo/redo move o token ida e volta e zera freeCoords", () => {
 // visibilidade e assinatura
 // ---------------------------------------------------------------------------
 
-test("isTokenVisibleToPlayers: jogador sempre, inimigo só com névoa revelada ou poste", () => {
+test("isTokenVisibleToPlayers: jogador sempre; inimigo só dentro do FOV atual ou com poste (PR 19)", () => {
   const { state, geo, runtime } = makeCtx();
+  state.lightPreset = "day"; // FOV dia = 300 m = 20 células
   const enemy = token({ id: "e1", type: "enemy", col: 5, row: 5 });
   assert.equal(isTokenVisibleToPlayers(state, geo, enemy, runtime.poleLit), false);
+  // PR 19: célula explorada NÃO revela mais sozinha — sem memória
+  // permanente de descoberta; a visibilidade é a posição atual.
   state.explored[geo.cellIndex(5, 5)] = 1;
-  assert.equal(isTokenVisibleToPlayers(state, geo, enemy, runtime.poleLit), true);
+  assert.equal(isTokenVisibleToPlayers(state, geo, enemy, runtime.poleLit), false);
   state.explored[geo.cellIndex(5, 5)] = 0;
+  // Jogador perto revela; longe, fecha de novo.
+  const player = token({ id: "p1", type: "player", col: 6, row: 5 });
+  state.tokens.push(player);
+  assert.equal(isTokenVisibleToPlayers(state, geo, enemy, runtime.poleLit), true);
+  player.col = 100;
+  player.row = 100;
+  assert.equal(isTokenVisibleToPlayers(state, geo, enemy, runtime.poleLit), false);
+  // Poste aceso continua revelando.
   runtime.poleLit[geo.cellIndex(5, 5)] = 1;
   assert.equal(isTokenVisibleToPlayers(state, geo, enemy, runtime.poleLit), true);
   assert.equal(isTokenVisibleToPlayers(state, geo, token({}), runtime.poleLit), true);
@@ -312,8 +323,12 @@ test("selectToken: jogador não seleciona inimigo invisível no modo player", ()
   state.tokens = [token({ id: "e1", type: "enemy", col: 5, row: 5 })];
   tokens.selectToken("e1");
   assert.equal(state.selectedTokenId, null);
-  // revela a célula e tenta de novo: agora seleciona
+  // PR 19: revelar a célula no `explored` não basta mais — é preciso
+  // um jogador dentro do FOV atual do inimigo.
   state.explored[geo.cellIndex(5, 5)] = 1;
+  tokens.selectToken("e1");
+  assert.equal(state.selectedTokenId, null);
+  state.tokens.push(token({ id: "p1", type: "player", col: 6, row: 5 }));
   tokens.selectToken("e1");
   assert.equal(state.selectedTokenId, "e1");
 });
