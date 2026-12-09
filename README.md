@@ -7,19 +7,16 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 25 — Itens internos acompanham o pai.**
-> Os filhos de uma estrutura agora guardam coordenadas locais
-> (offset em metros + rotação relativa ao pai): mover, girar ou
-> redimensionar a casa arrasta tudo o que está dentro junto,
-> mantendo as posições relativas. Saves antigos com filhos em
-> coordenadas absolutas migram na leitura; o desfazer do PR 24
-> e a câmera do interior do PR 23 não mudam. O item 5
-> (transparência/oclusão) foi investigado neste PR — causa raiz
-> com evidência em `docs/PR25.md` — e a correção fica para o
-> PR 26 (a logo vira o PR 27).
-> Ver `docs/PR25.md`, `docs/PR24.md`, `docs/PR23.md`,
-> `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md` e `docs/PR1.md`
-> a `docs/PR19.md`.
+> **Estado atual: PR 26 — Tokens voltam a se mover (regressão crítica).**
+> O `vehicles.groupMoveBy` lia `hooks.moveTokenToCell` /
+> `hooks.pushHistory`, que o `main.js` nunca fornecia — só o
+> `tests/fakes.mjs` ligava. Com o snap ligado (o padrão), o
+> clique-para-mover e o WASD eram no-ops silenciosos desde o PR 3
+> + PR 7. Três delegações para `boxes.tokens` no `main.js`
+> restauram o movimento; 5 testes novos no nível do app provam a
+> fiação (4 falhavam sem a correção). A transparência/oclusão
+> (item 5) e a logo (item 6) viram os PRs 27 e 28.
+> Ver `docs/PR26.md`, `docs/PR25.md` e `docs/PR1.md` a `docs/PR24.md`.
 
 ## Estrutura
 
@@ -130,6 +127,7 @@ tests/
   models.test.mjs         # 15 testes Node, sem dependências (PR 20)
   interiors.test.mjs      # 31 testes Node, sem dependências (PR 21)
   interiors-relative.test.mjs  # 31 testes Node, sem dependências (PR 25)
+  token-move-wiring.test.mjs   # 5 testes no nível do app: fiação do movimento (PR 26)
   pr23.test.mjs           # 17 testes Node, sem dependências (PR 23)
   history-undo.test.mjs   # 21 testes Node, sem dependências (PR 24)
   mobile.test.mjs         # 18 testes Node estáticos de mobile/desktop (PR 15)
@@ -164,6 +162,7 @@ docs/
   PR23.md                 # idem, com o diagnóstico do vazamento dos Pins, a câmera dos jogadores no interior e o que muda/fica (PR 23)
   PR24.md                 # idem, com o diagnóstico do history/redo (só tokens), o snapshot de desenhos, o Ctrl+Z e o que entra/não entra no histórico (PR 24)
   PR25.md                 # idem, com as coordenadas locais dos filhos, a migração na leitura e a investigação da transparência/oclusão (item 5) com a causa raiz (PR 25)
+  PR26.md                 # idem, com o diagnóstico da regressão dos tokens (fiação faltando desde o PR 3 + PR 7) e a correção (PR 26)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
@@ -171,12 +170,12 @@ docs/
 ## Como rodar os testes
 
 ```sh
-node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/interiors-relative.test.mjs tests/pr23.test.mjs tests/history-undo.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/interiors-relative.test.mjs tests/token-move-wiring.test.mjs tests/pr23.test.mjs tests/history-undo.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
-668 testes (637 dos PRs 1–24 + 31 novos do PR 25), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
+673 testes (668 dos PRs 1–25 + 5 novos do PR 26), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 25 importam os módulos dos PRs 1 a 24
+Os testes do PR 26 importam os módulos dos PRs 1 a 25
 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
 `src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`,
 `src/main.js`, `src/portal/*`), que já estão na `main`. Para
