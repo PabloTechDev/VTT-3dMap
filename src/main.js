@@ -1,0 +1,453 @@
+/**
+ * Xandre — src/main.js
+ * PR 7 (main.js: init do mapa + câmera/sync + bootstrap)
+ *
+ * Ponto de entrada do app refatorado: cria todos os módulos
+ * dos PRs 1–6 + PR 7 e liga uns aos outros, exatamente como
+ * a seção 13 de `mapa3d.js` (linhas 7476–7531) fazia no
+ * monólito — `bootstrapPlayers` e `bootstrap`, com a mesma
+ * ordem de init (ver docs/PR7.md).
+ *
+ * `createApp(ctx)` é testável e NÃO toca no DOM real sem um
+ * `ctx` injetado: `document`, `window`, `location`,
+ * `localStorage`, `MapLibre`, `BroadcastChannel`,
+ * `requestAnimationFrame` e os relógios vêm de `ctx`
+ * (ou dos globais do navegador, quando existem). Em Node sem
+ * `ctx`, o app monta com fakes nulos e o bootstrap não faz
+ * nada que lance — as funções que precisam do DOM saem sem
+ * efeito, como nos PRs 1–6.
+ *
+ * Ordem de criação (decidida pelas dependências capturadas
+ * na criação — ver docs/PR7.md):
+ * 1. `region` → `geo` → `state` → `runtime` (PR 1);
+ * 2. `hooks` com delegações para as caixas mutáveis `boxes`
+ *    (padrão do PR 4): `notify` → `toasts.showToast`,
+ *    `setStatus` → `chrome.setStatus`, `onBroadcast` →
+ *    `sync.broadcastStateSoon`, `persistState`/`persistSoon` →
+ *    `store`, `onTokensVisibility`/`onPinsVisibility` →
+ *    `tokens`/`pins`, `openConfirm` → `dialogs.openConfirm`,
+ *    `refreshFog` → `fog.refreshFog`, `map` (getter) →
+ *    `runtime.map`. Como os factories capturam essas funções
+ *    NA CRIAÇÃO, elas precisam existir ANTES de qualquer
+ *    factory — e delegar para `boxes`, que só é preenchida
+ *    depois;
+ * 3. `sync` (abre o `BroadcastChannel` aqui, não no
+ *    `createRuntime` — ver `sync.js`);
+ * 4. `store` (captura `onBroadcast`/`notify`/`saveInfoEl`);
+ * 5. `poles` → `fog` → `drawings` → `vehicles` → `tokens`
+ *    → `pins` → `gizmo` → `build` → `initiative` →
+ *    `minimap` → `wind` → `hover` → `chrome` → `toasts`
+ *    → `dialogs` → `tokenList` → `events`;
+ * 6. `camera` → `mapApp` (PR 7).
+ *
+ * O que AINDA NÃO está ligado (hooks no-op, ver docs/PR7.md):
+ * - 12c celular: `initPhone`, `phoneToggle`, `phoneEscape`;
+ * - 12d névoa de visão: `addVisionFogLayers`,
+ *   `drawVisionFogSoon`, `bindVisionFogEvents`;
+ * - 12e online/Firebase: `cloud`, `cloudSend`,
+ *   `cloudPlayerBoot`, `bindOnlineEvents`.
+ *
+ * INTEGRAÇÃO: o `mapa3d.html` atual continua carregando o
+ * `mapa3d.js` antigo — este PR NÃO muda o HTML e NÃO integra
+ * o novo `main.js` ao mapa ainda. A integração é o próximo
+ * passo, depois dos PRs 8+ (celular, névoa de visão, online).
+ */
+
+"use strict";
+
+import { getRegion } from "./config/regions.js";
+import { createGeo } from "./core/geo.js";
+import { createState, createRuntime } from "./core/state.js";
+import { createStore, resolveEnv } from "./core/store.js";
+import { createPoleRuntime, createPoles } from "./entities/poles.js";
+import { createFog } from "./map/fog.js";
+import { createDrawings } from "./entities/drawings.js";
+import { createVehicles } from "./entities/vehicles.js";
+import { createTokens } from "./entities/tokens.js";
+import { createPins } from "./entities/pins.js";
+import { createGizmo } from "./ui/gizmo.js";
+import { createBuild } from "./ui/build.js";
+import { createInitiative } from "./ui/initiative.js";
+import { createMinimap } from "./ui/minimap.js";
+import { createWind } from "./map/wind.js";
+import { createHover } from "./ui/hover.js";
+import { createChrome } from "./ui/status.js";
+import { createToasts } from "./ui/toasts.js";
+import { createDialogs } from "./ui/dialogs.js";
+import { createTokenList } from "./ui/token-list.js";
+import { createEvents } from "./ui/events.js";
+import { createMapApp } from "./map/map.js";
+import { createCamera } from "./camera/camera.js";
+import { createSync } from "./camera/sync.js";
+
+/**
+ * Monta o app. `ctx` (tudo opcional, exceto quando o teste
+ * precisa de um comportamento observável):
+ * - `region` / `regionId`: região do mapa (`"diadema"` por
+ *   padrão); `env` (de `resolveEnv`) ou `search` + `firebaseConfig`
+ *   + `firebaseGlobal` para resolvê-lo;
+ * - `storage`: armazenamento do save (`localStorage` no
+ *   navegador; em Node, o padrão do `createStore`);
+ * - `document`, `window`, `location`, `getEl`;
+ * - `mapLib` (MapLibre), `createMarker`;
+ * - `BroadcastChannel` (canal entre abas);
+ * - `setTimeout`, `setInterval`, `requestAnimationFrame`,
+ *   `cancelAnimationFrame`, `now`;
+ * - `hooks`: hooks futuros (12c/12d/12e) — `initPhone`,
+ *   `phoneToggle`, `phoneEscape`, `addVisionFogLayers`,
+ *   `drawVisionFogSoon`, `bindVisionFogEvents`,
+ *   `bindOnlineEvents`, `cloudPlayerBoot`, `cloud`,
+ *   `cloudSend`, `warn`, `notify` (fallback quando não há
+ *   `toasts`).
+ * - `registerDomContentLoaded` (padrão `true`): registra
+ *   `bootstrap` no `DOMContentLoaded`, como o original.
+ */
+export function createApp(ctx = {}) {
+  const region = ctx.region || getRegion(ctx.regionId || "diadema");
+  const doc =
+    ctx.document !== undefined
+      ? ctx.document
+      : typeof document !== "undefined"
+        ? document
+        : null;
+  const win =
+    ctx.window !== undefined
+      ? ctx.window
+      : typeof window !== "undefined"
+        ? window
+        : null;
+  const loc =
+    ctx.location !== undefined
+      ? ctx.location
+      : win && win.location
+        ? win.location
+        : typeof location !== "undefined"
+          ? location
+          : null;
+  const getEl =
+    ctx.getEl ||
+    (doc ? (id) => doc.getElementById(id) : () => null);
+  const setTimeoutFn =
+    ctx.setTimeout || ((fn, ms) => setTimeout(fn, ms));
+  const setIntervalFn =
+    ctx.setInterval ||
+    (win && typeof win.setInterval === "function"
+      ? (fn, ms) => win.setInterval(fn, ms)
+      : (fn, ms) => setInterval(fn, ms));
+  const rafFn =
+    ctx.requestAnimationFrame ||
+    (win && typeof win.requestAnimationFrame === "function"
+      ? (fn) => win.requestAnimationFrame(fn)
+      : typeof requestAnimationFrame !== "undefined"
+        ? requestAnimationFrame
+        : (fn) => setTimeout(() => fn(nowFn()), 16));
+  const nowFn =
+    ctx.now ||
+    (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
+
+  const env =
+    ctx.env ||
+    resolveEnv({
+      search: ctx.search !== undefined ? ctx.search : loc && loc.search ? loc.search : "",
+      firebaseConfig:
+        ctx.firebaseConfig !== undefined
+          ? ctx.firebaseConfig
+          : win && win.JOJO_FIREBASE
+            ? win.JOJO_FIREBASE
+            : null,
+      firebaseGlobal:
+        ctx.firebaseGlobal !== undefined
+          ? ctx.firebaseGlobal
+          : win && win.firebase
+            ? win.firebase
+            : null,
+    });
+
+  const geo = createGeo(region);
+  const state = createState(region);
+  const runtime = createRuntime(region);
+  // Sem `ctx.storage`, o store usa o padrão do PR 1 (localStorage
+  // no navegador, memória em Node). A aba dos jogadores NUNCA
+  // grava o save porque `persistState()` retorna sem gravar
+  // quando `env.playersMode` está ativo (PR 1) — não é preciso
+  // trocar o storage aqui.
+  const storage = ctx.storage !== undefined ? ctx.storage : undefined;
+  const poleRuntime = createPoleRuntime();
+
+  // Caixa mutável compartilhada entre câmera e sync (seção 12b).
+  const camRuntime = {
+    gmCamBackup: null,
+    camSendRAF: 0,
+    pcamMarker: null,
+    chaseOn: false,
+    chaseCur: null,
+    chaseStart: 0,
+    chaseLast: 0,
+    lastRemoteSmoke: 0,
+    playersGotFirst: false,
+  };
+
+  // Caixas mutáveis (padrão do PR 4): os factories capturam as
+  // delegações abaixo na criação e leem `boxes` a cada chamada.
+  const boxes = {};
+
+  const futureHooks = ctx.hooks || {};
+  const hooks = {
+    document: doc,
+    window: win,
+    location: loc,
+    getEl,
+    setTimeout: setTimeoutFn,
+    setInterval: setIntervalFn,
+    requestAnimationFrame: rafFn,
+    cancelAnimationFrame:
+      ctx.cancelAnimationFrame ||
+      (win && typeof win.cancelAnimationFrame === "function"
+        ? (id) => win.cancelAnimationFrame(id)
+        : (id) => clearTimeout(id)),
+    now: nowFn,
+    mapLib: ctx.mapLib || null,
+    // Pins/tokens criam marcadores por `hooks.createMarker(el, opts)`;
+    // sem injeção, adapta o `Marker` do MapLibre (forma
+    // `new Marker({ element, ...opts })`). Sem nenhum dos dois,
+    // os factories usam o fallback do `maplibregl` global e, sem
+    // ele, ignoram os marcadores em vez de lançar.
+    createMarker:
+      ctx.createMarker ||
+      (ctx.mapLib && ctx.mapLib.Marker
+        ? (el, opts = {}) => new ctx.mapLib.Marker({ element: el, ...opts })
+        : null),
+    BroadcastChannel:
+      ctx.BroadcastChannel !== undefined
+        ? ctx.BroadcastChannel
+        : typeof BroadcastChannel !== "undefined"
+          ? BroadcastChannel
+          : null,
+    warn: futureHooks.warn || ((...args) => console.warn(...args)),
+    // --- delegações para as caixas (lidas a cada chamada) ---
+    notify: (message, variant = "") => {
+      if (boxes.toasts) boxes.toasts.showToast(message, variant);
+      else if (typeof futureHooks.notify === "function") futureHooks.notify(message, variant);
+    },
+    setStatus: (text) => {
+      if (boxes.chrome) boxes.chrome.setStatus(text);
+    },
+    persistState: () => {
+      if (boxes.store) boxes.store.persistState();
+    },
+    persistSoon: () => {
+      if (boxes.store) boxes.store.persistSoon();
+    },
+    onBroadcast: () => {
+      if (boxes.sync) boxes.sync.broadcastStateSoon();
+    },
+    onTokensVisibility: () => {
+      if (boxes.tokens) boxes.tokens.updateTokenVisibility();
+    },
+    onPinsVisibility: () => {
+      if (boxes.pins) boxes.pins.updatePinVisibility();
+    },
+    refreshFog: () => {
+      if (boxes.fog) boxes.fog.refreshFog();
+    },
+    openConfirm: (opts) => {
+      if (boxes.dialogs) return boxes.dialogs.openConfirm(opts);
+      return undefined;
+    },
+    bindCamEvents: () => {
+      if (boxes.camera) boxes.camera.bindCamEvents();
+    },
+    // --- hooks futuros (12c / 12d / 12e): no-op por padrão ---
+    initPhone: futureHooks.initPhone || (() => {}),
+    phoneToggle: futureHooks.phoneToggle || (() => {}),
+    phoneEscape: futureHooks.phoneEscape || (() => {}),
+    addVisionFogLayers: futureHooks.addVisionFogLayers || (() => {}),
+    drawVisionFogSoon: futureHooks.drawVisionFogSoon || (() => {}),
+    bindVisionFogEvents: futureHooks.bindVisionFogEvents || (() => {}),
+    bindOnlineEvents: futureHooks.bindOnlineEvents || (() => {}),
+    cloudPlayerBoot: futureHooks.cloudPlayerBoot || (() => {}),
+    cloud: futureHooks.cloud || null,
+    cloudSend: futureHooks.cloudSend || null,
+    // O mapa nasce depois do `initMap()`; quem lê `hooks.map`
+    // sempre vê o mapa atual (mesmo padrão do PR 5).
+    get map() {
+      return runtime.map;
+    },
+    saveInfoEl: getEl("save-info"),
+  };
+
+  // --- criação dos módulos (ordem documentada no cabeçalho) ---
+  const sync = createSync({
+    state, geo, region, runtime, env, hooks,
+    deps: boxes,
+    getStore: () => boxes.store || null,
+    camRuntime,
+  });
+  boxes.sync = sync;
+
+  const store = createStore({ state, geo, region, storage, env, hooks });
+  boxes.store = store;
+
+  const poles = createPoles({ state, geo, runtime, poleRuntime, hooks });
+  boxes.poles = poles;
+
+  const fog = createFog({ state, geo, runtime, hooks });
+  boxes.fog = fog;
+
+  const drawings = createDrawings({ state, geo, runtime, poleRuntime, poles, hooks });
+  boxes.drawings = drawings;
+
+  const vehicles = createVehicles({ state, geo, runtime, poleRuntime, fog, poles, hooks });
+  boxes.vehicles = vehicles;
+
+  const tokens = createTokens({ state, geo, region, runtime, fog, poles, vehicles, store, hooks });
+  boxes.tokens = tokens;
+
+  const pins = createPins({ state, geo, region, runtime, hooks });
+  boxes.pins = pins;
+
+  const gizmo = createGizmo({ state, geo, runtime, drawings, poles, store, hooks });
+  boxes.gizmo = gizmo;
+
+  const build = createBuild({ state, geo, runtime, drawings, poles, vehicles, gizmo, store, hooks });
+  boxes.build = build;
+
+  const initiative = createInitiative({ state, geo, runtime, tokens, hooks });
+  boxes.initiative = initiative;
+
+  const minimap = createMinimap({ state, geo, runtime, hooks });
+  boxes.minimap = minimap;
+
+  const wind = createWind({ state, geo, runtime, drawings, poles, hooks });
+  boxes.wind = wind;
+
+  const hover = createHover({ state, geo, runtime, fog, tokens, vehicles, build, gizmo, pins, store, hooks });
+  boxes.hover = hover;
+
+  const chrome = createChrome({ state, geo, runtime, tokens, pins, hooks });
+  boxes.chrome = chrome;
+
+  const toasts = createToasts({ hooks });
+  boxes.toasts = toasts;
+
+  const dialogs = createDialogs({ runtime, hooks });
+  boxes.dialogs = dialogs;
+
+  const tokenList = createTokenList({ state, geo, runtime, tokens, fog, vehicles, hooks });
+  boxes.tokenList = tokenList;
+
+  const events = createEvents({
+    state, geo, region, runtime,
+    store, fog, tokens, pins, vehicles, build, gizmo,
+    initiative, wind, chrome, dialogs, drawings, hooks,
+  });
+  boxes.events = events;
+
+  const camera = createCamera({ state, geo, region, runtime, env, hooks, deps: boxes, camRuntime });
+  boxes.camera = camera;
+
+  const mapApp = createMapApp({ state, geo, region, runtime, env, hooks, deps: boxes, mapLib: ctx.mapLib || null });
+  boxes.mapApp = mapApp;
+
+  // --- bootstrap (seção 13, ordem INVARIANTE) ---
+  function bootstrapPlayers() {
+    if (doc) {
+      doc.body.classList.remove("sb-open");
+      doc.body.classList.add("players-only");
+      doc.title = "JoJo VTT — Visão dos jogadores";
+    }
+    store.loadInitialState();
+    state.viewMode = "player";
+    state.selectedTokenId = null;
+    state.selectedTokenIds = [];
+    state.selectedObjectId = null;
+    state.selectedObjectIds = [];
+    setIntervalFn(wind.swayTrees, 120);
+    setIntervalFn(poles.tickPoleFlicker, 70);
+    setIntervalFn(vehicles.tickSmoke, 100);
+    mapApp.initMap();
+    hooks.initPhone(); // 12c — hook no-op até o PR do celular
+    if (env.playersOnline) hooks.cloudPlayerBoot(); // 12e — hook no-op até o PR do online
+    else if (runtime.syncChan) {
+      runtime.syncChan.onmessage = sync.onSyncMessage;
+      runtime.syncChan.postMessage({ t: "hello" }); // pede o estado atual ao mestre
+    }
+    if (win) win.addEventListener("keydown", camera.playersKeys);
+    rafFn(camera.chaseTick);
+  }
+
+  function bootstrap() {
+    if (env.playersMode) {
+      bootstrapPlayers();
+      return;
+    }
+    pins.renderIconPicker();
+    store.loadInitialState();
+    events.bindEvents();
+    chrome.applySidebarUI();
+    chrome.applyToolUI();
+    chrome.applyViewModeUI();
+    chrome.applyLayersUI();
+    const chkWind = getEl("chk-wind");
+    if (chkWind) chkWind.checked = state.wind;
+    const chkShadows = getEl("chk-shadows");
+    if (chkShadows) chkShadows.checked = state.shadows;
+    const chkLightSidebar = getEl("chk-light-sidebar");
+    if (chkLightSidebar) chkLightSidebar.checked = state.lightSidebar;
+    const chkMapLabels = getEl("chk-map-labels");
+    if (chkMapLabels) chkMapLabels.checked = state.showMapLabels;
+    build.syncBuildUI();
+    tokens.updateHistoryButtons();
+    setIntervalFn(wind.swayTrees, 120);
+    setIntervalFn(poles.tickPoleFlicker, 70);
+    setIntervalFn(vehicles.tickSmoke, 100);
+    tokenList.renderTokenList();
+    pins.renderPinList();
+    fog.updateExploredBadge();
+    mapApp.initMap();
+  }
+
+  const app = {
+    region,
+    geo,
+    state,
+    runtime,
+    env,
+    storage,
+    poleRuntime,
+    camRuntime,
+    boxes,
+    hooks,
+    sync,
+    store,
+    poles,
+    fog,
+    drawings,
+    vehicles,
+    tokens,
+    pins,
+    gizmo,
+    build,
+    initiative,
+    minimap,
+    wind,
+    hover,
+    chrome,
+    toasts,
+    dialogs,
+    tokenList,
+    events,
+    camera,
+    mapApp,
+    bootstrap,
+    bootstrapPlayers,
+  };
+
+  if (ctx.registerDomContentLoaded !== false && win && typeof win.addEventListener === "function") {
+    win.addEventListener("DOMContentLoaded", bootstrap);
+  }
+
+  return app;
+}
+
+export default createApp;

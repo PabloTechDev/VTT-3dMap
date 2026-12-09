@@ -139,7 +139,12 @@ export class FakeEl {
 }
 
 export class FakeWindow {
-  constructor() { this.listeners = {}; }
+  constructor() {
+    this.listeners = {};
+    this.opened = [];
+    this.intervals = [];
+    this.openReturns = undefined; // se null, open() simula bloqueio de pop-up
+  }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   removeEventListener(type, fn) {
     if (!this.listeners[type]) return;
@@ -148,7 +153,39 @@ export class FakeWindow {
   fire(type, ev = {}) {
     for (const fn of this.listeners[type] || []) fn({ ...ev, target: this });
   }
+  open(url, target) {
+    this.opened.push({ url, target });
+    return this.openReturns !== undefined ? this.openReturns : { closed: false };
+  }
+  setInterval(fn, ms) {
+    this.intervals.push({ fn, ms });
+    return this.intervals.length;
+  }
 }
+
+/** BroadcastChannel falso com barramento estático: `postMessage`
+ *  entrega para as outras instâncias com o mesmo nome, na hora. */
+export class FakeBroadcastChannel {
+  static instances = [];
+  static reset() { FakeBroadcastChannel.instances = []; }
+  constructor(name) {
+    this.name = name;
+    this.onmessage = null;
+    this.posted = [];
+    FakeBroadcastChannel.instances.push(this);
+  }
+  postMessage(msg) {
+    this.posted.push(msg);
+    for (const inst of FakeBroadcastChannel.instances) {
+      if (inst !== this && inst.name === this.name && typeof inst.onmessage === "function") {
+        inst.onmessage({ data: msg });
+      }
+    }
+  }
+  close() {
+    FakeBroadcastChannel.instances = FakeBroadcastChannel.instances.filter((i) => i !== this);
+  }
+};
 
 /** Contexto 2D falso: grava as operações para os testes do minimapa. */
 export class FakeContext {
@@ -235,6 +272,8 @@ export class FakeMarker {
   }
   setLngLat(ll) { this.lngLat = ll; return this; }
   getLngLat() { return this.lngLat; }
+  setRotation(r) { this.rotation = r; return this; }
+  getElement() { return this.el; }
   setDraggable(d) { this.draggable = d; return this; }
   addTo() { return this; }
   remove() { this.removed = true; }
@@ -261,6 +300,14 @@ export class FakeMap {
     this.dragPanEnabled = 0;
     this.easeToCalls = [];
     this.flyToCalls = [];
+    this.jumpToCalls = [];
+    this.stopCalls = 0;
+    this.layerOrder = [];
+    this.layerBefore = {};
+    this.layerDefs = {};
+    this.controls = [];
+    this.handlers = {};
+    this.zoomRanges = {};
     this.setPitchCalls = [];
     this.bearing = -15;
     this.zoom = 15;
@@ -274,6 +321,40 @@ export class FakeMap {
   getSource(name) {
     if (!this.sources.has(name)) this.sources.set(name, new FakeSource());
     return this.sources.get(name);
+  }
+  addSource(name, def = {}) {
+    const src = new FakeSource();
+    src.data = def.data || null;
+    src.def = def;
+    this.sources.set(name, src);
+    return src;
+  }
+  addLayer(layer, beforeId) {
+    this.layers.add(layer.id);
+    this.layerOrder.push(layer.id);
+    this.layerDefs[layer.id] = layer;
+    if (beforeId) this.layerBefore[layer.id] = beforeId;
+    return this;
+  }
+  addControl(ctrl, pos) { this.controls.push({ ctrl, pos }); return this; }
+  setLayerZoomRange(id, min, max) { this.zoomRanges[id] = [min, max]; }
+  on(type, fn) { (this.handlers[type] ||= []).push(fn); return this; }
+  fire(type, ev = {}) {
+    for (const fn of this.handlers[type] || []) fn(ev);
+    return this;
+  }
+  stop() { this.stopCalls++; return this; }
+  jumpTo(opts = {}) {
+    this.jumpToCalls.push(opts);
+    if (opts.center) this.center = { lng: opts.center[0], lat: opts.center[1] };
+    if (opts.zoom !== undefined) this.zoom = opts.zoom;
+    if (opts.pitch !== undefined) this.pitch = opts.pitch;
+    if (opts.bearing !== undefined) this.bearing = opts.bearing;
+    return this;
+  }
+  getCamera() {
+    const c = this.getCenter();
+    return { center: [c.lng, c.lat], zoom: this.zoom, pitch: this.pitch, bearing: this.bearing };
   }
   getLayer(id) { return this.layers.has(id); }
   setPaintProperty(layer, prop, value) { (this.paint[layer] ||= {})[prop] = value; }
@@ -307,8 +388,26 @@ export class FakeMap {
     };
   }
   queryRenderedFeatures() { return []; }
-  on() {}
 }
+
+/** MapLibre falso: `Map` é um `FakeMap` que guarda as opções do
+ *  construtor; `Marker` é o `FakeMarker` dos PRs anteriores. */
+export class FakeMapLibreMap extends FakeMap {
+  constructor(opts = {}) {
+    super();
+    this.opts = opts;
+  }
+}
+export const FakeMapLibre = {
+  Map: FakeMapLibreMap,
+  NavigationControl: class FakeNavigationControl {
+    constructor(opts = {}) { this.opts = opts; }
+  },
+  ScaleControl: class FakeScaleControl {
+    constructor(opts = {}) { this.opts = opts; }
+  },
+  Marker: FakeMarker,
+};
 
 /** Evento de mapa falso (mousemove / click / mousedown). */
 export function mapEvent(overrides = {}) {
