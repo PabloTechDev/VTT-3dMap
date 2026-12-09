@@ -7,16 +7,18 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 24 — Desfazer Ctrl+Z (estruturas).**
-> Mover uma estrutura do ponto A para o ponto B sem querer +
-> Ctrl+Z = ela volta para o ponto A — e o mesmo para criar,
-> apagar, redimensionar e girar (Ctrl+Shift+Z / Ctrl+Y refaz).
-> O histórico do PR 4 (só movimentos de token) agora guarda
-> também snapshots de desenhos, na mesma pilha, incluindo os
-> filhos de interiores; o botão Desfazer da sidebar (que já
-> servia no celular, pelo drawer) passa a desfazer estruturas.
-> Ver `docs/PR24.md`, `docs/PR23.md`, `docs/PR22.md`,
-> `docs/PR21.md`, `docs/PR20.md` e `docs/PR1.md`
+> **Estado atual: PR 25 — Itens internos acompanham o pai.**
+> Os filhos de uma estrutura agora guardam coordenadas locais
+> (offset em metros + rotação relativa ao pai): mover, girar ou
+> redimensionar a casa arrasta tudo o que está dentro junto,
+> mantendo as posições relativas. Saves antigos com filhos em
+> coordenadas absolutas migram na leitura; o desfazer do PR 24
+> e a câmera do interior do PR 23 não mudam. O item 5
+> (transparência/oclusão) foi investigado neste PR — causa raiz
+> com evidência em `docs/PR25.md` — e a correção fica para o
+> PR 26 (a logo vira o PR 27).
+> Ver `docs/PR25.md`, `docs/PR24.md`, `docs/PR23.md`,
+> `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md` e `docs/PR1.md`
 > a `docs/PR19.md`.
 
 ## Estrutura
@@ -81,7 +83,9 @@ styles/
     objects.js            # sanitizeObject, geometria, objectParts/Features
                           # (chama, palmeira e matos refeitos no PR 20)
                           # (`children` do interior validado aqui, PR 21)
+                          # (coordenadas locais `lx`/`ly`/`lrot` dos filhos, PR 25)
     interiors.js          # entrar/sair, filhos, isolamento, piso, FOV (PR 21) + câmera dos jogadores no interior (PR 23)
+                          # + filhos acoplados ao pai: `syncAfterMove`, `syncChildrenAbsolute`, `scaleChildrenFromSnapshot` (PR 25)
     poles.js              # luz dos postes, flicker (createPoles) — a `fog-source` agora é escrita via `refreshFog` (PR 22)
     drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild
     vehicles.js           # carros, passageiros, WASD, fumaça, seleção
@@ -89,8 +93,8 @@ styles/
     pins.js               # pins editáveis: marcadores, lista, placing (visibilidade pelo FOV atual, PR 22; só dentro da pegada do pai lá dentro, PR 23)
     index.js              # barrel das entidades
   ui/
-    build.js              # construção: formas, muros, modos, atalhos (empilha criar/mover/apagar/duplicar no histórico, PR 24)
-    gizmo.js              # seleção, hover, gizmo, roda, painel (empilha redimensionar/girar no histórico, PR 24)
+    build.js              # construção: formas, muros, modos, atalhos (empilha criar/mover/apagar/duplicar no histórico, PR 24; filhos acompanham o pai no arrasto, na duplicação e no giro do painel, PR 25)
+    gizmo.js              # seleção, hover, gizmo, roda, painel (empilha redimensionar/girar no histórico, PR 24; resize proporcional e giro em grupo arrastam os filhos, PR 25)
     initiative.js         # rastreador de iniciativa (por pontos)
     hover.js              # hover, medição, clique no mapa
     minimap.js            # minimapa
@@ -125,6 +129,7 @@ tests/
   structures.test.mjs     # 28 testes Node, sem dependências (PR 14 + PR 20)
   models.test.mjs         # 15 testes Node, sem dependências (PR 20)
   interiors.test.mjs      # 31 testes Node, sem dependências (PR 21)
+  interiors-relative.test.mjs  # 31 testes Node, sem dependências (PR 25)
   pr23.test.mjs           # 17 testes Node, sem dependências (PR 23)
   history-undo.test.mjs   # 21 testes Node, sem dependências (PR 24)
   mobile.test.mjs         # 18 testes Node estáticos de mobile/desktop (PR 15)
@@ -158,6 +163,7 @@ docs/
   PR22.md                 # idem, com o diagnóstico do rastro permanente, a correção (FOV na `fog-layer` e nos pins) e o que muda/fica (PR 22)
   PR23.md                 # idem, com o diagnóstico do vazamento dos Pins, a câmera dos jogadores no interior e o que muda/fica (PR 23)
   PR24.md                 # idem, com o diagnóstico do history/redo (só tokens), o snapshot de desenhos, o Ctrl+Z e o que entra/não entra no histórico (PR 24)
+  PR25.md                 # idem, com as coordenadas locais dos filhos, a migração na leitura e a investigação da transparência/oclusão (item 5) com a causa raiz (PR 25)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
@@ -165,12 +171,12 @@ docs/
 ## Como rodar os testes
 
 ```sh
-node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/pr23.test.mjs tests/history-undo.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/interiors-relative.test.mjs tests/pr23.test.mjs tests/history-undo.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
-637 testes (616 dos PRs 1–23 + 21 novos do PR 24), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
+668 testes (637 dos PRs 1–24 + 31 novos do PR 25), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 24 importam os módulos dos PRs 1 a 23
+Os testes do PR 25 importam os módulos dos PRs 1 a 24
 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
 `src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`,
 `src/main.js`, `src/portal/*`), que já estão na `main`. Para

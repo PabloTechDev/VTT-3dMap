@@ -12,14 +12,30 @@
  *   campo `children: [...]`. Cada filho é um desenho no MESMO
  *   formato dos desenhos da cidade (mesmos campos, mesmas
  *   coordenadas lng/lat, validado por `sanitizeObject` — ver
- *   `src/entities/objects.js`). Não há um sistema de coordenadas
- *   próprio para o interior: o interior é a pegada do pai, vista
- *   de cima, com piso escuro; os filhos são colocados dentro
- *   dessa pegada, nas coordenadas reais da cidade. Isso é o que
- *   permite reusar, sem tocar em nada, a geometria (`objectParts`),
- *   a seleção/gizmo, o movimento de tokens e o save — e é também
- *   o limite honesto do ciclo mínimo (interiores maiores que a
- *   pegada do pai ficam para depois; ver docs/PR21.md).
+ *   `src/entities/objects.js`).
+ * - PR 25 — filhos ACOPLADOS ao pai: além das absolutas
+ *   (`cx`/`cy`/`rot`, que continuam existindo e são o que a
+ *   renderização, o gizmo e o desfazer leem), cada filho guarda
+ *   as coordenadas LOCAIS (`lx`/`ly`, em metros a partir do
+ *   centro do pai, nos eixos girados dele, + `lrot`, a rotação
+ *   relativa ao pai — ver `toLocalCoords` em `objects.js`). As
+ *   locais são a fonte para o movimento do pai: ao mover/girar
+ *   o pai, as absolutas dos filhos são rederivadas das locais
+ *   (`resolveChildAbsolute` / `syncChildrenAbsolute`) e tudo
+ *   dentro se move junto, mantendo as posições relativas. Ao
+ *   mover/girar o filho diretamente, a absoluta nova vira
+ *   local nova (`syncChildLocal`). Na leitura (`sanitizeObject`
+ *   com o pai conhecido), a absoluta é a autoridade e a local
+ *   é (re)derivada — é a migração de saves antigos, que só têm
+ *   as absolutas (ver `docs/PR25.md`). Não há um sistema de
+ *   coordenadas próprio para o interior: o interior continua
+ *   sendo a pegada do pai, vista de cima, com piso escuro; os
+ *   filhos são colocados dentro dessa pegada, nas coordenadas
+ *   reais da cidade. Isso é o que permite reusar, sem tocar em
+ *   nada, a geometria (`objectParts`), a seleção/gizmo, o
+ *   movimento de tokens e o save — e é também o limite honesto
+ *   do ciclo mínimo (interiores maiores que a pegada do pai
+ *   ficam para depois; ver docs/PR21.md).
  * - A sessão do interior (qual pai está aberto, câmera e seleção
  *   salvas para restaurar na saída) é RUNTIME: vive em
  *   `runtime.activeInterior`, NUNCA vai para o save. O save só
@@ -71,6 +87,8 @@ import {
   lngLatToLocal,
   outlineRing,
   sanitizeObject as sanitizeObjectDefault,
+  toLocalCoords,
+  toAbsoluteCoords,
 } from "./objects.js";
 
 /** Cor do piso do interior (escuro, como a névoa de visão). */
@@ -155,7 +173,11 @@ export function addChildToParent(state, parentId, raw, opts = {}) {
   if (!parent) return { ok: false, reason: "no-parent" };
   if (!canEnter(parent)) return { ok: false, reason: "not-enterable" };
   const sanitize = opts.sanitizeObject || sanitizeObjectDefault;
-  const child = sanitize(raw, 0, { depth: 1 });
+  // PR 25: o pai vai junto para o `sanitize` — é ele que
+  // permite derivar as locais do filho (`lx`/`ly`/`lrot`) a
+  // partir das absolutas com que o filho chega (ver
+  // `sanitizeObject`, em `objects.js`).
+  const child = sanitize(raw, 0, { depth: 1, parent });
   if (!child) return { ok: false, reason: "invalid" };
   const max = opts.maxObjects !== undefined ? opts.maxObjects : MAX_OBJECTS;
   if (countObjects(state.drawings) + 1 > max) return { ok: false, reason: "budget" };
@@ -186,6 +208,147 @@ export function removeChildFromState(state, childId) {
     return null;
   };
   return walk(state.drawings);
+}
+
+// ---------------------------------------------------------------------------
+// PR 25 — filhos acoplados ao pai (coordenadas locais)
+// ---------------------------------------------------------------------------
+
+/**
+ * O pai imediato de um desenho: o desenho de nível superior —
+ * ou o filho — cujo `children` contém `id`. Devolve `null`
+ * para desenhos de nível superior e para ids inexistentes.
+ * Pura (só lê o `state`).
+ */
+export function findParentOf(state, id) {
+  if (!state || !Array.isArray(state.drawings) || !id) return null;
+  const walk = (list) => {
+    for (const d of list || []) {
+      if (Array.isArray(d.children)) {
+        if (d.children.some((c) => c.id === id)) return d;
+        const deep = walk(d.children);
+        if (deep) return deep;
+      }
+    }
+    return null;
+  };
+  return walk(state.drawings);
+}
+
+/** Coordenadas locais de um filho no referencial do pai (ver `toLocalCoords`, em `objects.js`). Pura. */
+export function childLocalCoords(parent, child) {
+  return toLocalCoords(parent, child.cx, child.cy, child.rot);
+}
+
+/**
+ * Rederiva as absolutas de um filho a partir das locais e do
+ * pai atual (muta o filho, devolve-o). É o que faz o filho
+ * acompanhar o pai: as locais não mudam, as absolutas são
+ * recalculadas. Filho sem locais válidas (ex.: objeto cru
+ * empurrado para o estado sem passar por `sanitizeObject`)
+ * ganha as locais derivadas das absolutas antes — autocura,
+ * sem lançar.
+ */
+export function resolveChildAbsolute(parent, child) {
+  if (!parent || !child) return child;
+  if (!Number.isFinite(child.lx) || !Number.isFinite(child.ly) || !Number.isFinite(child.lrot)) {
+    Object.assign(child, toLocalCoords(parent, child.cx, child.cy, child.rot));
+  }
+  Object.assign(child, toAbsoluteCoords(parent, child.lx, child.ly, child.lrot));
+  return child;
+}
+
+/**
+ * Resolve as absolutas de TODOS os filhos de um pai, de cima
+ * para baixo (o neto resolve depois do filho, com a absoluta
+ * nova dele). Muta no lugar. `exceptIds` (opcional) pula
+ * filhos que foram movidos diretamente no mesmo gesto (ex.: a
+ * roda gira pai + filho juntos — o filho já foi movido, e a
+ * sua local já foi recalculada; resolvê-lo de novo a partir da
+ * local antiga o moveria duas vezes). Os netos de um filho
+ * pulado ainda são resolvidos (eles seguem a absoluta nova
+ * do filho).
+ */
+export function syncChildrenAbsolute(parent, exceptIds = null) {
+  if (!parent || !Array.isArray(parent.children)) return parent;
+  for (const child of parent.children) {
+    if (!exceptIds || !exceptIds.has(child.id)) resolveChildAbsolute(parent, child);
+    if (Array.isArray(child.children)) syncChildrenAbsolute(child, exceptIds);
+  }
+  return parent;
+}
+
+/**
+ * Recalcula as locais de um filho a partir da absoluta atual
+ * dele (muta o filho, devolve-o). É o que se chama depois de
+ * mover/girar o filho DIRETAMENTE (arrasto, roda, painel): a
+ * posição nova, em absolutas, vira a local nova — e o próximo
+ * movimento do pai parte dela.
+ */
+export function syncChildLocal(parent, child) {
+  if (!parent || !child) return child;
+  Object.assign(child, toLocalCoords(parent, child.cx, child.cy, child.rot));
+  return child;
+}
+
+/**
+ * Foto das locais dos filhos diretos de um pai (para o
+ * redimensionamento: a escala é sempre calculada a partir dos
+ * valores do início do arrasto, nunca acumulada evento a
+ * evento). Pura (não muta nada).
+ */
+export function snapshotChildrenLocal(parent) {
+  if (!parent || !Array.isArray(parent.children)) return [];
+  return parent.children
+    .filter((c) => Number.isFinite(c.lx) && Number.isFinite(c.ly))
+    .map((c) => ({ id: c.id, lx: c.lx, ly: c.ly }));
+}
+
+/**
+ * Redimensionamento do pai: os filhos acompanham
+ * PROPORCIONALMENTE — a local de cada filho escala com o
+ * tamanho do pai (a partir da foto do início do arrasto), e a
+ * absoluta é rederivada. O TAMANHO do filho não muda (a mesa
+ * não cresce porque a casa cresceu — só a posição relativa é
+ * preservada). Muta no lugar. Filhos sem foto (sem locais, ou
+ * nascidos no meio do arrasto) não escalam neste gesto.
+ */
+export function scaleChildrenFromSnapshot(parent, snapshot, oldHx, oldHy) {
+  if (!parent || !Array.isArray(parent.children)) return parent;
+  if (!Number.isFinite(oldHx) || !Number.isFinite(oldHy) || oldHx <= 0 || oldHy <= 0) return parent;
+  const sx = parent.hx / oldHx,
+    sy = parent.hy / oldHy;
+  const byId = new Map((snapshot || []).map((s) => [s.id, s]));
+  for (const child of parent.children) {
+    const base = byId.get(child.id);
+    if (!base) continue;
+    child.lx = Math.round(base.lx * sx * 1e6) / 1e6;
+    child.ly = Math.round(base.ly * sy * 1e6) / 1e6;
+    resolveChildAbsolute(parent, child);
+    if (Array.isArray(child.children)) syncChildrenAbsolute(child);
+  }
+  return parent;
+}
+
+/**
+ * Ponto único de sincronização depois de mover/girar desenhos
+ * DIRETAMENTE (arrasto do `build`, roda do `gizmo`, campo de
+ * rotação do painel). `moved` é a lista dos desenhos que o
+ * gesto mexeu. Para cada um: se é filho, a absoluta nova vira
+ * local nova; se é pai, os filhos seguem (menos os que também
+ * foram movidos no mesmo gesto — ver
+ * `syncChildrenAbsolute`). Um desenho pode ser as duas coisas
+ * (filho com netos): faz as duas.
+ */
+export function syncAfterMove(state, moved) {
+  if (!state || !Array.isArray(moved) || !moved.length) return;
+  const movedIds = new Set(moved.map((d) => d && d.id).filter(Boolean));
+  for (const d of moved) {
+    if (!d || typeof d !== "object") continue;
+    const parent = findParentOf(state, d.id);
+    if (parent) syncChildLocal(parent, d);
+    if (Array.isArray(d.children) && d.children.length) syncChildrenAbsolute(d, movedIds);
+  }
 }
 
 /** Piso do interior: a pegada do pai, escura — uma Feature para a camada `interior-floor` (ver `src/map/map.js`). */
