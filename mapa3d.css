@@ -81,8 +81,8 @@ button {
 }
 #minimap {
   position: fixed;
-  right: 14px;
-  bottom: 62px;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(62px, calc(env(safe-area-inset-bottom) + 52px));
   z-index: 25;
   width: 190px;
   height: 130px;
@@ -93,7 +93,7 @@ button {
 }
 #initiative-tracker {
   position: fixed;
-  right: 18px;
+  right: max(18px, env(safe-area-inset-right));
   top: 50%;
   transform: translateY(-50%);
   z-index: 44;
@@ -205,8 +205,8 @@ button {
 /* ---------- Botão do menu + barra de ferramentas ---------- */
 #btn-sidebar {
   position: fixed;
-  top: 12px;
-  left: 12px;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
   z-index: 41;
   width: 36px;
   height: 36px;
@@ -223,7 +223,7 @@ button {
 
 #toolbar {
   position: fixed;
-  top: 12px;
+  top: max(12px, env(safe-area-inset-top));
   left: calc(50% + var(--sb-offset, 0px));
   transform: translateX(-50%);
   z-index: 30;
@@ -553,7 +553,7 @@ details.acc[open] > summary {
 /* ---------- Rodapé ---------- */
 #footer {
   position: fixed;
-  bottom: 10px;
+  bottom: max(10px, env(safe-area-inset-bottom));
   left: calc(50% + var(--sb-offset, 0px));
   transform: translateX(-50%);
   z-index: 20;
@@ -615,8 +615,8 @@ details.acc[open] > summary {
 /* ---------- Toasts ---------- */
 #toasts {
   position: fixed;
-  right: 12px;
-  bottom: 56px;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(56px, calc(env(safe-area-inset-bottom) + 44px));
   z-index: 45;
   display: flex;
   flex-direction: column;
@@ -651,6 +651,7 @@ details.acc[open] > summary {
 dialog {
   width: min(430px, calc(100vw - 24px));
   max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
   padding: 0;
   background: var(--panel);
   color: var(--text);
@@ -832,11 +833,11 @@ body.sidebar-light #sidebar .item.selected {
   #minimap {
     width: 135px;
     height: 92px;
-    bottom: 52px;
+    bottom: max(52px, calc(env(safe-area-inset-bottom) + 42px));
   }
-  .initiative-tracker {
-    right: 8px;
-    width: 220px;
+  #initiative-tracker {
+    right: max(8px, env(safe-area-inset-right));
+    width: min(300px, calc(100vw - 32px));
   }
 }
 
@@ -1167,7 +1168,7 @@ body.sidebar-light #sidebar .item.selected {
 /* painel da estrutura selecionada */
 #obj-panel {
   position: fixed;
-  bottom: 46px;
+  bottom: max(46px, calc(env(safe-area-inset-bottom) + 36px));
   left: calc(50% + var(--sb-offset, 0px));
   transform: translateX(-50%);
   z-index: 31;
@@ -1373,8 +1374,8 @@ body.players-only #map .maplibregl-canvas {
    ========================================================================== */
 #phone-fab {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
   z-index: 60;
   display: none;
   place-items: center;
@@ -1402,8 +1403,8 @@ body.players-only #phone-fab:not([hidden]) {
   --ph-h: 470px;
   --ph-w: calc(var(--ph-h) * 0.5);
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
   z-index: 60;
   width: var(--ph-w);
   height: var(--ph-h);
@@ -1418,6 +1419,7 @@ body.players-only #phone-fab:not([hidden]) {
 }
 #phone.is-max {
   --ph-h: min(90vh, 880px);
+  --ph-h: min(90dvh, 880px);
   right: calc(50% - var(--ph-w) / 2);
   bottom: calc(50% - var(--ph-h) / 2);
 }
@@ -2432,4 +2434,281 @@ body.players-only #phone-fab:not([hidden]) {
   min-width: 34px;
   display: inline-block;
   font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   PR 15 — Frente B (auditoria e correção mobile-first / desktop)
+   --------------------------------------------------------------------------
+   Só layout e toque; nenhum comportamento, texto ou id muda aqui.
+   Detalhe de cada item (problema → correção) em docs/PR15.md.
+
+   Convenções:
+   - o ponto de quebra novo é 767px, alinhado ao `state.js` (PR 1):
+     `sidebarOpen = innerWidth >= 768`. As regras antigas de 760px
+     e 900px ficam como estão;
+   - alvos de toque seguem 44px (WCAG 2.5.8 / Apple HIG);
+   - `env(safe-area-inset-*)` nas peças fixas (notch/barra iOS/Android);
+   - `100dvh` sempre com fallback `100vh` na linha anterior.
+   ========================================================================== */
+
+/* ---------- scrim + botão de fechar do drawer (só mobile) ---------- */
+#sb-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: rgba(6, 3, 12, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease-out;
+}
+#btn-sidebar-close {
+  display: none;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 26px;
+  line-height: 1;
+}
+#btn-sidebar-close:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+/* ---------- estado pré-JS: sem flash da sidebar no celular ---------- */
+/* O HTML nasce com `body.sb-open` (pintura correta no desktop) e o
+   `state.js` já abre a sidebar só quando largo (>= 768px). Antes do
+   JS aplicar o estado, no celular a sidebar ficaria cobrindo o mapa:
+   enquanto `status.js` não marca `js-map-ready`, ela nasce fechada
+   e a toolbar nasce sem o deslocamento da sidebar. */
+@media (max-width: 767px) {
+  body:not(.js-map-ready) #sidebar {
+    transform: translateX(-100%);
+  }
+  body:not(.js-map-ready) {
+    --sb-offset: 0px;
+  }
+}
+
+/* ---------- drawer + toque (<= 767px) ---------- */
+@media (max-width: 767px) {
+  html,
+  body {
+    overflow-x: hidden;
+  }
+
+  /* Drawer: deixa 56px de mapa visível à direita + scrim para fechar
+     tocando fora. Antes: 320px fixos (100vw em telas de 320px) e sem
+     saída além do próprio botão. */
+  #sidebar {
+    width: min(var(--sb-width), calc(100vw - 56px));
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  body.sb-open #sb-scrim {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  #btn-sidebar-close {
+    display: grid;
+    place-items: center;
+  }
+
+  /* Alvos de toque mínimos de 44px (antes: 26–36px). */
+  #btn-sidebar {
+    width: 44px;
+    height: 44px;
+  }
+  #toolbar {
+    gap: 6px;
+    padding: 6px;
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  #toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .seg button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .seg.brush button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #btn-view-mode {
+    min-height: 44px;
+  }
+  /* O rótulo "Visão do mestre" não cabe na toolbar estreita; o ícone
+     (coroa) + `title` continuam identificando o botão. */
+  #view-label {
+    display: none;
+  }
+  .btn {
+    min-height: 44px;
+  }
+  .build-grid button {
+    min-height: 44px;
+  }
+  details.acc > summary {
+    min-height: 48px;
+  }
+  .check {
+    padding: 8px 0;
+  }
+  .check input {
+    width: 22px;
+    height: 22px;
+  }
+  .range-row input[type="range"] {
+    height: 44px;
+  }
+  .item .acts button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 10px;
+  }
+  .tracker-head button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .icon-picker .opt {
+    height: 44px;
+  }
+
+  /* Banner de posicionamento abaixo da toolbar (antes: top 64px,
+     colidia com a toolbar de 44px + safe-area). */
+  #placing-banner {
+    top: max(76px, calc(env(safe-area-inset-top) + 64px));
+    max-width: calc(100vw - 24px);
+  }
+
+  /* Painel da estrutura: controles maiores, respeitando a safe-area. */
+  #obj-panel input[type="number"] {
+    width: 64px;
+    padding: 8px 6px;
+  }
+  #obj-panel input[type="color"] {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Diálogos: uma coluna só, botões em largura total, sem rolagem
+     horizontal. Antes: .grid2/.grid3 mantinham 2–3 colunas e os
+     campos ficavam espremidos em telas de 360px. */
+  .grid2,
+  .grid3 {
+    grid-template-columns: 1fr;
+  }
+  dialog form {
+    padding: 16px;
+  }
+  .dlg-actions {
+    flex-wrap: wrap;
+  }
+  .dlg-actions > div {
+    display: flex;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+  .dlg-actions .right {
+    margin-left: 0;
+  }
+  .dlg-actions .btn {
+    flex: 1;
+    white-space: nowrap;
+  }
+
+  /* iOS amplia a página ao focar inputs com fonte < 16px. No mobile
+     os campos passam a 16px (o corpo continua 13px). */
+  .field input[type="text"],
+  .field input[type="number"],
+  .field input[type="url"],
+  .field select,
+  .field textarea,
+  .auth-form input,
+  .join-card input,
+  #obj-panel input[type="number"] {
+    font-size: 16px;
+  }
+}
+
+/* ---------- celular do jogador em telas baixas (paisagem) ---------- */
+/* Antes: --ph-h fixo de 470px estourava a viewport em paisagem
+   (~360px de altura). Agora encolhe junto (a largura acompanha,
+   pois --ph-w deriva de --ph-h). */
+@media (max-height: 540px) {
+  #phone {
+    --ph-h: min(470px, calc(100vh - 32px));
+    --ph-h: min(470px, calc(100dvh - 32px));
+  }
+}
+
+/* ---------- toque em qualquer tela sensível ao toque ---------- */
+/* Alças do gizmo e controles do celular: a área VISUAL cresce pouco,
+   mas a área de TOQUE chega a ~44px sem mudar o desenho. As alças
+   são marcadores MapLibre com anchor:center, então crescer não
+   desloca o centro; os botões do celular ganham ::after invisível. */
+@media (pointer: coarse) {
+  .gz-edge {
+    width: 28px;
+    height: 28px;
+  }
+  .gz-h-inner {
+    left: -18px;
+    top: -18px;
+    width: 36px;
+    height: 36px;
+    font-size: 15px;
+  }
+  #rw-hit {
+    stroke-width: 44;
+  }
+  .pin {
+    padding: 6px 12px 6px 9px;
+  }
+  .cb-chip {
+    position: relative;
+    min-width: 28px;
+    min-height: 28px;
+  }
+  .cb-chip::after {
+    content: "";
+    position: absolute;
+    inset: -11px;
+  }
+  .ph-nav button,
+  .ph-send,
+  .ph-callbtn,
+  .ph-thumb {
+    position: relative;
+  }
+  .ph-corner::after,
+  .ph-nav button::after {
+    content: "";
+    position: absolute;
+    inset: -12px -10px;
+  }
+  .ph-send::after,
+  .ph-callbtn::after,
+  .ph-thumb::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+}
+
+/* ---------- desktop (>= 1280px): aproveitar a largura ---------- */
+/* A sidebar ganha 20px (320 → 340px). Toolbar, rodapé e painel da
+   estrutura acompanham sozinhos, pois usam --sb-offset, que deriva
+   de --sb-width. */
+@media (min-width: 1280px) {
+  :root {
+    --sb-width: 340px;
+  }
 }

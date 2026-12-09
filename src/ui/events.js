@@ -29,6 +29,12 @@
  *   `hooks.document`/`hooks.window` ou os globais.
  * - `FileReader`, `Blob`, `createObjectURL`/`revokeObjectURL`:
  *   `hooks.*` ou os globais do navegador/Node.
+ *
+ * PR 15 (Frente B — drawer mobile): `bindEvents` passa a ligar o
+ * fechamento do drawer — botão `#btn-sidebar-close`, toque no scrim
+ * `#sb-scrim` e deslize para a esquerda na sidebar — e `handleKeyDown`
+ * fecha a sidebar com Escape em tela estreita. Nada muda no desktop
+ * nem nos fluxos existentes; os ids novos vivem no `mapa3d.html`.
  */
 
 "use strict";
@@ -116,6 +122,26 @@ export function createEvents({
     if (chrome && typeof chrome.applySidebarUI === "function")
       return chrome.applySidebarUI();
     if (typeof hooks.applySidebarUI === "function") return hooks.applySidebarUI();
+  };
+  // PR 15 (Frente B — drawer mobile): fechar a sidebar (botão de
+  // fechar, scrim, deslize, Escape) só muda o estado e reaplica a UI,
+  // igual ao toggle do `#btn-sidebar`.
+  const closeSidebar = () => {
+    if (!state.sidebarOpen) return;
+    state.sidebarOpen = false;
+    applySidebarUI();
+  };
+  // Estreito = o mesmo corte do `state.js` (sidebar nasce fechada
+  // abaixo de 768px). Sem largura conhecida (testes sem window),
+  // responde "não estreito" para não mudar o comportamento antigo.
+  const isNarrowViewport = () => {
+    const w =
+      win && typeof win.innerWidth === "number"
+        ? win.innerWidth
+        : typeof window !== "undefined" && typeof window.innerWidth === "number"
+          ? window.innerWidth
+          : null;
+    return w !== null && w < 768;
   };
   const applyMapLight = () => {
     if (wind && typeof wind.applyMapLight === "function") return wind.applyMapLight();
@@ -303,6 +329,12 @@ export function createEvents({
       else if (typeof hooks.endPlacing === "function") hooks.endPlacing(null);
       return;
     }
+    // PR 15 (Frente B): em tela estreita, Escape fecha o drawer (o
+    // Tab continua sendo o atalho de abrir/fechar em qualquer tela).
+    if (e.key === "Escape" && state.sidebarOpen && isNarrowViewport()) {
+      closeSidebar();
+      return;
+    }
 
     const tag = doc && doc.activeElement ? doc.activeElement.tagName : "";
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
@@ -340,6 +372,32 @@ export function createEvents({
       state.sidebarOpen = !state.sidebarOpen;
       applySidebarUI();
     });
+    // PR 15 (Frente B — drawer mobile): fechar por botão, por toque
+    // fora (scrim) e por deslize para a esquerda na sidebar. Só vale
+    // em tela estreita; no desktop o botão de fechar nem aparece (CSS)
+    // e o scrim nunca recebe clique (pointer-events: none).
+    getEl("btn-sidebar-close").addEventListener("click", closeSidebar);
+    getEl("sb-scrim").addEventListener("click", closeSidebar);
+    const sidebarEl = getEl("sidebar");
+    if (sidebarEl && typeof sidebarEl.addEventListener === "function") {
+      let swipeX = null;
+      sidebarEl.addEventListener("touchstart", (e) => {
+        swipeX =
+          e && e.touches && e.touches[0] ? e.touches[0].clientX : null;
+      });
+      sidebarEl.addEventListener("touchend", (e) => {
+        if (swipeX === null || !isNarrowViewport()) {
+          swipeX = null;
+          return;
+        }
+        const endX =
+          e && e.changedTouches && e.changedTouches[0]
+            ? e.changedTouches[0].clientX
+            : null;
+        if (endX !== null && swipeX - endX >= 60) closeSidebar();
+        swipeX = null;
+      });
+    }
     getEl("minimap").addEventListener("click", (e) => {
       const m = map();
       if (!m) return;

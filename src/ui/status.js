@@ -7,6 +7,11 @@
  * `setStatus`, `applyToolUI`, `applyViewModeUI`, `applyLayersUI`
  * e `applySidebarUI`.
  *
+ * PR 15 (Frente B): `applySidebarUI` marca `js-map-ready` no body —
+ * o CSS usa a marca para não deixar a sidebar cobrir o mapa no
+ * primeiro paint do celular (ver o bloco PR 15 no `mapa3d.css`).
+ * Nada mais muda: o toggle e o estado continuam os mesmos.
+ *
  * A factory chama-se `createChrome` (é o "cromo" da janela: linha
  * de status, ferramentas, modo de visão, camadas e sidebar) e
  * `createStatus` é um apelido da mesma factory.
@@ -182,6 +187,13 @@ export function createChrome({
           ? document.body
           : null;
     if (!body) return;
+    // PR 15 (Frente B): marca que o JS já aplicou o estado da sidebar.
+    // O CSS esconde a sidebar no celular ANTES disso (o HTML nasce
+    // com `body.sb-open` para o desktop pintar certo); sem a marca, a
+    // sidebar cobriria o mapa no primeiro paint do celular. Depois da
+    // marca, só `sb-open` manda — o toggle continua igual.
+    if (body.classList && typeof body.classList.add === "function")
+      body.classList.add("js-map-ready");
     body.classList.toggle("sb-open", state.sidebarOpen);
     body.classList.toggle("sidebar-light", state.lightSidebar);
   }

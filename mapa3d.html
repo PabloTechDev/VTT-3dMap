@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>JoJo VTT — Fontes do Ipiranga</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -270,6 +270,9 @@
     <button id="btn-placing-cancel" class="btn btn-sm" type="button">Cancelar</button>
   </div>
 
+  <!-- PR 15 (Frente B): scrim do drawer mobile — tocar fora fecha a sidebar -->
+  <div id="sb-scrim" aria-hidden="true"></div>
+
   <!-- Painel lateral -->
   <aside id="sidebar" aria-label="Painel do mestre">
     <div class="sb-head">
@@ -279,6 +282,8 @@
         <a class="sb-back" href="index.html">← Voltar ao painel</a>
       </div>
       <span id="fog-percent" title="Parte do mapa já explorada">0%</span>
+      <!-- PR 15 (Frente B): fechar o drawer no mobile (só aparece <= 767px) -->
+      <button id="btn-sidebar-close" type="button" aria-label="Fechar painel">×</button>
     </div>
 
     <div class="sb-body">
