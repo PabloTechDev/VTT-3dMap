@@ -186,7 +186,7 @@ test("applyPayload v3, mesmo grid: tokens, pins, settings e seleção", () => {
   assert.equal(state.viewMode, "player");
   assert.equal(state.lightPreset, "night");
   assert.equal(state.brushRadius, 3);
-  assert.deepEqual(state.visionFog, { on: true, radius: 200 });
+  assert.deepEqual(state.visionFog, { on: true, radius: 200, dynamicFov: true }); // PR 19: save sem dynamicFov carrega com o FOV ligado
   assert.equal(state.explored[0], 1);
   assert.equal(state.explored[4], 1);
   assert.equal(state.explored[5], 0);

@@ -47,6 +47,7 @@ import { DLON, DLAT, METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/co
 import { generateTrees } from "./trees.js";
 import { gridLinesGeoJSON, fogGeoJSON, worldMaskGeoJSON, boardFrameGeoJSON, EMPTY_FC } from "./geojson.js";
 import { GHOST_TIERS } from "../entities/specs.js";
+import { explorationFogOpacity } from "./vision-fog.js";
 import { mulberry32 } from "../core/rng.js";
 import { fcOf } from "../entities/objects.js";
 
@@ -460,7 +461,10 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       treeLayer("trees-canopy-lower", "trees-lower-src", 1);
       treeLayer("trees-canopy-upper", "trees-upper-src", 1);
 
-      // Névoa: mais alta (60 m), mais escura e sem gradiente vertical
+      // Névoa: mais alta (60 m), mais escura e sem gradiente vertical.
+      // PR 19: a opacidade inicial segue `explorationFogOpacity()` —
+      // na visão do jogador com a névoa de visão ligada, a exploração
+      // nasce apagada (o FOV dinâmico manda); com ela desligada, 0.99.
       m.addSource("fog-source", { type: "geojson", data: fogGeoJSON({ state, geo, poleLit: runtime.poleLit }) });
       m.addLayer({
         id: "fog-layer",
@@ -470,7 +474,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
           "fill-extrusion-color": "#0a0514",
           "fill-extrusion-base": 0,
           "fill-extrusion-height": 60,
-          "fill-extrusion-opacity": state.viewMode === "gm" ? 0.48 : 0.99,
+          "fill-extrusion-opacity": explorationFogOpacity(state),
           "fill-extrusion-vertical-gradient": false,
         },
       });

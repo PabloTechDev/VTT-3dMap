@@ -410,7 +410,10 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
       );
       state.playerCam = sanitizeCam(settings.playerCam);
       const vf = settings.visionFog && typeof settings.visionFog === "object" ? settings.visionFog : {};
-      state.visionFog = { on: !!vf.on, radius: clamp(Number(vf.radius) || 100, 30, 400) };
+      // PR 19: saves antigos não têm `dynamicFov` — o padrão seguro
+      // é ligado (o FOV dinâmico é o comportamento padrão da visão
+      // do jogador); só `false` explícito desliga.
+      state.visionFog = { on: !!vf.on, radius: clamp(Number(vf.radius) || 100, 30, 400), dynamicFov: vf.dynamicFov !== false };
     }
     // PR 18: a seleção NÃO é salva (`buildSavePayload` não a
     // inclui), então depois de carregar não há token

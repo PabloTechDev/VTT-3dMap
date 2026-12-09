@@ -35,6 +35,7 @@
 "use strict";
 
 import { $ } from "../core/utils.js";
+import { explorationFogOpacity } from "../map/vision-fog.js";
 
 export function createChrome({
   state,
@@ -139,10 +140,15 @@ export function createChrome({
     }
     const m = map();
     if (mapLoaded() && m && m.getLayer("fog-layer")) {
+      // PR 19: na visão do jogador com a névoa de visão ligada, a
+      // névoa de exploração some (opacidade 0) — o FOV dinâmico já
+      // cobre o mapa; com ela desligada, volta a 0.99. No mestre,
+      // 0.48 como antes. Ver `explorationFogOpacity()` em
+      // `src/map/vision-fog.js`.
       m.setPaintProperty(
         "fog-layer",
         "fill-extrusion-opacity",
-        player ? 0.99 : 0.48,
+        explorationFogOpacity(state),
       );
     }
     updateTokenVisibility();

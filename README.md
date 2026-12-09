@@ -7,12 +7,13 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 18 — Alças de redimensionamento de volta + destaque da sidebar.**
-> O gizmo volta a posicionar e anexar as alças ao mapa (`setLngLat` +
-> `addTo`, como pins/tokens já faziam), com alvo de toque de 44 px no
-> celular; a sidebar re-renderiza a cada seleção (`hooks.renderTokenList`
-> ligado no `main.js`) e o carregamento não seleciona mais o primeiro
-> token. Ver `docs/PR18.md`, `docs/PR17.md` e `docs/PR1.md` a `docs/PR16.md`.
+> **Estado atual: PR 19 — Campo de visão dinâmico + ciclo do dia.**
+> Na visão do jogador, a névoa de visão passa a ser um FOV dinâmico:
+> cada token enxerga num raio ao redor da sua posição atual (Dia 300 m,
+> Entardecer 150 m, Noite 60 m), sem memória permanente de descoberta —
+> ao se afastar, o lugar fecha de novo. A troca de horário recalcula o
+> FOV em tempo real. O mestre continua vendo o mapa todo, como antes.
+> Ver `docs/PR19.md`, `docs/PR18.md` e `docs/PR1.md` a `docs/PR17.md`.
 
 ## Estrutura
 
@@ -36,7 +37,7 @@ src/
     fog.js                # createFog(): névoa de guerra
     wind.js               # luz do mapa, vento (seção 9)
     map.js                # createMapApp(): initMap, chão, prédios (seção 10)
-    vision-fog.js         # createVisionFog(): névoa de visão (seção 12d)
+    vision-fog.js         # createVisionFog(): névoa de visão (seção 12d) + FOV dinâmico por horário (PR 19)
     index.js              # barrel do mapa
   camera/
     camera.js             # câmera dos jogadores, câmera do carro (seção 12b)
@@ -108,6 +109,7 @@ tests/
   main.test.mjs           # 14 testes Node, sem dependências (PR 7 + PR 8 + PR 9 + PR 10)
   phone.test.mjs          # 44 testes Node, sem dependências (PR 8)
   vision-fog.test.mjs     # 26 testes Node, sem dependências (PR 9)
+  vision-fov.test.mjs     # 26 testes Node, sem dependências (PR 19)
   cloud.test.mjs          # 42 testes Node, sem dependências (PR 10)
   integration.test.mjs    # 8 testes Node de integração estática (PR 11 + PR 13)
   structures.test.mjs     # 28 testes Node, sem dependências (PR 14)
@@ -136,6 +138,7 @@ docs/
   PR16.md                 # idem, com o diagnóstico da importação quebrada e a correção
   PR17.md                 # idem, com a integração da logo (PR 17)
   PR18.md                 # idem, com o diagnóstico das alças sumidas e do destaque da sidebar (PR 18)
+  PR19.md                 # idem, com o FOV dinâmico, o ciclo do dia e o que muda/fica na névoa (PR 19)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
@@ -143,18 +146,18 @@ docs/
 ## Como rodar os testes
 
 ```sh
-node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
-511 testes (501 dos PRs 1–17 + 5 novos de gizmo + 5 novos de token-list), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
+537 testes (511 dos PRs 1–18 + 26 novos do FOV dinâmico), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 18 importam os módulos dos PRs 1 a 17
+Os testes do PR 19 importam os módulos dos PRs 1 a 18
 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
 `src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`,
 `src/main.js`, `src/portal/*`), que já estão na `main`. Para
 rodar fora do repositório, sobreponha esta pasta sobre uma
 cópia da `main` (ou dos diretórios dos PRs 1 a 14) —
-ver `docs/PR18.md`.
+ver `docs/PR19.md`.
 
 ## Como criar uma estrutura nova
 

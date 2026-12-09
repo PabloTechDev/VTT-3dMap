@@ -50,11 +50,45 @@
  * são tokens jogador + postes acesos; um futuro tipo de
  * estrutura que emita luz entra como mais uma função em
  * `deps.lightSources`, sem tocar no núcleo da névoa.
+ *
+ * PR 19 (Campo de visão dinâmico + ciclo do dia — ver
+ * docs/PR19.md):
+ * - Na visão do jogador (`viewMode === "player"`), a névoa
+ *   de visão passa a ser um campo de visão DINÂMICO: a
+ *   visibilidade é função da posição ATUAL dos tokens, sem
+ *   memória permanente de descoberta. `visionFogGeoJSON`
+ *   deixa de filtrar por `state.explored` nessa vista — toda
+ *   célula fora do alcance atual dos jogadores fica escura
+ *   (faixa 5) e volta a fechar quando o token se afasta.
+ * - O alcance por horário vem de `FOV_RANGE` (PR 19,
+ *   `config/constants.js`): dia 300 m, entardecer 150 m,
+ *   noite 60 m, escalados pelo slider `visionFog.radius`
+ *   (100 = base exata). A troca de `lightPreset` já
+ *   chamava `drawVisionFogSoon()` (seção 12, `ui/events.js`),
+ *   então o FOV atualiza em tempo real, sem recarregar.
+ * - Na vista do mestre NADA muda: mesmo raio
+ *   (`radius × VISION_MULT`, VERBATIM do PR 9), mesmo filtro
+ *   por `explored`, mesma força 0.55. O mestre continua
+ *   vendo o mapa todo.
+ * - A névoa de exploração (`map/fog.js`, camada `fog-layer`)
+ *   continua existindo como camada separada: na vista do
+ *   jogador ela é apagada (opacidade 0) enquanto a névoa de
+ *   visão está ligada, porque o FOV dinâmico já cobre o mapa
+ *   inteiro — se ficasse ligada, células dentro do FOV mas
+ *   nunca exploradas continuariam escuras. Com a névoa de
+ *   visão desligada, a exploração volta a valer (0.99) como
+ *   antes. `explorationFogOpacity(state)` é a fonte única
+ *   dessa decisão (`ui/status.js` e `map/map.js` a reusam).
+ * - `isCellInFov(state, geo, col, row)` é o mesmo FOV como
+ *   pergunta pura ("esta célula está visível agora?") para
+ *   os marcadores (`entities/tokens.js`:
+ *   `isTokenVisibleToPlayers` usa o FOV atual em vez da
+ *   memória de `explored`).
  */
 
 "use strict";
 
-import { CELL_METERS, DLON, DLAT, VISION_MULT } from "../config/constants.js";
+import { CELL_METERS, DLON, DLAT, VISION_MULT, FOV_RANGE } from "../config/constants.js";
 import { clamp, $ } from "../core/utils.js";
 import { EMPTY_FC } from "./geojson.js";
 import { poleIsOn, poleLightRadius } from "../entities/objects.js";
@@ -73,11 +107,124 @@ export const VF_COLOR = "#0a0514";
 export const VF_THROTTLE_MS = 200;
 
 /**
+ * O campo de visão dinâmico (PR 19) vale na visão do jogador e
+ * só quando está ligado (`visionFog.dynamicFov`, `true` por
+ * padrão; saves antigos sem o campo contam como ligados — ver
+ * `core/store.js`). Na vista do mestre, o comportamento do
+ * PR 9 continua valendo.
+ */
+export function isDynamicFov(state) {
+  return (
+    state.viewMode === "player" &&
+    (!state.visionFog || state.visionFog.dynamicFov !== false)
+  );
+}
+
+/**
+ * Alcance do campo de visão dinâmico em metros (PR 19), puro.
+ * Base por horário (`FOV_RANGE`: dia 300, entardecer 150, noite
+ * 60), escalada pelo slider `visionFog.radius` (100 = base
+ * exata). Preset desconhecido cai no entardecer.
+ */
+export function fovRangeMeters(state) {
+  const base = FOV_RANGE[state.lightPreset] || FOV_RANGE.dusk;
+  const scale = (Number(state.visionFog && state.visionFog.radius) || 100) / 100;
+  return base * scale;
+}
+
+/**
+ * Raio efetivo da luz de cada token jogador, em metros (PR 19),
+ * puro — a única fonte do raio, usada por `collectVisionLights`
+ * e por `createVisionFog().visionRadiusMeters()`:
+ * - jogador: o FOV dinâmico (`fovRangeMeters`);
+ * - mestre: a fórmula VERBATIM do PR 9
+ *   (`radius × VISION_MULT`), para não mudar nada na vista dele.
+ */
+export function visionRadiusMeters(state) {
+  if (state.viewMode === "player") return fovRangeMeters(state);
+  return state.visionFog.radius * (VISION_MULT[state.lightPreset] || 1);
+}
+
+/**
+ * Opacidade da camada de névoa de EXPLORAÇÃO (`fog-layer`, PR 2)
+ * por vista (PR 19), pura — fonte única da decisão, usada por
+ * `ui/status.js` (`applyViewModeUI`), `map/map.js` (criação da
+ * camada) e `createVisionFog().applyExplorationFogLayer()`:
+ * - mestre: 0.48 (VERBATIM);
+ * - jogador com a névoa de visão ligada: 0 — o FOV dinâmico já
+ *   cobre o mapa inteiro e é ele quem manda na visibilidade;
+ * - jogador com a névoa de visão desligada: 0.99 (VERBATIM) —
+ *   a exploração volta a ser a única névoa.
+ */
+export function explorationFogOpacity(state) {
+  if (state.viewMode !== "player") return 0.48;
+  return state.visionFog && state.visionFog.on ? 0 : 0.99;
+}
+
+/**
+ * Posição real de um token, com o mesmo default de
+ * `collectVisionLights`: `getObject` procura o desenho no
+ * `state` (token dentro de veículo usa a posição do veículo).
+ * Interna — `collectVisionLights` e `playerFovLights` a reusam.
+ */
+function resolveTokenPosition(state, geo, opts = {}) {
+  return (
+    opts.tokenPosition ||
+    ((t) =>
+      geo.tokenPosition(t, {
+        getObject:
+          opts.getObject || ((id) => state.drawings.find((d) => d.id === id) || null),
+        snapToGrid: state.snapToGrid,
+      }))
+  );
+}
+
+/**
+ * Luzes do campo de visão dinâmico (PR 19), puras: só os tokens
+ * jogador, cada um com o alcance do FOV (`fovRangeMeters`), em
+ * trios `[col, row, alcance em células]` como
+ * `collectVisionLights`. Postes NÃO entram aqui: a luz deles
+ * continua sendo a de `collectVisionLights` (névoa) e a de
+ * `poleLit` (marcadores).
+ */
+export function playerFovLights(state, geo, opts = {}) {
+  const tokenPosition = resolveTokenPosition(state, geo, opts);
+  const rangeCells = fovRangeMeters(state) / CELL_METERS;
+  const lights = [];
+  for (const t of state.tokens) {
+    if (t.type !== "player") continue;
+    const [lng, lat] = tokenPosition(t);
+    lights.push([(lng - geo.bounds.west) / DLON, (lat - geo.bounds.south) / DLAT, rangeCells]);
+  }
+  return lights;
+}
+
+/**
+ * Uma célula está dentro do campo de visão ATUAL de algum
+ * jogador? (PR 19, pura.) "Dentro" = `k <= 1` na mesma conta
+ * de `visionBandOf`: até o limite do alcance a célula ainda
+ * recebe alguma luz (faixa < 5); além dele, é faixa 5
+ * (escura). `opts.lights` pode trazer as luzes já coletadas;
+ * sem ele, coleta com `playerFovLights` (mesmas `opts`).
+ */
+export function isCellInFov(state, geo, col, row, opts = {}) {
+  const lights = opts.lights || playerFovLights(state, geo, opts);
+  for (const [lc, lr, rad] of lights) {
+    const dx = col + 0.5 - lc,
+      dy = row + 0.5 - lr;
+    if (Math.sqrt(dx * dx + dy * dy) <= rad) return true;
+  }
+  return false;
+}
+
+/**
  * Coleta as fontes de luz da névoa de visão, como trios
  * `[col, row, alcance em células]` (coordenadas fracionárias).
  *
  * Fontes padrão (VERBATIM, seção 12d):
- * - cada token JOGADOR, com alcance = raio de visão em células;
+ * - cada token JOGADOR, com alcance = raio de visão em células
+ *   (PR 19: na vista do jogador é o FOV dinâmico por horário;
+ *   na do mestre, `radius × VISION_MULT` como antes);
  * - cada poste ACESO, com alcance = `poleLightRadius / CELL_METERS`.
  *
  * `opts.lightSources` é a porta de extensão: um array de funções
@@ -88,18 +235,13 @@ export const VF_THROTTLE_MS = 200;
  * `poleIsOn`, `poleLightRadius` e `poleRuntime` (para testes).
  */
 export function collectVisionLights(state, geo, opts = {}) {
-  const tokenPosition =
-    opts.tokenPosition ||
-    ((t) =>
-      geo.tokenPosition(t, {
-        getObject:
-          opts.getObject || ((id) => state.drawings.find((d) => d.id === id) || null),
-        snapToGrid: state.snapToGrid,
-      }));
+  const tokenPosition = resolveTokenPosition(state, geo, opts);
   const isOn = opts.poleIsOn || poleIsOn;
   const lightRadius = opts.poleLightRadius || poleLightRadius;
   const poleRuntime = opts.poleRuntime || new Map();
-  const radiusMeters = state.visionFog.radius * (VISION_MULT[state.lightPreset] || 1);
+  // PR 19: na vista do jogador o raio é o FOV dinâmico
+  // (`fovRangeMeters`); na do mestre, a fórmula VERBATIM do PR 9.
+  const radiusMeters = visionRadiusMeters(state);
   const Rc = radiusMeters / CELL_METERS; // alcance em células
   const lights = [];
   for (const t of state.tokens) {
@@ -149,11 +291,19 @@ export function visionBandOf(lights, col, row) {
  * falso) devolve uma FeatureCollection vazia. `opts.lights`
  * pode trazer as luzes já coletadas; sem ele, coleta com
  * `collectVisionLights` (mesmas `opts`).
+ *
+ * PR 19: na visão do jogador com o FOV dinâmico ligado, o
+ * filtro por `explored` some — TODAS as células entram, e a
+ * visibilidade passa a ser só função da posição atual dos
+ * tokens (fora do alcance = faixa 5, escura; ao se afastar,
+ * a célula fecha de novo). Na vista do mestre, o filtro por
+ * `explored` continua VERBATIM.
  */
 export function visionFogGeoJSON(state, geo, opts = {}) {
   const features = [];
   if (!state.visionFog.on) return { type: "FeatureCollection", features };
   const lights = opts.lights || collectVisionLights(state, geo, opts);
+  const dynamic = isDynamicFov(state);
   for (let row = 0; row < geo.rows; row++) {
     const south = geo.bounds.south + row * DLAT,
       north = south + DLAT;
@@ -171,7 +321,7 @@ export function visionFogGeoJSON(state, geo, opts = {}) {
     };
     for (let col = 0; col <= geo.cols; col++) {
       const b =
-        col < geo.cols && state.explored[geo.cellIndex(col, row)]
+        col < geo.cols && (dynamic || state.explored[geo.cellIndex(col, row)])
           ? visionBandOf(lights, col, row)
           : -1;
       if (b !== cur) {
@@ -240,8 +390,7 @@ export function createVisionFog({
     vfLast = 0;
 
   const vfStrength = () => (state.viewMode === "player" ? 1 : VF_GM_STRENGTH);
-  const visionRadiusMeters = () =>
-    state.visionFog.radius * (VISION_MULT[state.lightPreset] || 1);
+  const visionRadiusMetersBound = () => visionRadiusMeters(state);
   const collectLights = () =>
     collectVisionLights(state, geo, {
       tokenPosition: tokenPositionFn,
@@ -286,6 +435,27 @@ export function createVisionFog({
     });
   }
 
+  /**
+   * Sincroniza a camada de névoa de EXPLORAÇÃO (`fog-layer`, PR 2)
+   * com a decisão de `explorationFogOpacity(state)` (PR 19): na
+   * visão do jogador ela some enquanto a névoa de visão está
+   * ligada (o FOV dinâmico já cobre o mapa) e volta quando a
+   * névoa desliga. Sem mapa ou sem a camada, sai sem efeito.
+   * Chamado ao ligar/desligar a névoa de visão; a troca de
+   * vista (`applyViewModeUI`, seção 11) e a criação da camada
+   * (`map/map.js`) usam a mesma função pura.
+   */
+  function applyExplorationFogLayer() {
+    if (!runtime.mapLoaded) return;
+    const map = runtime.map;
+    if (!map || !map.getLayer("fog-layer")) return;
+    map.setPaintProperty(
+      "fog-layer",
+      "fill-extrusion-opacity",
+      explorationFogOpacity(state),
+    );
+  }
+
   function refreshVisionFog() {
     if (!runtime.mapLoaded) return;
     const map = runtime.map;
@@ -321,6 +491,7 @@ export function createVisionFog({
     chk.addEventListener("change", (e) => {
       state.visionFog.on = e.target.checked;
       syncVisionFogUI();
+      applyExplorationFogLayer(); // PR 19: a névoa de exploração some/volta junto
       drawVisionFogSoon();
       persistState();
     });
@@ -339,11 +510,15 @@ export function createVisionFog({
     VF_HEIGHT,
     VF_COLOR,
     vfStrength,
-    visionRadiusMeters,
+    visionRadiusMeters: visionRadiusMetersBound,
+    isDynamicFov: () => isDynamicFov(state),
+    fovRangeMeters: () => fovRangeMeters(state),
+    explorationFogOpacity: () => explorationFogOpacity(state),
     collectVisionLights: collectLights,
     visionFogGeoJSON: visionFogGeoJSONBound,
     addVisionFogLayers,
     applyVisionFogStrength,
+    applyExplorationFogLayer,
     refreshVisionFog,
     drawVisionFogSoon,
     syncVisionFogUI,
