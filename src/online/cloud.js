@@ -1,0 +1,1242 @@
+/**
+ * Xandre — src/online/cloud.js
+ * PR 10 (Online/Firebase — seção 12e de `mapa3d.js`, linhas 6460–7336)
+ *
+ * O online do mapa, extraído VERBATIM da seção 12e: conta com
+ * e-mail/senha ou Google (Firebase Auth), sala por código
+ * (Realtime Database em `rooms/{código}`), mestre publica
+ * estado/câmera/carros, jogadores entram com nome + código e
+ * ganham número de telefone fictício e celular próprio
+ * (galeria, contatos, chat, ligações com voz WebRTC).
+ * Sem Firebase configurado, tudo continua funcionando só
+ * localmente — como no original.
+ *
+ * Estrutura em `rooms/{código}` (ver `GUIA_FIREBASE.md`):
+ * meta, state, cam, cars, images, players, phones, phoneData,
+ * numbers, requests, chats, inbox, calls. Índice "minhas
+ * salas" em `userRooms/{uid}/{código}` (usado pelo painel).
+ *
+ * Injeção (padrão dos PRs 1–9): `document`, `window`,
+ * `location`, `localStorage`, `setTimeout`/`clearTimeout`,
+ * `navigator`, o `RTCPeerConnection`, o Firebase
+ * (`hooks.firebaseGlobal` = `window.firebase`,
+ * `hooks.firebaseConfig` = `window.JOJO_FIREBASE`) e as
+ * dependências (`deps.sync` = seção 12b, `deps.phone` =
+ * seção 12c) vêm de `hooks`/`deps`. Em Node sem injeção,
+ * as funções que precisam do DOM/Firebase saem sem efeito
+ * em vez de lançar — mesma divergência intencional do PR 1.
+ *
+ * O que era global virou argumento/closure de
+ * `createCloud({ state, geo, region, runtime, env, hooks, deps, storage })`:
+ * - `cloud` (o objeto de estado: `db`, `auth`, `user`, `uid`,
+ *   `room`, `master`, `number`, `players`, `phones`, ...) é o
+ *   valor de retorno: o `main.js` o coloca em `boxes.cloud` e
+ *   `hooks.cloud` delega para ele — é o MESMO objeto que o
+ *   `sync` (PR 7, `hooks.cloud.{room,master}`) e o celular
+ *   (PR 8, `hooks.cloud.{number,uid,savePhone,...}`) leem.
+ *   Todas as funções da seção viram métodos dele, para que o
+ *   celular e o sync possam chamá-las sem importar o módulo.
+ * - `CLOUD_OK` é `env.cloudOk` (PR 1, `resolveEnv`); `FB` é
+ *   `hooks.firebaseConfig`; `ROOM_PARAM` é `env.roomParam`;
+ *   `PARAMS` é `new URLSearchParams(location.search)`;
+ *   `PLAYERS_ONLINE` é `env.playersOnline`.
+ * - `broadcastStateNow`/`sendCam` e
+ *   `applyRemoteState`/`applyRemoteCam`/`applyRemoteCars` são
+ *   lidos de `deps.sync` NA HORA DA CHAMADA (o sync é criado
+ *   antes do cloud no `main.js`, mas o celular também pode
+ *   existir sem ele em teste isolado — sem sync, o envio e
+ *   a aplicação remota são no-op, divergência documentada).
+ * - As funções do celular (`phoneFill`, `phoneSave`,
+ *   `phoneRender`, `phoneApplyHealth`, `phoneNotify`,
+ *   `phoneDead`, `ringStart`, `ringStop`, `callShow`,
+ *   `callClear`, `phoneAcceptRequest`, `phoneDeclineRequest`,
+ *   `contactByUid`, `contactStatus`) são lidas de
+ *   `deps.phone` NA HORA DA CHAMADA; o estado do celular
+ *   (`phone.data`, `phone.requests`, `phone.call`, ...) é
+ *   `deps.phone.phone`.
+ * - `phoneAcceptRequest`/`phoneDeclineRequest` (12e): a
+ *   parte do estado do celular já vivia no PR 8
+ *   (`phone.js`); aqui o `cloud` só completa a parte do
+ *   Firebase via `onRequestAccepted`/`onRequestDeclined`
+ *   (o `rref(...).update(...)` e o `cloudListenChat`),
+ *   chamados pelo celular — o efeito líquido é idêntico
+ *   ao original, sem duplicar a lógica de estado.
+ * - `rtc` (a ligação WebRTC ativa) e `callWatch` (o
+ *   observador de status da ligação) são closures; `getRtc()`
+ *   os expõe para os testes.
+ * - `cloudSetup` guarda a promessa única em `cloudSetupP`
+ *   (o original); `cloudThrottle` é o throttle por chave
+ *   do original (state 250 ms, cam 100 ms, cars 120 ms).
+ *
+ * SEGREDOS: este arquivo NÃO contém valores de config do
+ * Firebase — `firebase-config.js` não entra no delta e os
+ * testes usam valores falsos óbvios (`"test-api-key"`).
+ *
+ * Tempos originais, sem arredondar: throttle state 250 ms,
+ * cam 100 ms, cars 120 ms, imagens 200 ms, bateria 150 ms,
+ * ligação sem resposta 45.000 ms.
+ */
+
+"use strict";
+
+import { $, escapeHTML, clamp } from "../core/utils.js";
+
+/** Chave do localStorage com a última sala do jogador. */
+export const ONLINE_KEY = "jojo_vtt_online_v1";
+/** Chave do localStorage com a sala do mestre. */
+export const ROOM_KEY = "jojo_vtt_room_v1";
+/** STUN público do original (sinalização WebRTC). */
+export const RTC_CFG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }] };
+/** Throttle do envio de estado (original: 250 ms). */
+export const CLOUD_THROTTLE_STATE_MS = 250;
+/** Throttle do envio de câmera (original: 100 ms). */
+export const CLOUD_THROTTLE_CAM_MS = 100;
+/** Throttle do envio de carros (original: 120 ms). */
+export const CLOUD_THROTTLE_CARS_MS = 120;
+/** Throttle da aplicação de imagens (original: 200 ms). */
+export const CLOUD_THROTTLE_IMAGES_MS = 200;
+/** Throttle do controle de bateria do mestre (original: 150 ms). */
+export const CLOUD_THROTTLE_BATTERY_MS = 150;
+/** Ligação sem resposta: tempo até encerrar (original: 45.000 ms). */
+export const CALL_RING_TIMEOUT_MS = 45000;
+
+/** Mensagens de erro de login (verbatim, seção 12e). */
+export const AUTH_ERR = {
+  "auth/invalid-email": "E-mail inválido.",
+  "auth/missing-email": "Digite o e-mail.",
+  "auth/missing-password": "Digite a senha.",
+  "auth/weak-password": "Senha fraca: use pelo menos 6 caracteres.",
+  "auth/email-already-in-use": "Esse e-mail já tem conta. Use \"Entrar\".",
+  "auth/invalid-credential": "E-mail ou senha incorretos.",
+  "auth/wrong-password": "E-mail ou senha incorretos.",
+  "auth/user-not-found": "E-mail ou senha incorretos.",
+  "auth/too-many-requests": "Muitas tentativas. Espere um pouco e tente de novo.",
+  "auth/network-request-failed": "Sem conexão com a internet.",
+  "auth/popup-closed-by-user": "Login com o Google cancelado.",
+  "auth/cancelled-popup-request": "Login com o Google cancelado.",
+  "auth/popup-blocked": "O navegador bloqueou a janela do Google. Libere os pop-ups.",
+  "auth/unauthorized-domain": "Este endereço não está autorizado no Firebase (Authentication → Configurações → Domínios autorizados).",
+  "auth/operation-not-allowed": "Esse tipo de login não está ativado no Firebase (veja o guia, passo 2).",
+};
+
+/** Storage em memória (fallback para Node/testes; o navegador usa o localStorage real). */
+function memoryStorage() {
+  const data = new Map();
+  return {
+    getItem: (k) => (data.has(k) ? data.get(k) : null),
+    setItem: (k, v) => { data.set(k, String(v)); },
+    removeItem: (k) => { data.delete(k); },
+  };
+}
+
+/** Traduz um erro do Firebase Auth para português (verbatim). */
+export const authMsg = (err) => AUTH_ERR[err && err.code] || (err && err.message) || "Não foi possível entrar.";
+/** Chave de chat entre dois uids (ordem alfabética, verbatim). */
+export const chatId = (a, b) => [a, b].sort().join("_");
+/** Chave segura para o Firebase (verbatim): `.`, `#`, `$`, `[`, `]`, `/` viram `_`. */
+export const safeKey = (k) => String(k).replace(/[.#$\[\]\/]/g, "_");
+/** Código de sala: 6 caracteres sem letras confusas (verbatim). */
+export const randomCode = () => {
+  const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let c = "";
+  for (let i = 0; i < 6; i++) c += A[Math.floor(Math.random() * A.length)];
+  return c;
+};
+
+export function createCloud({ state, geo, region, runtime = {}, env = null, hooks = {}, deps = {}, storage = null } = {}) {
+  if (!state) {
+    throw new Error("createCloud({ state }): state é obrigatório.");
+  }
+
+  const doc =
+    hooks.document !== undefined
+      ? hooks.document
+      : typeof document !== "undefined"
+        ? document
+        : null;
+  const win =
+    hooks.window !== undefined
+      ? hooks.window
+      : typeof window !== "undefined"
+        ? window
+        : null;
+  const loc =
+    hooks.location !== undefined
+      ? hooks.location
+      : win && win.location
+        ? win.location
+        : typeof location !== "undefined"
+          ? location
+          : null;
+  const getEl = hooks.getEl || $;
+  const setTimeoutFn =
+    hooks.setTimeout || ((fn, ms) => setTimeout(fn, ms));
+  const clearTimeoutFn =
+    hooks.clearTimeout || ((id) => clearTimeout(id));
+  const warn = hooks.warn || ((...args) => console.warn(...args));
+  const notify =
+    hooks.notify || ((message, variant = "") => console.warn(`[toast ${variant}] ${message}`));
+  const openConfirm =
+    hooks.openConfirm || (() => undefined);
+  const nav =
+    hooks.navigator !== undefined
+      ? hooks.navigator
+      : win && win.navigator
+        ? win.navigator
+        : typeof navigator !== "undefined"
+          ? navigator
+          : null;
+  const firebaseGlobal =
+    hooks.firebaseGlobal !== undefined
+      ? hooks.firebaseGlobal
+      : win && win.firebase
+        ? win.firebase
+        : typeof globalThis !== "undefined" && globalThis.firebase
+          ? globalThis.firebase
+          : null;
+  const firebaseConfig =
+    hooks.firebaseConfig !== undefined
+      ? hooks.firebaseConfig
+      : win && win.JOJO_FIREBASE
+        ? win.JOJO_FIREBASE
+        : null;
+  const fb = firebaseConfig || {};
+  const cloudOk =
+    env && typeof env.cloudOk === "boolean"
+      ? env.cloudOk
+      : !!(fb.apiKey && fb.databaseURL && firebaseGlobal);
+  const roomParam =
+    env && typeof env.roomParam === "string" ? env.roomParam : "";
+  const params = new URLSearchParams(loc && loc.search ? loc.search : "");
+  const cloudStorage =
+    storage ||
+    hooks.storage ||
+    (typeof globalThis !== "undefined" && globalThis.localStorage
+      ? globalThis.localStorage
+      : memoryStorage());
+  const RTCPeerConnectionCtor =
+    hooks.RTCPeerConnection !== undefined
+      ? hooks.RTCPeerConnection
+      : win && win.RTCPeerConnection
+        ? win.RTCPeerConnection
+        : typeof RTCPeerConnection !== "undefined"
+          ? RTCPeerConnection
+          : null;
+
+  // Dependências lidas NA HORA DA CHAMADA (o `main.js` cria o
+  // sync e o celular antes do cloud, mas em teste isolado eles
+  // podem não existir — sem eles, envio/aplicação remota e as
+  // funções do celular são no-op, ver docs/PR10.md).
+  const getSync = () => deps.sync || null;
+  const getPhone = () => deps.phone || null;
+  const phoneObj = () => {
+    const p = getPhone();
+    return p ? p.phone : null;
+  };
+  const phoneFn = (name) => {
+    const p = getPhone();
+    return p && typeof p[name] === "function" ? p[name] : null;
+  };
+  // `fmtNumber`/`genNumber` vivem no celular (PR 8, `phone.js`) —
+  // o cloud os lê de `deps.phone`; sem celular (só em teste
+  // isolado), cai na fórmula verbatim do original.
+  const fmtNumber = (d) => {
+    const f = phoneFn("fmtNumber");
+    if (f) return f(d);
+    d = String(d || "").replace(/\D/g, "");
+    return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d;
+  };
+  const genNumber = () => {
+    const g = phoneFn("genNumber");
+    if (g) return g();
+    return "119" + String(Math.floor(Math.random() * 1e8)).padStart(8, "0");
+  };
+  const activeEl = () =>
+    doc && "activeElement" in doc
+      ? doc.activeElement
+      : typeof document !== "undefined"
+        ? document.activeElement
+        : null;
+
+  const cloud = {
+    db: null,
+    auth: null,
+    user: null,
+    ready: false,
+    uid: null,
+    room: null,
+    master: false,
+    name: "",
+    number: "",
+    images: {},
+    imgSig: {},
+    lastState: null,
+    players: {},
+    phones: {},
+    chatRefs: {},
+    throttles: {},
+    unsubs: [],
+  };
+
+  const rref = (path) => cloud.db.ref(`rooms/${cloud.room}/${path}`);
+  const accountLabel = () => (cloud.user ? cloud.user.displayName || cloud.user.email || "conta" : "");
+  function cloudSetUser(u) {
+    cloud.user = u || null;
+    cloud.uid = u ? u.uid : null;
+  }
+
+  // ---------- conta (login persistente) ----------
+  let cloudSetupP = null;
+  function cloudSetup() {
+    if (!cloudSetupP)
+      cloudSetupP = (async () => {
+        if (!cloudOk) throw new Error("Firebase não configurado");
+        if (!firebaseGlobal.apps.length) firebaseGlobal.initializeApp(firebaseConfig);
+        const auth = firebaseGlobal.auth();
+        try { await auth.setPersistence(firebaseGlobal.auth.Auth.Persistence.LOCAL); } catch (_) {}
+        cloud.db = firebaseGlobal.database();
+        // espera o Firebase restaurar o login salvo neste navegador
+        let user = await new Promise((res) => {
+          const off = auth.onAuthStateChanged((u) => {
+            off();
+            res(u);
+          });
+        });
+        // sessões anônimas da versão antiga não valem mais: exige conta
+        if (user && user.isAnonymous) {
+          try { await auth.signOut(); } catch (_) {}
+          user = null;
+        }
+        cloud.auth = auth;
+        cloudSetUser(user);
+        cloud.ready = true;
+        auth.onAuthStateChanged((u) => {
+          if (u && u.isAnonymous) return;
+          cloudSetUser(u);
+          renderOnlineUI();
+        });
+      })().catch((err) => {
+        cloudSetupP = null;
+        throw err;
+      });
+    return cloudSetupP;
+  }
+  async function cloudInit() {
+    await cloudSetup();
+    if (!cloud.uid) throw new Error("Faça login para continuar.");
+  }
+  async function authLogin(email, pass) {
+    await cloudSetup();
+    cloudSetUser((await cloud.auth.signInWithEmailAndPassword(email, pass)).user);
+  }
+  async function authSignup(email, pass) {
+    await cloudSetup();
+    cloudSetUser((await cloud.auth.createUserWithEmailAndPassword(email, pass)).user);
+  }
+  async function authGoogle() {
+    await cloudSetup();
+    cloudSetUser((await cloud.auth.signInWithPopup(new firebaseGlobal.auth.GoogleAuthProvider())).user);
+  }
+  async function authReset(email) {
+    await cloudSetup();
+    await cloud.auth.sendPasswordResetEmail(email);
+  }
+  async function authLogout() {
+    await cloudSetup();
+    cloudStop();
+    cloud.room = null;
+    cloud.master = false;
+    cloud.players = {};
+    cloud.phones = {};
+    await cloud.auth.signOut();
+    cloudSetUser(null);
+    renderOnlineUI();
+    renderGmPhones();
+  }
+
+  /** Formulário de login (e-mail/senha, criar conta, Google, esqueci a senha). Usado no mestre e na tela dos jogadores. */
+  function mountAuthForm(host, onDone) {
+    if (!host || host.dataset.mounted) return;
+    host.dataset.mounted = "1";
+    host.innerHTML = `<form class="auth-form" autocomplete="on">
+      <label>E-mail<input type="email" name="email" autocomplete="email" placeholder="voce@email.com" /></label>
+      <label>Senha<input type="password" name="password" autocomplete="current-password" placeholder="mínimo 6 caracteres" /></label>
+      <p class="auth-err" role="alert"></p>
+      <div class="auth-row">
+        <button type="submit" class="auth-btn primary">Entrar</button>
+        <button type="button" class="auth-btn" data-a="signup">Criar conta</button>
+      </div>
+      <button type="button" class="auth-btn" data-a="google">Entrar com o Google</button>
+      <button type="button" class="auth-link" data-a="reset">Esqueci a senha</button>
+    </form>`;
+    const form = host.querySelector("form"),
+      err = host.querySelector(".auth-err");
+    const email = () => form.elements.email.value.trim(),
+      pass = () => form.elements.password.value;
+    const busy = (b) => host.querySelectorAll("button").forEach((x) => (x.disabled = b));
+    const msg = (t, ok) => {
+      err.textContent = t || "";
+      err.classList.toggle("ok", !!ok);
+    };
+    const run = async (fn) => {
+      msg("");
+      busy(true);
+      try {
+        await fn();
+        form.elements.password.value = "";
+        if (onDone) onDone();
+      } catch (e) {
+        warn(e);
+        msg(authMsg(e));
+      }
+      busy(false);
+    };
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      run(() => authLogin(email(), pass()));
+    });
+    host.querySelector('[data-a="signup"]').addEventListener("click", () => run(() => authSignup(email(), pass())));
+    host.querySelector('[data-a="google"]').addEventListener("click", () => run(authGoogle));
+    host.querySelector('[data-a="reset"]').addEventListener("click", async () => {
+      if (!email()) return msg("Digite seu e-mail acima e clique de novo.");
+      try {
+        await authReset(email());
+        msg("Enviamos um e-mail para você redefinir a senha.", true);
+      } catch (e) {
+        msg(authMsg(e));
+      }
+    });
+  }
+  function cloudListen(ref, ev, fn) {
+    ref.on(ev, fn);
+    cloud.unsubs.push(() => ref.off(ev, fn));
+  }
+  function cloudStop() {
+    cloud.unsubs.forEach((f) => {
+      try { f(); } catch (_) {}
+    });
+    cloud.unsubs = [];
+    Object.values(cloud.chatRefs).forEach((f) => f());
+    cloud.chatRefs = {};
+  }
+  function cloudThrottle(key, ms, fn) {
+    const t = cloud.throttles[key] || (cloud.throttles[key] = { last: 0, timer: 0, fn: null });
+    t.fn = fn;
+    if (t.timer) return;
+    const wait = Math.max(0, ms - (Date.now() - t.last));
+    t.timer = setTimeoutFn(() => {
+      t.timer = 0;
+      t.last = Date.now();
+      t.fn();
+    }, wait);
+  }
+
+  // ---------- mestre ----------
+  async function cloudCreateRoom() {
+    await cloudInit();
+    let code = "";
+    for (let i = 0; i < 6; i++) {
+      code = randomCode();
+      const snap = await cloud.db.ref(`rooms/${code}/meta`).once("value");
+      if (!snap.exists()) break;
+    }
+    await cloud.db.ref(`rooms/${code}/meta`).set({ master: cloud.uid, created: Date.now() });
+    cloudStartMaster(code);
+  }
+  async function cloudResumeRoom() {
+    if (!cloudOk || cloud.room) return;
+    let code = "";
+    try { code = roomParam || cloudStorage.getItem(ROOM_KEY) || ""; } catch (_) {}
+    if (!code) return;
+    try {
+      await cloudSetup();
+      if (!cloud.uid) return; // sem login: espera a conta
+      const snap = await cloud.db.ref(`rooms/${code}/meta`).once("value");
+      if (snap.exists() && snap.val().master === cloud.uid) cloudStartMaster(code);
+    } catch (err) {
+      warn("Não foi possível retomar a sala:", err);
+    }
+  }
+  /** Índice "minhas salas" usado pelo painel (index.html). Falha em silêncio se a regra ainda não foi publicada. */
+  function cloudIndexRoom(code, data) {
+    try {
+      if (!cloud.db || !cloud.uid) return;
+      cloud.db.ref(`userRooms/${cloud.uid}/${code}`).update({ ...data, t: Date.now() }).catch(() => {});
+    } catch (_) {}
+  }
+  function cloudStartMaster(code) {
+    cloud.room = code;
+    cloud.master = true;
+    cloudIndexRoom(code, { role: "master" });
+    try { cloudStorage.setItem(ROOM_KEY, code); } catch (_) {}
+    cloudListen(rref("players"), "value", (snap) => {
+      cloud.players = snap.val() || {};
+      renderOnlineUI();
+    });
+    cloudListen(rref("phones"), "value", (snap) => {
+      cloud.phones = snap.val() || {};
+      renderGmPhones();
+    });
+    cloud.imgSig = {};
+    const s = getSync();
+    if (s) {
+      s.broadcastStateNow();
+      s.sendCam(false);
+    }
+    renderOnlineUI();
+  }
+  async function cloudCloseRoom() {
+    if (!cloud.room || !cloud.master) return;
+    const code = cloud.room;
+    cloudStop();
+    try { await cloud.db.ref(`rooms/${code}`).remove(); } catch (err) { warn(err); }
+    cloud.room = null;
+    cloud.master = false;
+    cloud.players = {};
+    cloud.phones = {};
+    try { cloudStorage.removeItem(ROOM_KEY); } catch (_) {}
+    try { cloud.db.ref(`userRooms/${cloud.uid}/${code}`).remove().catch(() => {}); } catch (_) {}
+    renderOnlineUI();
+    renderGmPhones();
+  }
+
+  function cloudSend(msg) {
+    if (!cloud.room || !cloud.master) return;
+    if (msg.t === "state") {
+      const payload = { ...msg.payload, tokens: (msg.payload.tokens || []).map((t) => ({ ...t })) };
+      for (const t of payload.tokens) {
+        if (typeof t.image === "string" && t.image.startsWith("data:")) {
+          const sig = `${t.image.length}:${t.image.slice(-32)}`;
+          if (cloud.imgSig[t.id] !== sig) {
+            cloud.imgSig[t.id] = sig;
+            rref(`images/${safeKey(t.id)}`).set(t.image).catch(() => {});
+          }
+          t.image = `@img:${t.id}`;
+        }
+      }
+      cloudThrottle("state", CLOUD_THROTTLE_STATE_MS, () =>
+        rref("state").set({ json: JSON.stringify(payload), camMode: msg.camMode || "free", n: Date.now() }).catch((e) => warn("state:", e)),
+      );
+    } else if (msg.t === "cam") {
+      cloudThrottle("cam", CLOUD_THROTTLE_CAM_MS, () =>
+        rref("cam").set({ cam: JSON.stringify(msg.cam), mode: msg.mode || "free", live: msg.live ? 1 : 0, n: Date.now() }).catch(() => {}),
+      );
+    } else if (msg.t === "cars" && msg.cars && msg.cars[0]) {
+      const c = msg.cars[0];
+      cloudThrottle("cars", CLOUD_THROTTLE_CARS_MS, () => rref("cars").set({ id: c.id, cx: c.cx, cy: c.cy, rot: c.rot, n: Date.now() }).catch(() => {}));
+    }
+  }
+
+  function roomLink() {
+    if (!loc || !loc.href) return "";
+    const u = new URL(loc.href);
+    u.search = `?view=players&room=${cloud.room}`;
+    u.hash = "";
+    return u.toString();
+  }
+
+  function renderOnlineUI() {
+    const box = getEl("room-box");
+    if (!box) return;
+    getEl("room-off").hidden = cloudOk;
+    const logged = !!cloud.uid;
+    const ah = getEl("auth-host");
+    ah.hidden = !cloudOk || !cloud.ready || logged;
+    if (!ah.hidden) mountAuthForm(ah, () => { renderOnlineUI(); cloudResumeRoom(); });
+    getEl("account-row").hidden = !cloudOk || !logged;
+    getEl("account-name").textContent = accountLabel();
+    getEl("btn-room-create").hidden = !cloudOk || !logged || !!cloud.room;
+    getEl("room-info").hidden = !cloud.room;
+    if (!cloud.room) return;
+    getEl("room-code").textContent = cloud.room;
+    const list = Object.entries(cloud.players);
+    getEl("room-players").innerHTML = list.length
+      ? list
+          .map(([uid, p]) => `<li><span class="dot ${p.online ? "on" : ""}"></span>${escapeHTML(p.name || "?")} <small>${escapeHTML(fmtNumber(p.number))}</small></li>`)
+          .join("")
+      : '<li class="hint">Ninguém entrou ainda.</li>';
+  }
+
+  function renderGmPhones() {
+    const box = getEl("gm-phones");
+    if (!box) return;
+    const list = Object.entries(cloud.players);
+    if (!cloud.room || !list.length) {
+      box.innerHTML = '<p class="hint" style="margin:0">Crie uma sala online e espere os jogadores entrarem para controlar os celulares.</p>';
+      return;
+    }
+    // não refaz a lista enquanto o mestre está mexendo num controle
+    const ae = activeEl();
+    if (ae && typeof box.contains === "function" && box.contains(ae) && ae.matches("input")) return;
+    box.innerHTML = list
+      .map(([uid, p]) => {
+        const ph = cloud.phones[uid] || { battery: 100, broken: false };
+        return `<div class="gm-phone" data-uid="${escapeHTML(uid)}">
+          <div class="gm-phone-head"><b>${escapeHTML(p.name || "?")}</b><small>${escapeHTML(fmtNumber(p.number))}</small><span class="gm-bat">${ph.battery}%</span></div>
+          <input type="range" min="0" max="100" step="1" value="${ph.battery}" data-bat />
+          <div class="row">
+            <button class="btn btn-sm" type="button" data-bat-set="0">0%</button>
+            <button class="btn btn-sm" type="button" data-bat-add="-10">-10</button>
+            <button class="btn btn-sm" type="button" data-bat-add="10">+10</button>
+            <button class="btn btn-sm" type="button" data-bat-set="100">100%</button>
+          </div>
+          <label class="check"><span>Celular quebrado (tela falhando)</span><input type="checkbox" data-broken ${ph.broken ? "checked" : ""} /></label>
+        </div>`;
+      })
+      .join("");
+  }
+  function gmSetPhone(uid, patch) {
+    if (!cloud.room || !cloud.master) return;
+    const cur = cloud.phones[uid] || { battery: 100, broken: false };
+    const next = { ...cur, ...patch };
+    next.battery = clamp(Math.round(Number(next.battery) || 0), 0, 100);
+    cloud.phones[uid] = next;
+    rref(`phones/${uid}`).update({ battery: next.battery, broken: !!next.broken }).catch(() => {});
+  }
+  function bindOnlineEvents() {
+    getEl("btn-room-create").addEventListener("click", () =>
+      cloudCreateRoom().catch((err) => {
+        warn(err);
+        notify(
+          err && /login/i.test(err.message || "")
+            ? err.message
+            : "Não foi possível criar a sala. Confira o firebase-config.js e as regras.",
+          "warn",
+        );
+      }),
+    );
+    getEl("btn-auth-out").addEventListener("click", () =>
+      authLogout().catch((err) => notify(authMsg(err), "warn")),
+    );
+    getEl("btn-room-close").addEventListener("click", () =>
+      openConfirm({
+        title: "Encerrar sala online?",
+        message: "Os jogadores serão desconectados e os dados da sala (celulares, conversas) serão apagados.",
+        confirmText: "Encerrar",
+        onConfirm: cloudCloseRoom,
+      }),
+    );
+    getEl("btn-room-copy").addEventListener("click", () => {
+      const link = roomLink();
+      if (nav && nav.clipboard) nav.clipboard.writeText(link).then(() => notify("Link da sala copiado.", "ok"), () => win.prompt("Link da sala:", link));
+      else if (win) win.prompt("Link da sala:", link);
+    });
+    const gp = getEl("gm-phones");
+    gp.addEventListener("input", (e) => {
+      const w = e.target.closest("[data-uid]");
+      if (w && e.target.matches("[data-bat]")) {
+        w.querySelector(".gm-bat").textContent = `${e.target.value}%`;
+        cloudThrottle(`bat-${w.dataset.uid}`, CLOUD_THROTTLE_BATTERY_MS, () => gmSetPhone(w.dataset.uid, { battery: Number(e.target.value) }));
+      }
+    });
+    gp.addEventListener("change", (e) => {
+      const w = e.target.closest("[data-uid]");
+      if (w && e.target.matches("[data-broken]")) gmSetPhone(w.dataset.uid, { broken: e.target.checked });
+    });
+    gp.addEventListener("click", (e) => {
+      const w = e.target.closest("[data-uid]");
+      if (!w) return;
+      const uid = w.dataset.uid;
+      const cur = (cloud.phones[uid] || { battery: 100 }).battery;
+      const set = e.target.closest("[data-bat-set]"),
+        add = e.target.closest("[data-bat-add]");
+      if (set) gmSetPhone(uid, { battery: Number(set.dataset.batSet) });
+      else if (add) gmSetPhone(uid, { battery: cur + Number(add.dataset.batAdd) });
+      else return;
+      box_refresh();
+    });
+    const box_refresh = () => {
+      const a = activeEl();
+      if (a && a.blur) a.blur();
+      renderGmPhones();
+    };
+    renderOnlineUI();
+    renderGmPhones();
+    if (cloudOk)
+      cloudSetup()
+        .then(() => {
+          renderOnlineUI();
+          return cloudResumeRoom();
+        })
+        .catch((err) => warn("Firebase:", err));
+  }
+
+  // ---------- jogador ----------
+  function joinError(msg) {
+    const e = getEl("join-err");
+    if (e) e.textContent = msg || "";
+  }
+  async function cloudJoin(code, name) {
+    code = String(code || "").trim().toUpperCase();
+    name = String(name || "").trim().slice(0, 24);
+    if (!name) throw new Error("Digite seu nome.");
+    if (code.length < 4) throw new Error("Digite o código da sala.");
+    await cloudInit();
+    const meta = await cloud.db.ref(`rooms/${code}/meta`).once("value");
+    if (!meta.exists()) throw new Error("Sala não encontrada.");
+    cloud.room = code;
+    cloud.master = false;
+    cloud.name = name;
+    // número fictício único (reaproveitado se o jogador voltar)
+    const me = await rref(`players/${cloud.uid}`).once("value");
+    let number = me.exists() && me.val().number;
+    if (!number) {
+      for (let i = 0; i < 12 && !number; i++) {
+        const n = genNumber();
+        const s = await rref(`numbers/${n}`).once("value");
+        if (!s.exists()) {
+          await rref(`numbers/${n}`).set(cloud.uid);
+          number = n;
+        }
+      }
+    }
+    if (!number) throw new Error("Não foi possível gerar um número. Tente de novo.");
+    cloud.number = number;
+    await rref(`players/${cloud.uid}`).update({ name, number, online: true, joined: Date.now() });
+    cloudIndexRoom(code, { role: "player", name });
+    rref(`players/${cloud.uid}/online`).onDisconnect().set(false);
+    const ph = await rref(`phones/${cloud.uid}`).once("value");
+    if (!ph.exists()) await rref(`phones/${cloud.uid}`).set({ battery: 100, broken: false });
+    try { cloudStorage.setItem(ONLINE_KEY, JSON.stringify({ room: code, name, uid: cloud.uid })); } catch (_) {}
+
+    // dados do celular
+    const pd = await rref(`phoneData/${cloud.uid}`).once("value");
+    const phoneFill = phoneFn("phoneFill");
+    if (pd.exists() && phoneFill) phoneFill(pd.val());
+    const ph2 = phoneObj();
+    if (ph2) ph2.requests = {};
+    for (const [n, c] of Object.entries((ph2 && ph2.data.contacts) || {})) {
+      cloudListenChat(n, c.uid);
+      if (c.status === "pending") cloudWatchRequest(n, c.uid);
+    }
+    cloudListen(rref(`requests/${cloud.uid}`), "value", (snap) => onRequests(snap.val() || {}));
+
+    // transmissão do mestre
+    cloudListen(rref("state"), "value", (snap) => onCloudState(snap.val()));
+    const onImg = (snap) => {
+      cloud.images[snap.key] = snap.val();
+      cloudThrottle("imgs", CLOUD_THROTTLE_IMAGES_MS, applyCloudState);
+    };
+    cloudListen(rref("images"), "child_added", onImg);
+    cloudListen(rref("images"), "child_changed", onImg);
+    cloudListen(rref("cam"), "value", (snap) => {
+      const v = snap.val();
+      if (!v) return;
+      try {
+        const s = getSync();
+        if (s) s.applyRemoteCam({ cam: JSON.parse(v.cam), mode: v.mode, live: !!v.live, smooth: true });
+      } catch (_) {}
+    });
+    cloudListen(rref("cars"), "value", (snap) => {
+      const v = snap.val();
+      const s = getSync();
+      if (v && s) s.applyRemoteCars({ cars: [v] });
+    });
+    cloudListen(rref(`phones/${cloud.uid}`), "value", (snap) => {
+      const v = snap.val();
+      if (!v) return;
+      const ph3 = phoneObj();
+      const phoneApplyHealth = phoneFn("phoneApplyHealth");
+      if (ph3) ph3.health = { battery: clamp(Number(v.battery) || 0, 0, 100), broken: !!v.broken };
+      if (phoneApplyHealth) phoneApplyHealth();
+    });
+    cloudListen(rref(`inbox/${cloud.uid}/call`), "value", (snap) => onIncomingCall(snap.val()));
+    const phoneRender = phoneFn("phoneRender");
+    if (phoneRender) phoneRender();
+    phoneMigrateContacts();
+  }
+
+  function onCloudState(val) {
+    if (!val || !val.json) return;
+    try {
+      cloud.lastState = { payload: JSON.parse(val.json), camMode: val.camMode || "free" };
+    } catch (_) {
+      return;
+    }
+    applyCloudState();
+  }
+  function applyCloudState() {
+    const ls = cloud.lastState;
+    if (!ls) return;
+    const payload = JSON.parse(JSON.stringify(ls.payload));
+    for (const t of payload.tokens || [])
+      if (typeof t.image === "string" && t.image.startsWith("@img:")) t.image = cloud.images[safeKey(t.image.slice(5))] || "";
+    const s = getSync();
+    if (s) s.applyRemoteState({ payload, camMode: ls.camMode });
+  }
+
+  function cloudSavePhone() {
+    if (!cloud.room || !cloud.uid) return;
+    const ph = phoneObj();
+    if (!ph) return;
+    const d = ph.data;
+    rref(`phoneData/${cloud.uid}`)
+      .set({ gallery: d.gallery.slice(0, 6), notes: d.notes || "", contacts: d.contacts || {} })
+      .catch((e) => warn("phoneData:", e));
+  }
+  async function cloudLookupNumber(digits) {
+    const s = await rref(`numbers/${digits}`).once("value");
+    return s.exists() ? s.val() : null;
+  }
+  async function cloudPlayerName(uid) {
+    const s = await rref(`players/${uid}/name`).once("value");
+    return s.exists() ? s.val() : "";
+  }
+
+  // ---------- pedidos de contato (o outro jogador precisa aceitar) ----------
+  /** Envia o pedido (uma vez só por par). Devolve o status atual: pending | accepted | declined. */
+  async function cloudSendRequest(peerUid) {
+    const ref = rref(`requests/${peerUid}/${cloud.uid}`);
+    const snap = await ref.once("value");
+    if (snap.exists()) return (snap.val() && snap.val().status) || "pending";
+    await ref.set({ status: "pending", number: cloud.number, t: Date.now() });
+    return "pending";
+  }
+  /** Quem pediu fica sabendo quando o outro aceita ou recusa. */
+  function cloudWatchRequest(digits, uid) {
+    const key = `req:${uid}`;
+    if (cloud.chatRefs[key]) return;
+    const ref = rref(`requests/${uid}/${cloud.uid}`);
+    const fn = (snap) => {
+      const v = snap.val();
+      const ph = phoneObj();
+      const c = ph && ph.data.contacts[digits];
+      if (!v || !c || !v.status || c.status === v.status) return;
+      const was = c.status;
+      c.status = v.status;
+      const phoneSave = phoneFn("phoneSave");
+      if (phoneSave) phoneSave();
+      if (v.status === "accepted" && was !== "accepted") {
+        notify(`${c.name} aceitou o seu contato.`, "ok");
+        const phoneNotify = phoneFn("phoneNotify");
+        if (phoneNotify) phoneNotify();
+      }
+      if (ph && ph.open) {
+        const phoneRender = phoneFn("phoneRender");
+        if (phoneRender) phoneRender();
+      }
+    };
+    ref.on("value", fn);
+    cloud.chatRefs[key] = () => ref.off("value", fn);
+  }
+  function onRequests(map) {
+    const ph = phoneObj();
+    const prev = (ph && ph.requests) || {};
+    if (ph) ph.requests = map;
+    let fresh = false;
+    for (const [uid, r] of Object.entries(map)) {
+      if (!r || !r.number || r.status !== "pending") continue;
+      const n = String(r.number);
+      const mine = ph && ph.data.contacts[n];
+      if (mine && mine.uid === uid && mine.status !== "declined") {
+        phoneAcceptRequest(uid, ""); // os dois se adicionaram: aceita sozinho
+        continue;
+      }
+      cloudListenChat(n, uid); // para mostrar o que a pessoa já mandou
+      if (!prev[uid] || prev[uid].status !== "pending") fresh = true;
+    }
+    if (fresh) {
+      const phoneNotify = phoneFn("phoneNotify");
+      if (phoneNotify) phoneNotify();
+    }
+    if (ph && ph.open && (ph.view === "zap" || ph.view === "home")) {
+      const phoneRender = phoneFn("phoneRender");
+      if (phoneRender) phoneRender();
+    }
+  }
+  // Parte do Firebase de `phoneAcceptRequest` / `phoneDeclineRequest`
+  // (a parte do estado do celular já vive no PR 8, em `phone.js`, e
+  // chama estes ganchos via `hooks.cloud.onRequestAccepted` /
+  // `onRequestDeclined` — ver o cabeçalho).
+  function onRequestAccepted(uid) {
+    const ph = phoneObj();
+    const r = ph && ph.requests[uid];
+    if (!r) return;
+    const n = String(r.number);
+    cloudListenChat(n, uid);
+    rref(`requests/${cloud.uid}/${uid}`).update({ status: "accepted" }).catch((e) => warn("requests:", e));
+  }
+  function onRequestDeclined(uid) {
+    rref(`requests/${cloud.uid}/${uid}`).update({ status: "declined" }).catch((e) => warn("requests:", e));
+  }
+  function phoneAcceptRequest(uid, name) {
+    const p = getPhone();
+    if (p) return p.phoneAcceptRequest(uid, name);
+  }
+  function phoneDeclineRequest(uid) {
+    const p = getPhone();
+    if (p) return p.phoneDeclineRequest(uid);
+  }
+  /** Contatos criados antes dos pedidos existirem (sem status) viram pedidos agora. */
+  async function phoneMigrateContacts() {
+    const ph = phoneObj();
+    let changed = false;
+    for (const [n, c] of Object.entries((ph && ph.data.contacts) || {})) {
+      if (c.status) continue;
+      try {
+        c.status = await cloudSendRequest(c.uid);
+        changed = true;
+        if (c.status === "pending") cloudWatchRequest(n, c.uid);
+      } catch (e) {
+        warn("migração de contato:", e);
+      }
+    }
+    if (changed) {
+      const phoneSave = phoneFn("phoneSave");
+      if (phoneSave) phoneSave();
+      if (ph && ph.open) {
+        const phoneRender = phoneFn("phoneRender");
+        if (phoneRender) phoneRender();
+      }
+    }
+  }
+  function cloudListenChat(digits, otherUid) {
+    if (cloud.chatRefs[digits]) return;
+    const ref = rref(`chats/${chatId(cloud.uid, otherUid)}`).limitToLast(100);
+    const ph = phoneObj();
+    if (ph) ph.cloudChats[digits] = [];
+    const fn = (snap) => {
+      const m = snap.val();
+      if (!m) return;
+      const ph2 = phoneObj();
+      if (ph2) ph2.cloudChats[digits].push(m);
+      if (m.from !== cloud.uid) {
+        const phoneNotify = phoneFn("phoneNotify");
+        if (phoneNotify) phoneNotify();
+      }
+      if (ph2 && ph2.open && (ph2.view === "zap" || (ph2.view === "chat" && ph2.arg === digits))) {
+        const phoneRender = phoneFn("phoneRender");
+        if (phoneRender) phoneRender();
+      }
+    };
+    ref.on("child_added", fn);
+    cloud.chatRefs[digits] = () => ref.off("child_added", fn);
+  }
+  function cloudSendChat(otherUid, text) {
+    const p = getPhone();
+    const known = p ? p.contactByUid(otherUid) : null;
+    if (known && p.contactStatus(known[1]) === "declined") return;
+    rref(`chats/${chatId(cloud.uid, otherUid)}`).push({ from: cloud.uid, text, t: Date.now() }).catch(() => {});
+  }
+
+  // ---------- ligações (sinalização no Firebase, voz por WebRTC) ----------
+  let rtc = null;
+  function rtcCleanup() {
+    if (!rtc) return;
+    try { rtc.pc && rtc.pc.close(); } catch (_) {}
+    try { rtc.local && rtc.local.getTracks().forEach((t) => t.stop()); } catch (_) {}
+    rtc.unsubs.forEach((f) => { try { f(); } catch (_) {} });
+    rtc = null;
+    const a = getEl("ph-remote-audio");
+    if (a) a.srcObject = null;
+  }
+  async function rtcStart(role, id) {
+    if (!RTCPeerConnectionCtor) throw new Error("WebRTC indisponível neste ambiente.");
+    if (!nav || !nav.mediaDevices || typeof nav.mediaDevices.getUserMedia !== "function")
+      throw new Error("Microfone indisponível neste ambiente.");
+    rtcCleanup();
+    rtc = { pc: null, local: null, unsubs: [], pending: [], haveRemote: false };
+    const pc = new RTCPeerConnectionCtor(RTC_CFG);
+    rtc.pc = pc;
+    rtc.local = await nav.mediaDevices.getUserMedia({ audio: true });
+    rtc.local.getTracks().forEach((t) => pc.addTrack(t, rtc.local));
+    pc.ontrack = (e) => {
+      const a = getEl("ph-remote-audio");
+      if (!a) return;
+      a.srcObject = e.streams[0];
+      const p = a.play();
+      if (p && p.catch) p.catch(() => {});
+    };
+    pc.onicecandidate = (e) => {
+      if (e.candidate) rref(`calls/${id}/ice_${role}`).push(JSON.stringify(e.candidate));
+    };
+    const other = role === "caller" ? "callee" : "caller";
+    const iceRef = rref(`calls/${id}/ice_${other}`);
+    const onIce = (snap) => {
+      try {
+        const c = JSON.parse(snap.val());
+        if (rtc && rtc.haveRemote) pc.addIceCandidate(c).catch(() => {});
+        else if (rtc) rtc.pending.push(c);
+      } catch (_) {}
+    };
+    iceRef.on("child_added", onIce);
+    rtc.unsubs.push(() => iceRef.off("child_added", onIce));
+    const flush = () => {
+      rtc.haveRemote = true;
+      rtc.pending.splice(0).forEach((c) => pc.addIceCandidate(c).catch(() => {}));
+    };
+    if (role === "caller") {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await rref(`calls/${id}/offer`).set(JSON.stringify(offer));
+      const aRef = rref(`calls/${id}/answer`);
+      const onAns = async (snap) => {
+        if (!snap.exists() || !rtc || rtc.haveRemote) return;
+        await pc.setRemoteDescription(JSON.parse(snap.val()));
+        flush();
+      };
+      aRef.on("value", onAns);
+      rtc.unsubs.push(() => aRef.off("value", onAns));
+    } else {
+      const oRef = rref(`calls/${id}/offer`);
+      const onOffer = async (snap) => {
+        if (!snap.exists() || !rtc || rtc.haveRemote) return;
+        await pc.setRemoteDescription(JSON.parse(snap.val()));
+        flush();
+        const ans = await pc.createAnswer();
+        await pc.setLocalDescription(ans);
+        await rref(`calls/${id}/answer`).set(JSON.stringify(ans));
+      };
+      oRef.on("value", onOffer);
+      rtc.unsubs.push(() => oRef.off("value", onOffer));
+    }
+  }
+
+  let callWatch = null;
+  function watchCall(id) {
+    if (callWatch) callWatch();
+    const ref = rref(`calls/${id}/status`);
+    const fn = (snap) => {
+      const st = snap.val();
+      const ph = phoneObj();
+      const c = ph && ph.call;
+      if (!c || c.id !== id) return;
+      if (st === "active" && c.status !== "active") {
+        c.status = "active";
+        c.startedAt = Date.now();
+        const ringStop = phoneFn("ringStop");
+        if (ringStop) ringStop();
+        rtcStart(c.role, id).catch((err) => {
+          warn("Voz indisponível:", err);
+          notify("Não foi possível abrir o microfone. O chat continua funcionando.", "warn");
+        });
+        const phoneRender = phoneFn("phoneRender");
+        if (phoneRender) phoneRender();
+      } else if (st === "ended" || st === "rejected") {
+        notify(st === "rejected" ? "Ligação recusada." : "Ligação encerrada.");
+        callFinish(false);
+      }
+    };
+    ref.on("value", fn);
+    callWatch = () => ref.off("value", fn);
+  }
+  function callFinish(write) {
+    const ph = phoneObj();
+    const c = ph && ph.call;
+    if (callWatch) callWatch();
+    callWatch = null;
+    rtcCleanup();
+    if (c && c.id && write) {
+      rref(`calls/${c.id}/status`).set(write).catch(() => {});
+      rref(`inbox/${c.role === "caller" ? c.peer : cloud.uid}/call`).remove().catch(() => {});
+    }
+    const callClear = phoneFn("callClear");
+    if (callClear) callClear();
+  }
+  function cloudCallStart(peerUid, name) {
+    const ph = phoneObj();
+    if (!ph || ph.call) return;
+    const id = rref("calls").push().key;
+    ph.call = { id, role: "caller", peer: peerUid, name, status: "calling" };
+    rref(`calls/${id}`).set({ from: cloud.uid, to: peerUid, fromName: cloud.name, status: "ringing", n: Date.now() });
+    rref(`inbox/${peerUid}/call`).set({ id, from: cloud.uid, fromName: cloud.name });
+    watchCall(id);
+    const ringStart = phoneFn("ringStart");
+    if (ringStart) ringStart();
+    const callShow = phoneFn("callShow");
+    if (callShow) callShow();
+    setTimeoutFn(() => {
+      const ph2 = phoneObj();
+      if (ph2 && ph2.call && ph2.call.id === id && ph2.call.status === "calling") cloudCallEnd("ended");
+    }, CALL_RING_TIMEOUT_MS);
+  }
+  function onIncomingCall(v) {
+    if (!v || !v.id) return;
+    const ph = phoneObj();
+    if (!ph || ph.call) return;
+    const phoneDead = phoneFn("phoneDead");
+    if (phoneDead && phoneDead()) {
+      rref(`calls/${v.id}/status`).set("rejected").catch(() => {});
+      rref(`inbox/${cloud.uid}/call`).remove().catch(() => {});
+      return;
+    }
+    const p = getPhone();
+    const known = p ? p.contactByUid(v.from) : null;
+    if (!known || p.contactStatus(known[1]) !== "accepted") {
+      // só toca para quem está nos seus contatos
+      rref(`calls/${v.id}/status`).set("rejected").catch(() => {});
+      rref(`inbox/${cloud.uid}/call`).remove().catch(() => {});
+      return;
+    }
+    ph.call = { id: v.id, role: "callee", peer: v.from, name: known[1].name || v.fromName || "Número desconhecido", status: "ringing" };
+    watchCall(v.id);
+    const ringStart = phoneFn("ringStart");
+    if (ringStart) ringStart();
+    const callShow = phoneFn("callShow");
+    if (callShow) callShow();
+  }
+  function cloudCallAccept() {
+    const ph = phoneObj();
+    const c = ph && ph.call;
+    if (!c || c.role !== "callee") return;
+    const ringStop = phoneFn("ringStop");
+    if (ringStop) ringStop();
+    rref(`calls/${c.id}/status`).set("active").catch(() => {});
+    rref(`inbox/${cloud.uid}/call`).remove().catch(() => {});
+  }
+  function cloudCallEnd(status) {
+    callFinish(status || "ended");
+  }
+
+  async function cloudPlayerBoot() {
+    const form = getEl("join-form"),
+      name = getEl("join-name"),
+      room = getEl("join-room"),
+      authCard = getEl("join-auth-card");
+    if (!form) return;
+    const urlRoom = (params.get("room") || "").toUpperCase();
+    getEl("join-screen").hidden = false;
+    try {
+      await cloudSetup();
+    } catch (err) {
+      warn(err);
+      authCard.hidden = false;
+      getEl("join-auth").innerHTML = '<p class="auth-err">Não foi possível conectar ao Firebase. Confira o firebase-config.js.</p>';
+      return;
+    }
+    const savedFor = () => {
+      let saved = null;
+      try { saved = JSON.parse(cloudStorage.getItem(ONLINE_KEY) || "null"); } catch (_) {}
+      return saved && saved.uid === cloud.uid ? saved : null; // só vale para a mesma conta
+    };
+    const showStep = () => {
+      const logged = !!cloud.uid;
+      authCard.hidden = logged;
+      form.hidden = !logged;
+      if (!logged) return;
+      getEl("join-who").textContent = accountLabel();
+      const saved = savedFor();
+      const fallback = (cloud.user.displayName || (cloud.user.email || "").split("@")[0] || "").slice(0, 24);
+      if (!name.value) name.value = (saved && saved.name) || fallback;
+      if (!room.value) room.value = urlRoom || (saved && saved.room) || "";
+    };
+    const go = async () => {
+      joinError("");
+      getEl("join-btn").disabled = true;
+      try {
+        await cloudJoin(room.value, name.value);
+        getEl("join-screen").hidden = true;
+      } catch (err) {
+        warn(err);
+        joinError(err && err.message ? err.message : "Não foi possível entrar.");
+        cloudStop();
+        cloud.room = null;
+      }
+      getEl("join-btn").disabled = false;
+    };
+    const tryAuto = () => {
+      const saved = savedFor();
+      if (saved && saved.name && saved.room && (!urlRoom || urlRoom === saved.room)) {
+        name.value = saved.name;
+        room.value = saved.room;
+        go(); // volta direto para a mesa, com o mesmo perfil
+      }
+    };
+    mountAuthForm(getEl("join-auth"), () => {
+      showStep();
+      tryAuto();
+    });
+    getEl("join-logout").addEventListener("click", async () => {
+      try { await authLogout(); } catch (_) {}
+      name.value = "";
+      joinError("");
+      showStep();
+    });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      go();
+    });
+    showStep();
+    if (cloud.uid) tryAuto();
+  }
+
+  // --- retorno: o próprio objeto `cloud` (estado + métodos) --------
+  // O `main.js` o coloca em `boxes.cloud` e `hooks.cloud` delega
+  // para ele; o sync lê `cloud.room`/`cloud.master` e o celular
+  // lê `cloud.number`/`cloud.uid` e os adaptadores `savePhone`,
+  // `lookupNumber`, `playerName`, `sendRequest`, `listenChat`,
+  // `watchRequest`, `sendChat`, `callStart`, `callAccept`,
+  // `callEnd`, `onRequestAccepted`, `onRequestDeclined` (PR 8).
+  Object.assign(cloud, {
+    authMsg,
+    accountLabel,
+    cloudSetUser,
+    cloudSetup,
+    cloudInit,
+    authLogin,
+    authSignup,
+    authGoogle,
+    authReset,
+    authLogout,
+    mountAuthForm,
+    cloudListen,
+    cloudStop,
+    cloudThrottle,
+    cloudCreateRoom,
+    cloudResumeRoom,
+    cloudIndexRoom,
+    cloudStartMaster,
+    cloudCloseRoom,
+    cloudSend,
+    roomLink,
+    renderOnlineUI,
+    renderGmPhones,
+    gmSetPhone,
+    bindOnlineEvents,
+    joinError,
+    cloudJoin,
+    onCloudState,
+    applyCloudState,
+    cloudSavePhone,
+    cloudLookupNumber,
+    cloudPlayerName,
+    chatId,
+    cloudSendRequest,
+    cloudWatchRequest,
+    onRequests,
+    phoneAcceptRequest,
+    phoneDeclineRequest,
+    phoneMigrateContacts,
+    cloudListenChat,
+    cloudSendChat,
+    rtcCleanup,
+    rtcStart,
+    watchCall,
+    callFinish,
+    cloudCallStart,
+    onIncomingCall,
+    cloudCallAccept,
+    cloudCallEnd,
+    cloudPlayerBoot,
+    // --- adaptadores do celular (PR 8) ---
+    savePhone: cloudSavePhone,
+    lookupNumber: cloudLookupNumber,
+    playerName: cloudPlayerName,
+    sendRequest: cloudSendRequest,
+    listenChat: cloudListenChat,
+    watchRequest: cloudWatchRequest,
+    sendChat: cloudSendChat,
+    callStart: cloudCallStart,
+    callAccept: cloudCallAccept,
+    callEnd: cloudCallEnd,
+    onRequestAccepted,
+    onRequestDeclined,
+    // --- para os testes ---
+    getRtc: () => rtc,
+    getCloudOk: () => cloudOk,
+    getCloudSetupPromise: () => cloudSetupP,
+  });
+  return cloud;
+}
+
+export default createCloud;

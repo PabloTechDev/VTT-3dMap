@@ -24,6 +24,15 @@
  * hooks `futureHooks.*` só são usados se a névoa não existir,
  * o que não acontece no app montado).
  *
+ * Atualização do PR 10: o online (seção 12e) agora é real —
+ * `createCloud()` é criado aqui e `hooks.cloud` /
+ * `cloudSend` / `bindOnlineEvents` / `cloudPlayerBoot`
+ * delegam para `boxes.cloud` (os hooks `futureHooks.*` só
+ * são usados se o cloud não existir, o que não acontece no
+ * app montado). Com isso, o sync (PR 7) passa a enviar pela
+ * nuvem quando há sala e o celular (PR 8) passa a usar o
+ * Firebase de verdade, sem nenhuma mudança neles.
+ *
  * `createApp(ctx)` é testável e NÃO toca no DOM real sem um
  * `ctx` injetado: `document`, `window`, `location`,
  * `localStorage`, `MapLibre`, `BroadcastChannel`,
@@ -54,11 +63,12 @@
  *    `vehicles` → `tokens` → `pins` → `gizmo` → `build` →
  *    `initiative` → `minimap` → `wind` → `hover` → `chrome` →
  *    `toasts` → `dialogs` → `tokenList` → `events`;
- * 6. `camera` → `mapApp` (PR 7) → `phone` (PR 8).
+ * 6. `camera` → `mapApp` (PR 7) → `phone` (PR 8) → `cloud` (PR 10).
  *
- * O que AINDA NÃO está ligado (hooks no-op, ver docs/PR7.md):
- * - 12e online/Firebase: `cloud`, `cloudSend`,
- *   `cloudPlayerBoot`, `bindOnlineEvents`.
+ * O que AINDA NÃO está ligado (ver docs/PR7.md): nada — a
+ * seção 12e era o último pedaço do `mapa3d.js` e agora é
+ * real. Falta só a INTEGRAÇÃO (PR 11): o `mapa3d.html`
+ * passar a carregar este `main.js`.
  * O celular (12c) foi ligado no PR 8: `hooks.initPhone` /
  * `phoneToggle` / `phoneEscape` delegam para o `phone` real.
  * A névoa de visão (12d) foi ligada no PR 9:
@@ -69,7 +79,7 @@
  * INTEGRAÇÃO: o `mapa3d.html` atual continua carregando o
  * `mapa3d.js` antigo — este PR NÃO muda o HTML e NÃO integra
  * o novo `main.js` ao mapa ainda. A integração é o próximo
- * passo, depois dos PRs 8+ (celular, névoa de visão, online).
+ * passo, o PR 11.
  */
 
 "use strict";
@@ -100,6 +110,7 @@ import { createMapApp } from "./map/map.js";
 import { createCamera } from "./camera/camera.js";
 import { createSync } from "./camera/sync.js";
 import { createPhone } from "./phone/phone.js";
+import { createCloud } from "./online/cloud.js";
 
 /**
  * Monta o app. `ctx` (tudo opcional, exceto quando o teste
@@ -114,9 +125,12 @@ import { createPhone } from "./phone/phone.js";
  * - `BroadcastChannel` (canal entre abas);
  * - `setTimeout`, `setInterval`, `requestAnimationFrame`,
  *   `cancelAnimationFrame`, `now`;
- * - `hooks`: hooks futuros (12e) — `bindOnlineEvents`,
- *   `cloudPlayerBoot`, `cloud`, `cloudSend`, `warn`, `notify`
- *   (fallback quando não há `toasts`). A névoa de visão (12d)
+ * - `hooks`: hooks futuros — `warn`, `notify` (fallback
+ *   quando não há `toasts`). O online (12e) é real desde o
+ *   PR 10: os hooks `cloud` / `cloudSend` /
+ *   `bindOnlineEvents` / `cloudPlayerBoot` delegam para o
+ *   `cloud` criado aqui (os `futureHooks.*` só são usados
+ *   se o cloud não existir). A névoa de visão (12d)
  *   é real desde o PR 9: os hooks `addVisionFogLayers` /
  *   `drawVisionFogSoon` / `applyVisionFogStrength` /
  *   `syncVisionFogUI` / `bindVisionFogEvents` delegam para o
@@ -323,11 +337,40 @@ export function createApp(ctx = {}) {
       if (typeof futureHooks.bindVisionFogEvents === "function")
         return futureHooks.bindVisionFogEvents();
     },
-    // --- hooks futuros (12e): no-op por padrão ---
-    bindOnlineEvents: futureHooks.bindOnlineEvents || (() => {}),
-    cloudPlayerBoot: futureHooks.cloudPlayerBoot || (() => {}),
-    cloud: futureHooks.cloud || null,
-    cloudSend: futureHooks.cloudSend || null,
+    // --- online (12e, PR 10): delega para o cloud real ---
+    // `cloud` é um getter (como `map`): o sync (PR 7) e o
+    // celular (PR 8) leem `hooks.cloud` a cada chamada e
+    // sempre veem o cloud atual, mesmo tendo sido criados
+    // antes dele.
+    get cloud() {
+      return boxes.cloud || futureHooks.cloud || null;
+    },
+    cloudSend: (msg) => {
+      if (boxes.cloud) return boxes.cloud.cloudSend(msg);
+      if (typeof futureHooks.cloudSend === "function") return futureHooks.cloudSend(msg);
+    },
+    bindOnlineEvents: () => {
+      if (boxes.cloud) return boxes.cloud.bindOnlineEvents();
+      if (typeof futureHooks.bindOnlineEvents === "function") return futureHooks.bindOnlineEvents();
+    },
+    cloudPlayerBoot: () => {
+      if (boxes.cloud) return boxes.cloud.cloudPlayerBoot();
+      if (typeof futureHooks.cloudPlayerBoot === "function") return futureHooks.cloudPlayerBoot();
+    },
+    // Firebase: os mesmos valores usados para resolver o `env`
+    // (o cloud lê `hooks.firebaseConfig`/`hooks.firebaseGlobal`).
+    firebaseConfig:
+      ctx.firebaseConfig !== undefined
+        ? ctx.firebaseConfig
+        : win && win.JOJO_FIREBASE
+          ? win.JOJO_FIREBASE
+          : null,
+    firebaseGlobal:
+      ctx.firebaseGlobal !== undefined
+        ? ctx.firebaseGlobal
+        : win && win.firebase
+          ? win.firebase
+          : null,
     // O mapa nasce depois do `initMap()`; quem lê `hooks.map`
     // sempre vê o mapa atual (mesmo padrão do PR 5).
     get map() {
@@ -417,6 +460,15 @@ export function createApp(ctx = {}) {
   const phone = createPhone({ state, runtime, env, hooks, storage });
   boxes.phone = phone;
 
+  // O online usa o mesmo storage (chaves próprias,
+  // `ONLINE_KEY`/`ROOM_KEY`, nunca o save) e lê o sync e o
+  // celular de `boxes` na hora da chamada — por isso é criado
+  // depois dos dois. Sem Firebase configurado, o cloud monta
+  // do mesmo jeito e `cloudSetup()` lança "Firebase não
+  // configurado" só quando chamado, como no original.
+  const cloud = createCloud({ state, geo, region, runtime, env, hooks, deps: boxes, storage });
+  boxes.cloud = cloud;
+
   // --- bootstrap (seção 13, ordem INVARIANTE) ---
   function bootstrapPlayers() {
     if (doc) {
@@ -435,7 +487,7 @@ export function createApp(ctx = {}) {
     setIntervalFn(vehicles.tickSmoke, 100);
     mapApp.initMap();
     hooks.initPhone(); // 12c — celular real desde o PR 8
-    if (env.playersOnline) hooks.cloudPlayerBoot(); // 12e — hook no-op até o PR do online
+    if (env.playersOnline) hooks.cloudPlayerBoot(); // 12e — cloud real desde o PR 10
     else if (runtime.syncChan) {
       runtime.syncChan.onmessage = sync.onSyncMessage;
       runtime.syncChan.postMessage({ t: "hello" }); // pede o estado atual ao mestre
@@ -509,6 +561,7 @@ export function createApp(ctx = {}) {
     camera,
     mapApp,
     phone,
+    cloud,
     bootstrap,
     bootstrapPlayers,
   };
