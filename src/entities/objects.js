@@ -24,6 +24,14 @@
  * de verdade (ver o teste de integração em
  * `tests/entities.test.mjs`).
  *
+ * PR 20: `fireFeatures()` (chama da fogueira), `palmParts()`
+ * (pontas das folhas) e `grassParts()` (matos) foram refeitos
+ * — ver `docs/PR20.md` — e entram as peças das 5 estruturas
+ * novas do PR 20 (`lojaParts`, `sobradoParts`,
+ * `quiosqueParts`, `pontoDeOnibusParts`, `caixaDaguaParts`).
+ * Os demais modelos (poste, árvore, prédio, veículos, muro,
+ * cabana, rocha) continuam VERBATIM da seção 5a.
+ *
  * Nada aqui toca no DOM ou no mapa: são funções puras (ou quase
  * puras — `newObjId()` usa `Date.now()`/`Math.random()`, como o
  * original). `tickFire()` é a única que fala com o mapa, e o faz
@@ -181,7 +189,7 @@ export function ellipsePts(rx, ry, n = 20, off = 0) {
 }
 export function localRing(d) {
   const { hx, hy, fx, fy } = d;
-  if (d.type === "rect" || d.type === "building" || d.type === "hut" || isVehicle(d))
+  if (d.type === "rect" || d.type === "building" || d.type === "hut" || d.type === "loja" || d.type === "sobrado" || d.type === "quiosque" || d.type === "ponto-de-onibus" || isVehicle(d))
     return [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]];
   if (d.type === "triangle")
     return [[-fx * hx, -fy * hy], [fx * hx, fy * hy], [-fx * hx, fy * hy]];
@@ -243,6 +251,11 @@ export function objectParts(d, poleRuntime = new Map()) {
   if (d.type === "campfire") return campfireParts(d);
   if (d.type === "palm") return palmParts(d);
   if (d.type === "grassL" || d.type === "grassM" || d.type === "grassH") return grassParts(d);
+  if (d.type === "loja") return lojaParts(d);
+  if (d.type === "sobrado") return sobradoParts(d);
+  if (d.type === "quiosque") return quiosqueParts(d);
+  if (d.type === "ponto-de-onibus") return pontoDeOnibusParts(d);
+  if (d.type === "caixa-dagua") return caixaDaguaParts(d);
   if (d.type === "rock") {
     const rnd = mulberry32(d.seed >>> 0);
     const parts = [];
@@ -444,23 +457,53 @@ export function campfireParts(d) {
   return parts;
 }
 
-/** Chamas (camada própria, atualizada a ~10 Hz só quando há fogueiras). */
+/**
+ * Chamas (camada própria, atualizada a ~10 Hz só quando há fogueiras).
+ *
+ * PR 20 — refeita: antes cada chama era UM cilindro extrudado do
+ * chão ao topo, com altura e raio escalando com o tamanho do
+ * desenho (`sc = R/1.3` sem teto): uma fogueira de 4 m de raio
+ * gerava uma chama de ~5 m de altura e 1,6 m de raio — um tubo
+ * laranja, não fogo. Agora a chama é da fogueira, não do terreno:
+ * a escala trava (0,7–1,4), a altura máxima é ~1,2 m no tamanho
+ * padrão, e cada chama afunila em 3 degraus (base larga → ponta
+ * fina), com uma leve oscilação lateral por degrau — um cone
+ * tremeluzente, não um cilindro.
+ */
 export function fireFeatures(d, t) {
-  const R = Math.max(d.hx, d.hy), sc = R / 1.3;
+  const R = Math.max(d.hx, d.hy);
+  const sc = clamp(R / 1.3, 0.7, 1.4); // escala da chama, travada
   const ph = Math.abs(d.cx * 1e5) % 6.28;
   const fl = (k) => 0.78 + 0.22 * Math.sin(t * (7 + k * 2.3) + ph * (1 + k)) + 0.08 * Math.sin(t * 13 + ph + k);
-  return [
-    [0.4, "#ff6a1a", 1.5, 0],
-    [0.28, "#ffa81f", 1.2, 1],
-    [0.15, "#fff0a0", 0.8, 2],
-  ].map(([rf, color, hh, k]) => {
-    const r = R * rf, ox = 0.1 * Math.sin(t * 5 + k + ph) * sc, oy = 0.1 * Math.cos(t * 4.3 + k) * sc;
-    return {
-      type: "Feature",
-      properties: { color, base: 0.3, height: 0.3 + hh * sc * fl(k) },
-      geometry: { type: "Polygon", coordinates: [placeRing(d, ellAt(ox, oy, r, r, 8, k * 0.4))] },
-    };
-  });
+  // [raio (fração do raio da fogueira, travado em 0,8–2,2 m), cor, altura máx. da chama (m), k]
+  const layers = [
+    [0.3, "#ff6a1a", 0.9, 0],
+    [0.21, "#ffa81f", 0.68, 1],
+    [0.12, "#fff0a0", 0.48, 2],
+  ];
+  // degraus da chama: [fração da altura inicial, fração da altura final, fração do raio]
+  const steps = [
+    [0, 0.5, 1],
+    [0.5, 0.8, 0.68],
+    [0.8, 1, 0.36],
+  ];
+  const out = [];
+  for (const [rf, color, hh, k] of layers) {
+    const r = clamp(R, 0.8, 2.2) * rf;
+    const top = 0.25 + hh * sc * fl(k); // nasce entre as toras (0,25 m)
+    for (let j = 0; j < steps.length; j++) {
+      const [h0, h1, rr] = steps[j];
+      // a ponta "lambe" para os lados um pouco mais que a base
+      const ox = 0.06 * Math.sin(t * 5 + k + ph + j * 1.3) * sc;
+      const oy = 0.06 * Math.cos(t * 4.3 + k + j) * sc;
+      out.push({
+        type: "Feature",
+        properties: { color, base: 0.25 + (top - 0.25) * h0, height: 0.25 + (top - 0.25) * h1 },
+        geometry: { type: "Polygon", coordinates: [placeRing(d, ellAt(ox, oy, r * rr, r * rr, 8, k * 0.4 + j * 0.2))] },
+      });
+    }
+  }
+  return out;
 }
 
 /**
@@ -494,7 +537,10 @@ export function tickFire({ state, runtime = {}, hooks = {}, fire = null }, now) 
   src.setData(fcOf(list.flatMap((d) => fireFeatures(d, t))));
 }
 
-/** Palmeira: tronco curvado em 3 segmentos + coroa de folhas (2 níveis + pontas caídas) + cocos. */
+/** Palmeira: tronco curvado em 3 segmentos + coroa de folhas (2 níveis + pontas caídas) + cocos.
+ * PR 20: as pontas caídas agora nascem penduradas sob a folha (base = base da folha − 0,3 u,
+ * com 0,1 u de sobreposição) — antes ficavam 0,8 u abaixo da folha, um triângulo solto no ar.
+ * Todo o resto (tronco, cocos, folhas) continua VERBATIM da seção 5a. */
 export function palmParts(d) {
   const H = d.height, R = Math.max(d.hx, d.hy), rnd = mulberry32(d.seed >>> 0);
   const u = H / 9;
@@ -523,7 +569,7 @@ export function palmParts(d) {
       pts: place([[0, -w0], [Lf * 0.38, -w1], [Lf * 0.78, -w1 * 0.6], [Lf, 0], [Lf * 0.78, w1 * 0.6], [Lf * 0.38, w1], [0, w0]]),
       base: b, height: b + 0.42 * u, color: col, sway: 3,
     });
-    const tb = Math.max(0.05, H0 - (upper ? 1.35 : 1.9) * u); // ponta caída
+    const tb = Math.max(0.05, b - 0.3 * u); // ponta caída: pendurada SOB a folha (encosta nela), não flutuando 0,8 u abaixo — antes era H0 - (1,35 ou 1,9) u e ficava um triângulo solto no ar
     parts.push({
       pts: place([[Lf * 0.6, -w1 * 0.7], [Lf * 1.04, 0], [Lf * 0.6, w1 * 0.7]]),
       base: tb, height: tb + 0.4 * u, color: shade(col, 0.9), sway: 3,
@@ -533,28 +579,125 @@ export function palmParts(d) {
   return parts;
 }
 
-/** Mato: tufos em estrela sobre uma mancha escura. Baixo / médio / alto mudam altura, tamanho e quantidade. */
+/**
+ * Mato: tufos de lâminas sobre uma mancha irregular do solo.
+ * Baixo / médio / alto mudam altura, tamanho e quantidade.
+ *
+ * PR 20 — refeito: antes cada tufo era UMA estrela de 5 pontas
+ * (um polígono chapado de 10 vértices, extrudado numa altura só)
+ * — forma geométrica, não vegetação. Agora cada tufo é um feixe
+ * de 5 lâminas triangulares e finas, irradiando do centro com
+ * ângulo, comprimento, altura e cor próprios (tudo via seed):
+ * de cima, o tufo vira um emaranhado; de lado, o topo é irregular.
+ * A mancha do solo também deixou de ser uma elipse perfeita e
+ * virou uma bolha de raio variável por vértice.
+ */
 export function grassParts(d) {
   const rnd = mulberry32(d.seed >>> 0);
   const n = { grassL: 9, grassM: 11, grassH: 14 }[d.type];
+  const blades = 5; // lâminas por tufo
   const rBase = { grassL: 0.55, grassM: 0.5, grassH: 0.4 }[d.type] * (Math.max(d.hx, d.hy) / 3);
   const sway = d.type === "grassL" ? 0 : 4;
+  // mancha do solo: bolha irregular (raio varia por vértice)
+  const patch = [];
+  for (let i = 0; i < 10; i++) {
+    const a = (i * Math.PI * 2) / 10;
+    patch.push([Math.cos(a) * d.hx * (0.88 + rnd() * 0.24), Math.sin(a) * d.hy * (0.88 + rnd() * 0.24)]);
+  }
   const parts = [
-    { pts: ellAt(0, 0, d.hx, d.hy, 10, rnd()), base: 0, height: Math.min(0.12, d.height * 0.3), color: shade(d.color, 0.7) },
+    { pts: patch, base: 0, height: Math.min(0.12, d.height * 0.3), color: shade(d.color, 0.7) },
   ];
   for (let i = 0; i < n; i++) {
     const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * 0.85;
     const px = Math.cos(a) * d.hx * rr, py = Math.sin(a) * d.hy * rr;
-    const r = rBase * (0.7 + rnd() * 0.6), spikes = 5, rot = rnd() * Math.PI;
-    const pts = [];
-    for (let k = 0; k < spikes * 2; k++) {
-      const ang = rot + (k * Math.PI) / spikes;
-      const q = k % 2 ? r * 0.38 : r;
-      pts.push([px + Math.cos(ang) * q, py + Math.sin(ang) * q]);
+    const a0 = rnd() * Math.PI * 2;
+    for (let j = 0; j < blades; j++) {
+      const ang = a0 + (j / blades) * Math.PI * 2 + (rnd() - 0.5) * 0.7;
+      const len = rBase * (0.7 + rnd() * 0.8);
+      const w = Math.max(0.05, rBase * 0.16 * (0.7 + rnd() * 0.6));
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      const tip = [px + dx * len, py + dy * len];
+      const bx = px - dx * len * 0.15, by = py - dy * len * 0.15; // base um pouco atrás do centro do tufo
+      const nx = -dy * w, ny = dx * w;
+      const h = Math.max(0.1, d.height * (0.45 + rnd() * 0.55));
+      parts.push({ pts: [tip, [bx + nx, by + ny], [bx - nx, by - ny]], base: 0, height: h, color: shade(d.color, 0.85 + rnd() * 0.3), sway });
     }
-    const h = Math.max(0.1, d.height * (0.5 + rnd() * 0.5));
-    parts.push({ pts, base: 0, height: h, color: shade(d.color, 0.85 + rnd() * 0.3), sway });
   }
+  return parts;
+}
+
+/** Loja térrea (PR 20): paredes, laje, placa na fachada (+x), toldo, porta e vitrines. Determinística (sem seed). */
+export function lojaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const winW = Math.max(0.3, hy * 0.2);
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.88, color: d.color },
+    { pts: boxPts(0, 0, hx * 1.04, hy * 1.04), base: H * 0.88, height: H, color: shade(d.color, 0.75) }, // laje
+    { pts: boxPts(hx * 0.98, 0, 0.14, hy * 0.55), base: H * 0.68, height: H * 0.88, color: "#f5f0e6" }, // placa
+    { pts: boxPts(hx * 1.02, 0, 0.35, hy * 0.85), base: H * 0.46, height: H * 0.49, color: shade(d.color, 0.7) }, // toldo
+    { pts: boxPts(hx, 0, 0.14, Math.max(0.35, hy * 0.2)), base: 0, height: H * 0.44, color: "#3b2414" }, // porta
+    { pts: boxPts(hx, -hy * 0.55, 0.12, winW), base: H * 0.18, height: H * 0.4, color: "#cfe9ff" }, // vitrine
+    { pts: boxPts(hx, hy * 0.55, 0.12, winW), base: H * 0.18, height: H * 0.4, color: "#cfe9ff" }, // vitrine
+  ];
+}
+
+/** Sobrado (PR 20): dois andares + telhado em 2 degraus, porta e janelas nos dois pisos. Determinística (sem seed). */
+export function sobradoParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const roof = shade(d.color, 0.55);
+  const win = (y, b, t) => ({ pts: boxPts(0, y, Math.max(0.3, hx * 0.15), 0.12), base: b, height: t, color: "#cfe9ff" });
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.48, color: d.color }, // térreo
+    { pts: boxPts(0, 0, hx * 0.92, hy * 0.92), base: H * 0.48, height: H * 0.8, color: shade(d.color, 1.08) }, // andar de cima
+    { pts: boxPts(0, 0, hx * 1.02, hy * 1.1), base: H * 0.8, height: H * 0.9, color: roof }, // telhado (degrau 1)
+    { pts: boxPts(0, 0, hx * 1.02, hy * 0.76), base: H * 0.9, height: H, color: shade(roof, 1.12) }, // telhado (degrau 2)
+    { pts: boxPts(hx, 0, 0.14, Math.max(0.35, hy * 0.22)), base: 0, height: H * 0.3, color: "#3b2414" }, // porta (+x)
+    win(hy, H * 0.2, H * 0.36),
+    win(-hy, H * 0.2, H * 0.36),
+    win(hy * 0.92, H * 0.56, H * 0.72),
+    win(-hy * 0.92, H * 0.56, H * 0.72),
+  ];
+}
+
+/** Quiosque de praça (PR 20): 4 postes, balcão e telhado com cumeeira. Determinística (sem seed). */
+export function quiosqueParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const parts = [];
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      parts.push({ pts: boxPts(sx * hx * 0.8, sy * hy * 0.8, 0.18, 0.18), base: 0, height: H * 0.75, color: shade(d.color, 0.6) });
+  parts.push(
+    { pts: boxPts(0, 0, hx * 0.62, hy * 0.62), base: 0, height: H * 0.34, color: shade(d.color, 0.8) }, // balcão
+    { pts: boxPts(0, 0, hx * 1.12, hy * 1.12), base: H * 0.75, height: H * 0.88, color: d.color }, // telhado
+    { pts: boxPts(0, 0, hx * 0.5, hy * 0.5), base: H * 0.88, height: H, color: shade(d.color, 1.1) }, // cumeeira
+  );
+  return parts;
+}
+
+/** Ponto de ônibus (PR 20): cobertura, painel traseiro, banco e 2 postes; frente aberta (+y). Determinística (sem seed). */
+export function pontoDeOnibusParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const post = shade(d.color, 0.6);
+  return [
+    { pts: boxPts(0, 0, hx * 1.05, hy * 1.05), base: H * 0.86, height: H, color: shade(d.color, 0.8) }, // cobertura
+    { pts: boxPts(0, -hy * 0.85, hx * 0.95, 0.08), base: 0, height: H * 0.86, color: d.color }, // painel traseiro
+    { pts: boxPts(0, -hy * 0.4, hx * 0.8, 0.28), base: H * 0.16, height: H * 0.2, color: post }, // banco
+    { pts: boxPts(-hx * 0.85, hy * 0.85, 0.12, 0.12), base: 0, height: H * 0.86, color: post }, // poste
+    { pts: boxPts(hx * 0.85, hy * 0.85, 0.12, 0.12), base: 0, height: H * 0.86, color: post }, // poste
+  ];
+}
+
+/** Caixa-d'água (PR 20): tanque cilíndrico com tampa sobre 4 pés. Determinística (sem seed). */
+export function caixaDaguaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const parts = [];
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      parts.push({ pts: boxPts(sx * hx * 0.55, sy * hy * 0.55, 0.14, 0.14), base: 0, height: H * 0.55, color: shade(d.color, 0.6) });
+  parts.push(
+    { pts: ellAt(0, 0, hx * 0.72, hy * 0.72, 12), base: H * 0.55, height: H * 0.88, color: d.color }, // tanque
+    { pts: ellAt(0, 0, hx * 0.78, hy * 0.78, 12), base: H * 0.88, height: H, color: shade(d.color, 0.75) }, // tampa
+  );
   return parts;
 }
 

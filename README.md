@@ -7,13 +7,16 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 19 — Campo de visão dinâmico + ciclo do dia.**
-> Na visão do jogador, a névoa de visão passa a ser um FOV dinâmico:
-> cada token enxerga num raio ao redor da sua posição atual (Dia 300 m,
-> Entardecer 150 m, Noite 60 m), sem memória permanente de descoberta —
-> ao se afastar, o lugar fecha de novo. A troca de horário recalcula o
-> FOV em tempo real. O mestre continua vendo o mapa todo, como antes.
-> Ver `docs/PR19.md`, `docs/PR18.md` e `docs/PR1.md` a `docs/PR17.md`.
+> **Estado atual: PR 20 — Fogueira, palmeira e matos refeitos + 5 estruturas novas.**
+> A chama da fogueira deixa de ser um cilindro gigante (agora
+> afunila em degraus, com altura travada em ~1,2 m); as pontas
+> das folhas da palmeira voltam a encostar nas folhas; os matos
+> viram tufos de lâminas com variação por seed. E o mapa ganha
+> 5 estruturas novas pelo registro (loja, sobrado, quiosque,
+> ponto de ônibus, caixa-d'água), cada uma com geometria
+> própria e botão no painel de construção. Os demais modelos
+> não mudaram. Ver `docs/PR20.md`, `docs/PR19.md` e `docs/PR1.md`
+> a `docs/PR18.md`.
 
 ## Estrutura
 
@@ -66,13 +69,16 @@ styles/
   entities/
     structures/           # registro central de estruturas (PR 14)
       registry.js         # createRegistry, validateStructureDef, StructureDef
-      index.js            # importa e registra as 19 definições
+      index.js            # importa e registra as 24 definições
       rect.js circle.js triangle.js pole.js rock.js tree.js
       building.js car.js bus.js metro.js bike.js wall.js
       hut.js campfire.js palm.js grassL.js grassM.js grassH.js
       tent.js             # Tenda — prova da arquitetura (PR 14)
+      loja.js sobrado.js quiosque.js ponto-de-onibus.js
+      caixa-dagua.js      # 5 estruturas novas com geometria própria (PR 20)
     specs.js              # exports antigos derivados do registro (compat.)
     objects.js            # sanitizeObject, geometria, objectParts/Features
+                          # (chama, palmeira e matos refeitos no PR 20)
     poles.js              # luz dos postes, flicker (createPoles)
     drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild
     vehicles.js           # carros, passageiros, WASD, fumaça, seleção
@@ -112,7 +118,8 @@ tests/
   vision-fov.test.mjs     # 26 testes Node, sem dependências (PR 19)
   cloud.test.mjs          # 42 testes Node, sem dependências (PR 10)
   integration.test.mjs    # 8 testes Node de integração estática (PR 11 + PR 13)
-  structures.test.mjs     # 28 testes Node, sem dependências (PR 14)
+  structures.test.mjs     # 28 testes Node, sem dependências (PR 14 + PR 20)
+  models.test.mjs         # 15 testes Node, sem dependências (PR 20)
   mobile.test.mjs         # 18 testes Node estáticos de mobile/desktop (PR 15)
   import-export.test.mjs  # 9 testes da importação/exportação (PR 16)
   logo.test.mjs           # 4 testes estáticos da logo (PR 17)
@@ -139,6 +146,7 @@ docs/
   PR17.md                 # idem, com a integração da logo (PR 17)
   PR18.md                 # idem, com o diagnóstico das alças sumidas e do destaque da sidebar (PR 18)
   PR19.md                 # idem, com o FOV dinâmico, o ciclo do dia e o que muda/fica na névoa (PR 19)
+  PR20.md                 # idem, com a chama, a palmeira e os matos refeitos e as 5 estruturas novas (PR 20)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
@@ -146,18 +154,18 @@ docs/
 ## Como rodar os testes
 
 ```sh
-node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
-537 testes (511 dos PRs 1–18 + 26 novos do FOV dinâmico), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
+552 testes (537 dos PRs 1–19 + 15 novos do PR 20), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 19 importam os módulos dos PRs 1 a 18
+Os testes do PR 20 importam os módulos dos PRs 1 a 19
 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
 `src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`,
 `src/main.js`, `src/portal/*`), que já estão na `main`. Para
 rodar fora do repositório, sobreponha esta pasta sobre uma
 cópia da `main` (ou dos diretórios dos PRs 1 a 14) —
-ver `docs/PR19.md`.
+ver `docs/PR20.md`.
 
 ## Como criar uma estrutura nova
 

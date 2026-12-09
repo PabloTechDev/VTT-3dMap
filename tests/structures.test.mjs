@@ -6,13 +6,18 @@
  * (a) o registro (`register`/`get`/`list`/`listByCategory`) num
  *     registro novo (`createRegistry()`), sem poluir o singleton;
  * (b) a validação (`validateStructureDef`) — cada erro comum;
- * (c) o índice do jogo (os 18 tipos antigos + a tenda);
+ * (c) o índice do jogo (os 18 tipos antigos + a tenda + as
+ *     5 do PR 20);
  * (d) a compatibilidade dos exports antigos de `specs.js`,
  *     comparados contra os valores LITERAIS do original (PR 3);
  * (e) a tenda aparecendo sozinha na UI de construção — o que
  *     `build.js` lê (POINT_MODES/OBJ_LABEL/BUILD_STATUS) e o
  *     fluxo real de construção com a mesa de `tests/fakes.mjs`
  *     (PR 12), sem tocar em `build.js`.
+ * (f) PR 20: as 5 estruturas novas (loja, sobrado, quiosque,
+ *     ponto de ônibus, caixa-d'água) no índice e nos derivados
+ *     de `specs.js` — o resto do arquivo é o teste do PR 14,
+ *     com os valores do PR 20 acrescentados.
  *
  * Rode junto com os demais testes numa árvore PR 1–13 + delta
  * PR 14 (que é o que a branch do PR 14 será sobre a `main`).
@@ -327,10 +332,15 @@ test("validação: register lança com a mensagem completa (campo + problema)", 
 // índice do jogo (singleton): 18 tipos antigos + tenda
 // ---------------------------------------------------------------------------
 
-test("índice: 18 tipos antigos + tenda, na ordem original", () => {
-  assert.deepEqual(list().map((d) => d.id), [...ORIGINAL_OBJ_TYPES, "tent"]);
+test("índice: 18 tipos antigos + tenda + 5 do PR 20, na ordem original", () => {
+  assert.deepEqual(list().map((d) => d.id), [...ORIGINAL_OBJ_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua"]);
   assert.deepEqual(get("tent"), tent); // register guarda uma cópia congelada
   assert.equal(get("tent").label, "Tenda");
+  assert.equal(get("loja").label, "Loja");
+  assert.equal(get("sobrado").label, "Sobrado");
+  assert.equal(get("quiosque").label, "Quiosque");
+  assert.equal(get("ponto-de-onibus").label, "Ponto de ônibus");
+  assert.equal(get("caixa-dagua").label, "Caixa-d'água");
   assert.equal(get("nave"), null);
   // o singleton já tem a tenda: validar a própria tenda nele acusa duplicata
   assert.ok(validateStructureDef(tent).some((e) => e.includes("já está registrado")));
@@ -338,21 +348,22 @@ test("índice: 18 tipos antigos + tenda, na ordem original", () => {
 
 test("índice: listByCategory no singleton", () => {
   assert.deepEqual(listByCategory("forma").map((d) => d.id), ["rect", "circle", "triangle"]);
-  assert.deepEqual(listByCategory("construcao").map((d) => d.id), ["building", "wall"]);
+  assert.deepEqual(listByCategory("construcao").map((d) => d.id), ["building", "wall", "loja", "sobrado", "quiosque"]);
   assert.deepEqual(listByCategory("abrigo").map((d) => d.id), ["hut", "tent"]);
   assert.deepEqual(listByCategory("veiculo").map((d) => d.id), ["car", "bus", "metro", "bike"]);
   assert.deepEqual(listByCategory("natureza").map((d) => d.id), ["rock", "tree", "palm", "grassL", "grassM", "grassH"]);
-  assert.deepEqual(listByCategory("utilidade").map((d) => d.id), ["pole", "campfire"]);
+  assert.deepEqual(listByCategory("utilidade").map((d) => d.id), ["pole", "campfire", "ponto-de-onibus", "caixa-dagua"]);
 });
 
 // ---------------------------------------------------------------------------
 // compatibilidade de specs.js com o original (PR 3)
 // ---------------------------------------------------------------------------
 
-test("specs: OBJ_TYPES — 18 primeiros idênticos ao original; 19º é a tenda", () => {
+test("specs: OBJ_TYPES — 18 primeiros idênticos ao original; 19º é a tenda; 20º–24º são do PR 20", () => {
   assert.deepEqual(OBJ_TYPES.slice(0, 18), ORIGINAL_OBJ_TYPES);
-  assert.equal(OBJ_TYPES.length, 19);
+  assert.equal(OBJ_TYPES.length, 24);
   assert.equal(OBJ_TYPES[18], "tent");
+  assert.deepEqual(OBJ_TYPES.slice(19), ["loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua"]);
 });
 
 test("specs: OBJ_LABEL, OBJ_COLOR e OBJ_DEF_H idênticos ao original para os 18", () => {
@@ -361,21 +372,38 @@ test("specs: OBJ_LABEL, OBJ_COLOR e OBJ_DEF_H idênticos ao original para os 18"
     assert.equal(OBJ_COLOR[id], ORIGINAL_OBJ_COLOR[id], id);
   }
   for (const [id, h] of Object.entries(ORIGINAL_OBJ_DEF_H)) assert.equal(OBJ_DEF_H[id], h, id);
-  assert.deepEqual(Object.keys(OBJ_DEF_H).sort(), [...Object.keys(ORIGINAL_OBJ_DEF_H), "tent"].sort());
+  assert.deepEqual(Object.keys(OBJ_DEF_H).sort(), [...Object.keys(ORIGINAL_OBJ_DEF_H), "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua"].sort());
   // formas livres não têm altura padrão (nascem do arrasto)
   assert.equal(OBJ_DEF_H.rect, undefined);
   assert.equal(OBJ_DEF_H.circle, undefined);
   assert.equal(OBJ_DEF_H.triangle, undefined);
   assert.equal(OBJ_DEF_H.tent, 2.6);
+  // PR 20: alturas padrão das novas
+  assert.equal(OBJ_DEF_H.loja, 5);
+  assert.equal(OBJ_DEF_H.sobrado, 7);
+  assert.equal(OBJ_DEF_H.quiosque, 3.2);
+  assert.equal(OBJ_DEF_H["ponto-de-onibus"], 2.8);
+  assert.equal(OBJ_DEF_H["caixa-dagua"], 6);
+  // PR 20: rótulos e cores das novas
+  assert.equal(OBJ_LABEL.loja, "Loja");
+  assert.equal(OBJ_LABEL.sobrado, "Sobrado");
+  assert.equal(OBJ_LABEL.quiosque, "Quiosque");
+  assert.equal(OBJ_LABEL["ponto-de-onibus"], "Ponto de ônibus");
+  assert.equal(OBJ_LABEL["caixa-dagua"], "Caixa-d'água");
+  assert.equal(OBJ_COLOR.loja, "#c98f4e");
+  assert.equal(OBJ_COLOR.sobrado, "#a89a7e");
+  assert.equal(OBJ_COLOR.quiosque, "#6a8a7a");
+  assert.equal(OBJ_COLOR["ponto-de-onibus"], "#3f7fb5");
+  assert.equal(OBJ_COLOR["caixa-dagua"], "#33507a");
 });
 
-test("specs: SHAPE/PATH/POINT/PROP idênticos ao original (POINT e PROP ganham a tenda no fim)", () => {
-  assert.deepEqual(SHAPE_MODES, ORIGINAL_SHAPE_MODES);
+test("specs: SHAPE/PATH/POINT/PROP idênticos ao original (POINT e PROP ganham a tenda no fim; PR 20 acrescenta as 5)", () => {
+  assert.deepEqual(SHAPE_MODES, [...ORIGINAL_SHAPE_MODES, "loja", "sobrado"]);
   assert.deepEqual(PATH_MODES, ORIGINAL_PATH_MODES);
   assert.deepEqual(POINT_MODES.slice(0, 13), ORIGINAL_POINT_MODES);
-  assert.deepEqual(POINT_MODES, [...ORIGINAL_POINT_MODES, "tent"]);
+  assert.deepEqual(POINT_MODES, [...ORIGINAL_POINT_MODES, "tent", "quiosque", "ponto-de-onibus", "caixa-dagua"]);
   assert.deepEqual(PROP_TYPES.slice(0, 11), ORIGINAL_PROP_TYPES);
-  assert.deepEqual(PROP_TYPES, [...ORIGINAL_PROP_TYPES, "tent"]);
+  assert.deepEqual(PROP_TYPES, [...ORIGINAL_PROP_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua"]);
 });
 
 test("specs: VEHICLE_SPEC idêntico ao original", () => {
@@ -390,6 +418,12 @@ test("specs: BUILD_STATUS — select/erase + 18 dicas idênticas; tenda tem dica
   assert.equal(BUILD_STATUS.erase, "Limpar: clique na estrutura que quer apagar.");
   for (const [id, hint] of Object.entries(ORIGINAL_BUILD_STATUS)) assert.equal(BUILD_STATUS[id], hint, id);
   assert.equal(BUILD_STATUS.tent, "Tenda: clique no mapa para colocar.");
+  // PR 20: dicas das novas
+  assert.equal(BUILD_STATUS.loja, "Loja: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera.");
+  assert.equal(BUILD_STATUS.sobrado, "Sobrado: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera.");
+  assert.equal(BUILD_STATUS.quiosque, "Quiosque: clique no mapa para colocar.");
+  assert.equal(BUILD_STATUS["ponto-de-onibus"], "Ponto de ônibus: clique no mapa para colocar.");
+  assert.equal(BUILD_STATUS["caixa-dagua"], "Caixa-d'água: clique no mapa para colocar.");
 });
 
 test("specs: isVehicle e constantes inalterados", () => {
@@ -399,6 +433,11 @@ test("specs: isVehicle e constantes inalterados", () => {
   assert.equal(isVehicle({ type: "bike" }), true);
   assert.equal(isVehicle({ type: "tent" }), false);
   assert.equal(isVehicle({ type: "hut" }), false);
+  assert.equal(isVehicle({ type: "loja" }), false);
+  assert.equal(isVehicle({ type: "sobrado" }), false);
+  assert.equal(isVehicle({ type: "quiosque" }), false);
+  assert.equal(isVehicle({ type: "ponto-de-onibus" }), false);
+  assert.equal(isVehicle({ type: "caixa-dagua" }), false);
   assert.equal(isVehicle({ type: "rect" }), false);
   assert.equal(isVehicle({ type: "nave" }), false);
   assert.equal(isVehicle(null), false);
