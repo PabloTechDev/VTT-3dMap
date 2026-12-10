@@ -69,6 +69,7 @@ import { roloCompressor } from "./rolo-compressor.js";
 import { caminhao } from "./caminhao.js";
 import { caixaDeCorreio } from "./caixa-de-correio.js";
 import { padaria } from "./padaria.js";
+import { portalInterdimensional } from "./portal-interdimensional.js";
 
 register(rect);
 register(circle);
@@ -120,6 +121,7 @@ register(roloCompressor);
 register(caminhao);
 register(caixaDeCorreio);
 register(padaria);
+register(portalInterdimensional);
 
 export {
   register,

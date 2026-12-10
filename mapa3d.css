@@ -1234,6 +1234,16 @@ body.sidebar-light #sidebar .item.selected {
   background: var(--field);
 }
 
+/* PR 31 — campos do portal no painel da estrutura: na mesma
+   linha do painel (o `[hidden]` global esconde o conjunto
+   quando a seleção não é portal). */
+#portal-fields {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 /* PR 21 — barra do interior: topo da tela, escura, com o nome do
    interior aberto e o botão Sair (Esc). Só aparece dentro. */
 #interior-bar {
@@ -2623,6 +2633,14 @@ body.players-only #phone-fab:not([hidden]) {
     height: 22px;
   }
   .range-row input[type="range"] {
+    height: 44px;
+  }
+  /* PR 31 — alvos ~44px no touch para os controles do portal. */
+  #obj-panel input[type="color"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #obj-panel input[type="range"] {
     height: 44px;
   }
   .item .acts button {

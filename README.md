@@ -7,18 +7,9 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 30 — Biblioteca de estruturas, leva 1 (22 tipos novos, 50 no total).**
-> Quatro shapes novos (casa térrea, galpão industrial, posto de
-> gasolina, igreja), 15 points novos (torre de vigia, semáforo,
-> banco público, lixeira, orelhão, hidrante, barraca de rua,
-> caçamba de entulho, vaso de planta, totem excêntrico, máquina
-> desconhecida, monumento impossível, escultura absurda, caixa de
-> correio, padaria) e 3 veículos novos que dirigem (trator, rolo
-> compressor, caminhão — cada um com geometria própria em
-> `vehicleParts`, antes do fallthrough da bicicleta). Onze tipos
-> têm geometria própria em `objects.js`; os outros 11 usam a
-> elipse genérica. Nenhuma cor nova repete uma existente.
-> Ver `docs/PR30.md`, `docs/PR29.md`, `docs/PR28.md`,
+> **Estado atual: PR 31 — Portal interdimensional + reconstrução de 12 estruturas + correção do rolo compressor (51 tipos no total).**
+> Portal interdimensional novo: anel vertical com VFX animados (raios, partículas, energia interna), cores/intensidades personalizáveis no painel e embarque de múltiplos tokens sem limite. As 12 estruturas que eram cilindros genéricos (padaria, vaso de planta, caixa de correio, orelhão, caçamba de entulho, hidrante, banco público, lixeira, semáforo, torre de vigia, galpão industrial, tenda) ganharam geometria própria reconhecível. O rolo compressor foi reconstruído: 1 cilindro dianteiro, rodas só atrás, faróis embutidos.
+> Ver `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`, `docs/PR28.md`,
 > `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md`, `docs/PR24.md`,
 > `docs/PR23.md`, `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md`
 > e `docs/PR1.md` a `docs/PR19.md`.

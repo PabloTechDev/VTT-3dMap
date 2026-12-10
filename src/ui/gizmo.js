@@ -81,6 +81,7 @@ import {
   lineFC,
   outlineRing,
   poleRadius,
+  portalFxSettings,
   rotDeg,
 } from "../entities/objects.js";
 import {
@@ -655,6 +656,25 @@ export function createGizmo({
     if (faultyWrap) faultyWrap.hidden = !allDefect;
     const faultyEl = getEl("obj-faulty");
     if (faultyEl) faultyEl.checked = allDefect && ds.every((x) => x.faulty);
+    // PR 31 — campos do portal: só quando TODA a seleção é
+    // portal (um ou vários); os valores vêm de
+    // `portalFxSettings` (defaults derivados de `color` quando o
+    // desenho ainda não tem os campos — save antigo).
+    const portalWrap = getEl("portal-fields");
+    const allPortal = ds.every((x) => x.type === "portal-interdimensional");
+    if (portalWrap) portalWrap.hidden = !allPortal;
+    if (allPortal) {
+      const s = portalFxSettings(d);
+      setIfIdle("portal-color2", s.color2);
+      setIfIdle("portal-bolt-color", s.bolt);
+      setIfIdle("portal-particle-color", s.particle);
+      setIfIdle("portal-glow", Math.round(s.glow * 100));
+      setIfIdle("portal-fx", Math.round(s.fx * 100));
+      const glowOut = getEl("portal-glow-out");
+      if (glowOut) glowOut.textContent = `${Math.round(s.glow * 100)}%`;
+      const fxOut = getEl("portal-fx-out");
+      if (fxOut) fxOut.textContent = `${Math.round(s.fx * 100)}%`;
+    }
     // PR 21 — botão "Entrar": só com UMA estrutura selecionada,
     // que seja pai de nível superior e possa ser entrada
     // (qualquer desenho, menos veículo), e só fora de um

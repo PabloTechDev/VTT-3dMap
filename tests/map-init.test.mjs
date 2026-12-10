@@ -186,6 +186,7 @@ test("load: fontes e camadas na ordem EXATA do original", () => {
     "measure-line-source", "drawings-source", "glow-source",
     "beams-source", "props-source", "sway-source", "ghost-source",
     "fire-source", "lamps-source", "cars-source", "smoke-source",
+    "portal-source",
     "trees-trunks-src", "trees-lower-src", "trees-upper-src",
     "fog-source", "world-mask-source", "board-frame-source",
     "selected-source", "obj-hover-source",

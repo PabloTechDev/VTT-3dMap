@@ -59,6 +59,12 @@ export function tokenPosition(geo, token, opts = {}) {
     const car = getObject(token.inCar);
     if (car) return [car.cx, car.cy];
   }
+  // PR 31 — token dentro do portal: fica no centro do portal
+  // (mesmo padrão do carro: a posição deriva do desenho).
+  if (token.inPortal) {
+    const portal = getObject(token.inPortal);
+    if (portal) return [portal.cx, portal.cy];
+  }
   return !snapToGrid && token.freeCoords
     ? token.freeCoords
     : geo.cellToCenter(token.col, token.row);

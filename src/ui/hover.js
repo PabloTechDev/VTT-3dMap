@@ -93,6 +93,7 @@ export function createHover({
   fog = null,
   tokens = null,
   vehicles = null,
+  portal = null,
   build = null,
   gizmo = null,
   pins = null,
@@ -154,6 +155,18 @@ export function createHover({
   const onCarClicked = (car) => {
     if (vehicles && typeof vehicles.onCarClicked === "function") return vehicles.onCarClicked(car);
     if (typeof hooks.onCarClicked === "function") return hooks.onCarClicked(car);
+  };
+  // PR 31 — portal: mesmo gesto do carro (clicar embarca os
+  // tokens selecionados). O `portal` chega por parâmetro (o
+  // `main.js` passa), como `vehicles`; sem ele, o hook cobre.
+  const pickPortal = (point, lngLat) => {
+    if (portal && typeof portal.pickPortal === "function") return portal.pickPortal(point, lngLat);
+    if (typeof hooks.pickPortal === "function") return hooks.pickPortal(point, lngLat);
+    return null;
+  };
+  const onPortalClicked = (p) => {
+    if (portal && typeof portal.onPortalClicked === "function") return portal.onPortalClicked(p);
+    if (typeof hooks.onPortalClicked === "function") return hooks.onPortalClicked(p);
   };
   const getSelectedTokens = () => {
     if (vehicles && typeof vehicles.getSelectedTokens === "function") return vehicles.getSelectedTokens();
@@ -416,6 +429,12 @@ export function createHover({
     const car = pickCar(e.point, e.lngLat);
     if (car) {
       onCarClicked(car);
+      return;
+    }
+    // PR 31 — clicou num portal: embarca os tokens selecionados (ou seleciona o portal)
+    const p = pickPortal(e.point, e.lngLat);
+    if (p) {
+      onPortalClicked(p);
       return;
     }
     const sel = getSelectedTokens();
