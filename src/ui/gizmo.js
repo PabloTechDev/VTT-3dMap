@@ -193,6 +193,15 @@ export function createGizmo({
 
   function pickObject(point, lngLat) {
     const m = map();
+    // PR 29 — modo de edição: o pai ativo nunca é devolvido (nem
+    // pelo `queryRenderedFeatures`, nem pelo fallback) — o clique
+    // no chão do interior não seleciona o pai.
+    const editing =
+      typeof hooks.isEditingInterior === "function" && hooks.isEditingInterior();
+    const lockedId =
+      editing && typeof hooks.interiorParent === "function"
+        ? (hooks.interiorParent() || {}).id
+        : null;
     if (m && typeof m.getLayer === "function") {
       const layers = PICK_LAYERS.filter((id) => m.getLayer(id));
       if (layers.length) {
@@ -203,19 +212,24 @@ export function createGizmo({
           );
           for (const f of feats) {
             const o = getObject(f.properties && f.properties.id);
-            if (o) return o;
+            if (o && o.id !== lockedId) return o;
           }
         } catch (_) {}
       }
     }
-    for (let i = state.drawings.length - 1; i >= 0; i--)
-      if (hitFootprint(state.drawings[i], lngLat.lng, lngLat.lat)) return state.drawings[i];
+    for (let i = state.drawings.length - 1; i >= 0; i--) {
+      const d = state.drawings[i];
+      if (d.id === lockedId) continue;
+      if (hitFootprint(d, lngLat.lng, lngLat.lat)) return d;
+    }
     // PR 21: o clique de reserva também acha filhos dentro de
     // um interior (a camada de desenho já traz os filhos, mas o
     // `queryRenderedFeatures` pode não existir no mapa falso).
     const flat = flattenDrawings(state.drawings);
-    for (let i = flat.length - 1; i >= 0; i--)
+    for (let i = flat.length - 1; i >= 0; i--) {
+      if (flat[i].id === lockedId) continue;
       if (hitFootprint(flat[i], lngLat.lng, lngLat.lat)) return flat[i];
+    }
     return null;
   }
 
@@ -249,7 +263,14 @@ export function createGizmo({
   const selectedObjects = () => state.selectedObjectIds.map(getObject).filter(Boolean);
   /** Define a seleção de estruturas (uma ou várias). O "primário" é o último clicado. */
   function setObjSelection(ids, primary = null) {
-    const list = [...new Set(ids)].filter((id) => getObject(id));
+    let list = [...new Set(ids)].filter((id) => getObject(id));
+    // PR 29 — modo de edição: o pai ativo é filtrado da seleção
+    // (ponto único — clique, caixa, duplicação e painel passam aqui).
+    if (typeof hooks.isEditingInterior === "function" && hooks.isEditingInterior()
+      && typeof hooks.interiorParent === "function") {
+      const locked = (hooks.interiorParent() || {}).id;
+      if (locked) list = list.filter((id) => id !== locked);
+    }
     const prim = primary && list.includes(primary) ? primary : list.length ? list[list.length - 1] : null;
     const same =
       list.length === state.selectedObjectIds.length &&
@@ -292,6 +313,14 @@ export function createGizmo({
     gizmoId = state.selectedObjectIds.length === 1 ? state.selectedObjectId : null;
     const d = gizmoId ? getObject(gizmoId) : null;
     if (!d || !mapLoaded()) return;
+    // PR 29 — defesa em profundidade: o pai travado nunca ganha
+    // alças, mesmo que a seleção tenha escapado do filtro.
+    if (typeof hooks.isEditingInterior === "function" && hooks.isEditingInterior()
+      && typeof hooks.interiorParent === "function"
+      && (hooks.interiorParent() || {}).id === d.id) {
+      clearGizmo();
+      return;
+    }
     const defs = [];
     if (d.type !== "pole" && d.type !== "wall" && !isVehicle(d))
       defs.push(
@@ -301,6 +330,11 @@ export function createGizmo({
         { kind: "edge", axis: "y", side: -1 },
       );
     if (!isVehicle(d)) defs.push({ kind: "height" });
+    // PR 29 — eixo Z: alça de elevação (⇕), para TODOS os tipos
+    // (veículo incluso — o `zOffset` não é forçado pelo spec, ao
+    // contrário da altura). Mesmo `createMarker` + `setLngLat` +
+    // `addTo` da PR 18.
+    defs.push({ kind: "elevate" });
     for (const def of defs) {
       if (!doc) continue;
       const el = doc.createElement("div");
@@ -308,6 +342,10 @@ export function createGizmo({
         el.className = "gz gz-height";
         el.title = "Arraste para cima/baixo para mudar a altura";
         el.innerHTML = '<span class="gz-h-inner">▲</span>';
+      } else if (def.kind === "elevate") {
+        el.className = "gz gz-elevate";
+        el.title = "Arraste para cima/baixo para elevar ou afundar a estrutura";
+        el.innerHTML = '<span class="gz-e-inner">⇕</span>';
       } else {
         el.className = "gz gz-edge";
         el.title = "Arraste para esticar este lado";
@@ -343,7 +381,11 @@ export function createGizmo({
         );
       } else {
         g.marker.setLngLat([d.cx, d.cy]);
-        const off = Math.min(700, d.height * ppm * sp + 22);
+        // PR 29 — a alça de elevação flutua acima do topo ELEVADO
+        // (altura + zOffset), com +40 px para não cobrir a alça ▲.
+        const top = g.kind === "elevate" ? d.height + (d.zOffset || 0) : d.height;
+        const extra = g.kind === "elevate" ? 40 : 0;
+        const off = Math.min(700, top * ppm * sp + 22 + extra);
         if (g.el && g.el.firstChild) g.el.firstChild.style.transform = `translateY(${-off}px)`;
       }
     }
@@ -372,7 +414,7 @@ export function createGizmo({
       e.preventDefault();
       e.stopPropagation();
       if (typeof el.setPointerCapture === "function") el.setPointerCapture(e.pointerId);
-      const snap = { cx: d.cx, cy: d.cy, hx: d.hx, hy: d.hy, rot: d.rot, height: d.height };
+      const snap = { cx: d.cx, cy: d.cy, hx: d.hx, hy: d.hy, rot: d.rot, height: d.height, zOffset: d.zOffset || 0 };
       // PR 25: foto das locais dos filhos no início do arrasto —
       // o redimensionamento escala a partir dela (nunca acumula
       // evento a evento); sem filhos, a lista é vazia.
@@ -387,6 +429,13 @@ export function createGizmo({
           const sp = Math.max(Math.sin((m.getPitch() * Math.PI) / 180), 0.35);
           d.height = clamp(Math.round((snap.height + (startY - ev.clientY) / (currentPPM() * sp)) * 10) / 10, 0.5, 300);
           if (d.type === "pole") d.hx = d.hy = poleRadius(d);
+        } else if (g.kind === "elevate") {
+          // PR 29 — eixo Z: mesma matemática da alça de altura, mas
+          // escreve `zOffset` (clamp -300..300, 1 casa). Elevação
+          // não mexe em posição XY: nada a sincronizar (como a altura).
+          const m = map();
+          const sp = Math.max(Math.sin((m.getPitch() * Math.PI) / 180), 0.35);
+          d.zOffset = clamp(Math.round((snap.zOffset + (startY - ev.clientY) / (currentPPM() * sp)) * 10) / 10, -300, 300);
         } else {
           const ll = pointerLngLat(ev);
           const [u, v] = lngLatToLocal(snap, ll.lng, ll.lat);
@@ -569,6 +618,9 @@ export function createGizmo({
     if (title) title.textContent = multi ? `${ds.length} estruturas` : OBJ_LABEL[d.type];
     setIfIdle("obj-color", d.color);
     setIfIdle("obj-height", Math.round(d.height * 10) / 10);
+    // PR 29 — eixo Z: o campo de elevação espelha a altura, mas
+    // NÃO é escondido para veículos (o `zOffset` não é forçado).
+    setIfIdle("obj-z", Math.round((d.zOffset || 0) * 10) / 10);
     const heightEl = getEl("obj-height");
     if (heightEl && heightEl.closest) {
       const label = heightEl.closest("label");
@@ -618,6 +670,21 @@ export function createGizmo({
           : !!d && !isVehicle(d);
       const isParent = state.drawings.some((x) => x.id === d.id);
       enterBtn.hidden = multi || inside || !isParent || !canEnter;
+    }
+    // PR 29 — botão "Editar interior": mesma condição de
+    // visibilidade do "Entrar" (um pai selecionado, fora de um
+    // interior, que pode ser entrado). O clique é ligado em
+    // `build.js` (`bindBuildEvents`).
+    const editBtn = getEl("btn-edit-interior");
+    if (editBtn) {
+      const inside =
+        typeof hooks.isInsideInterior === "function" ? hooks.isInsideInterior() : false;
+      const canEnter =
+        typeof hooks.canEnterInterior === "function"
+          ? hooks.canEnterInterior(d)
+          : !!d && !isVehicle(d);
+      const isParent = state.drawings.some((x) => x.id === d.id);
+      editBtn.hidden = multi || inside || !isParent || !canEnter;
     }
   }
 

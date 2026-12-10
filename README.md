@@ -7,24 +7,24 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 28 — Logo no painel + sincronização de
-> veículos/tokens + matos minimalistas.**
-> A logo agora fica sempre visível nos dois cabeçalhos (landing e
-> painel), no claro e no escuro — a causa era o
-> `.logo-slot img { height: 100% }` numa linha de grid automática
-> (o img caía no intrínseco 500×500 do SVG e só uma faixa
-> transparente aparecia); a correção trava a altura em 44px com o
-> `aspect-ratio` do viewBox (375/212) e desliga o arraste. Os
-> veículos (carro, bicicleta, ônibus, metrô) agora aparecem ao
-> serem criados e após recarregar — faltavam os hooks
-> `refreshCars` e `syncTokenMarkers` no `main.js` (mesmo padrão de
-> defeito dos PRs 18 e 26): sem eles a fonte `cars-source` ficava
-> vazia e o marcador do token nunca era escondido ao embarcar
-> (duplicação até o reload). Os matos foram refeitos como só
-> pontinhas verticais (9/12/15, sem mancha de solo). Ver
-> `docs/PR28.md`, `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md`,
-> `docs/PR24.md`, `docs/PR23.md`, `docs/PR22.md`, `docs/PR21.md`,
-> `docs/PR20.md` e `docs/PR1.md` a `docs/PR19.md`.
+> **Estado atual: PR 29 — Edição de interiores + eixo Z + câmera
+> acompanhando o veículo.**
+> Entrar num interior agora tem um modo de edição (`editing` em
+> `runtime.activeInterior`): o pai fica travado (seleção, movimento
+> e resize interceptados por um único predicado) e só os children
+> são editáveis; Esc em dois níveis (sai do modo, depois do
+> interior) e veículo como filho é recusado com toast. Campo novo
+> `zOffset` (metros, −300..300) eleva estruturas, desenhos e
+> veículos — alça ⇕ no gizmo, campo "Elevação" no painel e
+> PageUp/PageDown. A câmera do jogador agora acompanha o carro
+> durante a direção: faltavam os hooks `sendCars` e
+> `broadcastStateSoon` no `main.js` (mesma classe de defeito dos
+> PRs 18, 26 e 28). Quatro estruturas novas para mobiliar os
+> interiores: armário (2 portas), carteira escolar, mesa e janela.
+> Ver `docs/PR29.md`, `docs/PR28.md`, `docs/PR27.md`,
+> `docs/PR26.md`, `docs/PR25.md`, `docs/PR24.md`, `docs/PR23.md`,
+> `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md` e `docs/PR1.md`
+> a `docs/PR19.md`.
 
 ## Estrutura
 
@@ -62,6 +62,8 @@ src/
     plans.js              # seam de planos: canUse(feature, plan), liberado por enquanto
     index.js              # barrel do online
   main.js                 # createApp(ctx): wiring + bootstrap (seção 13)
+                          #  (`sendCars`/`broadcastStateSoon` ligados no PR 29 — sem eles, nada
+                          #  saía durante a direção; `isEditingInterior` ligado no PR 29)
   portal/
     auth.js               # login/cadastro/Google/reset, modal de auth, sessão
     campaigns.js          # campanhas do mestre, índice userRooms, criar/excluir
@@ -77,13 +79,15 @@ styles/
   entities/
     structures/           # registro central de estruturas (PR 14)
       registry.js         # createRegistry, validateStructureDef, StructureDef
-      index.js            # importa e registra as 24 definições
+      index.js            # importa e registra as 28 definições
       rect.js circle.js triangle.js pole.js rock.js tree.js
       building.js car.js bus.js metro.js bike.js wall.js
       hut.js campfire.js palm.js grassL.js grassM.js grassH.js
       tent.js             # Tenda — prova da arquitetura (PR 14)
       loja.js sobrado.js quiosque.js ponto-de-onibus.js
       caixa-dagua.js      # 5 estruturas novas com geometria própria (PR 20)
+      armario-duas-portas.js carteira-escolar.js mesa.js
+      janela.js           # 4 estruturas novas com geometria própria (PR 29)
     specs.js              # exports antigos derivados do registro (compat.) + INTERIOR_PARENT_GHOST_TIER (PR 27)
     objects.js            # sanitizeObject, geometria, objectParts/Features
                           # (chama, palmeira e matos refeitos no PR 20;
@@ -91,10 +95,13 @@ styles/
                           #  verticais, 9/12/15, sem mancha de solo)
                           # (`children` do interior validado aqui, PR 21)
                           # (coordenadas locais `lx`/`ly`/`lrot` dos filhos, PR 25)
+                          # (`zOffset` em sanitizeObject/features, PR 29; geometria do
+                          #  armário, da carteira, da mesa e da janela, PR 29)
     interiors.js          # entrar/sair, filhos, isolamento, piso, FOV (PR 21) + câmera dos jogadores no interior (PR 23)
                           # + filhos acoplados ao pai: `syncAfterMove`, `syncChildrenAbsolute`, `scaleChildrenFromSnapshot` (PR 25)
-    poles.js              # luz dos postes, flicker (createPoles) — a `fog-source` agora é escrita via `refreshFog` (PR 22)
-    drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild (pai ativo vira fantasma dentro do interior, PR 27)
+                          # + modo de edição (`editing`, `isParentLocked`, Esc em 2 níveis, PR 29)
+    poles.js              # luz dos postes, flicker (createPoles) — a `fog-source` agora é escrita via `refreshFog` (PR 22; lâmpada soma `zOffset`, PR 29)
+    drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild (pai ativo vira fantasma dentro do interior, PR 27; `objSig` inclui `zOffset`, PR 29)
     vehicles.js           # carros, passageiros, WASD, fumaça, seleção
                           # (`refreshCars`/`syncTokenMarkers` ligados no
                           #  `main.js` no PR 28 — sem eles, `cars-source`
@@ -103,8 +110,8 @@ styles/
     pins.js               # pins editáveis: marcadores, lista, placing (visibilidade pelo FOV atual, PR 22; só dentro da pegada do pai lá dentro, PR 23)
     index.js              # barrel das entidades
   ui/
-    build.js              # construção: formas, muros, modos, atalhos (empilha criar/mover/apagar/duplicar no histórico, PR 24; filhos acompanham o pai no arrasto, na duplicação e no giro do painel, PR 25)
-    gizmo.js              # seleção, hover, gizmo, roda, painel (empilha redimensionar/girar no histórico, PR 24; resize proporcional e giro em grupo arrastam os filhos, PR 25)
+    build.js              # construção: formas, muros, modos, atalhos (empilha criar/mover/apagar/duplicar no histórico, PR 24; filhos acompanham o pai no arrasto, na duplicação e no giro do painel, PR 25; modo de edição de interior, Esc em 2 níveis, PageUp/PageDown, PR 29)
+    gizmo.js              # seleção, hover, gizmo, roda, painel (empilha redimensionar/girar no histórico, PR 24; resize proporcional e giro em grupo arrastam os filhos, PR 25; alça `elevate` (⇕) + campo `obj-z`, PR 29; pai travado em edição não é selecionável, PR 29)
     initiative.js         # rastreador de iniciativa (por pontos)
     hover.js              # hover, medição, clique no mapa
     minimap.js            # minimapa
@@ -129,7 +136,7 @@ tests/
   events.test.mjs         # 36 testes Node, sem dependências (PR 6 + PR 22)
   map-init.test.mjs       # 15 testes Node, sem dependências (PR 7)
   camera.test.mjs         # 25 testes Node, sem dependências (PR 7)
-  main.test.mjs           # 14 testes Node, sem dependências (PR 7 + PR 8 + PR 9 + PR 10)
+  main.test.mjs           # 15 testes Node, sem dependências (PR 7 + PR 8 + PR 9 + PR 10 + PR 29: varredura permanente de hooks)
   phone.test.mjs          # 44 testes Node, sem dependências (PR 8)
   vision-fog.test.mjs     # 26 testes Node, sem dependências (PR 9)
   vision-fov.test.mjs     # 26 testes Node, sem dependências (PR 19)
@@ -143,6 +150,10 @@ tests/
   interior-occlusion.test.mjs  # 10 testes Node, sem dependências (PR 27)
   token-move-wiring.test.mjs   # 5 testes no nível do app: fiação do movimento (PR 26)
   vehicle-sync-wiring.test.mjs # 4 testes no nível do app: fiação de veículos/tokens (PR 28)
+  interior-edit.test.mjs  # 14 testes no nível do app: modo de edição de interiores (PR 29)
+  z-offset.test.mjs       # 14 testes Node, sem dependências: eixo Z (PR 29)
+  vehicle-chase-sync.test.mjs # 5 testes no nível do app: câmera acompanhando o veículo (PR 29)
+  pr29-structures.test.mjs # 5 testes Node, sem dependências: 4 estruturas novas (PR 29)
   pr23.test.mjs           # 17 testes Node, sem dependências (PR 23)
   history-undo.test.mjs   # 21 testes Node, sem dependências (PR 24)
   mobile.test.mjs         # 18 testes Node estáticos de mobile/desktop (PR 15)
@@ -180,6 +191,7 @@ docs/
   PR26.md                 # idem, com o diagnóstico da regressão dos tokens (fiação faltando desde o PR 3 + PR 7) e a correção (PR 26)
   PR27.md                 # idem, com o pai fantasma dentro do interior e o piso abaixo do 3D, as decisões e a verificação fail-before (PR 27)
   PR28.md                 # idem, com o diagnóstico da logo sumindo (height: 100% numa linha de grid automática → img 500×500 recortado numa faixa transparente), a correção (altura em px + aspect-ratio do viewBox + sem arraste) e a prova de render; mais o diagnóstico da sincronização de veículos/tokens (hooks `refreshCars`/`syncTokenMarkers` faltando no `main.js`) e os matos refeitos como pontinhas verticais (PR 28)
+  PR29.md                 # idem, com o modo de edição de interiores (pai travado, Esc em 2 níveis), o eixo Z (`zOffset`, alça ⇕), a câmera acompanhando o veículo (hooks `sendCars`/`broadcastStateSoon` faltando no `main.js`), as 4 estruturas novas e a varredura permanente de hooks (PR 29)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
@@ -187,12 +199,14 @@ docs/
 ## Como rodar os testes
 
 ```sh
-node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/interiors-relative.test.mjs tests/interior-occlusion.test.mjs tests/token-move-wiring.test.mjs tests/vehicle-sync-wiring.test.mjs tests/pr23.test.mjs tests/history-undo.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/interiors-relative.test.mjs tests/interior-occlusion.test.mjs tests/token-move-wiring.test.mjs tests/vehicle-sync-wiring.test.mjs tests/pr23.test.mjs tests/history-undo.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs tests/interior-edit.test.mjs tests/z-offset.test.mjs tests/vehicle-chase-sync.test.mjs tests/pr29-structures.test.mjs
 ```
 
-692 testes (683 dos PRs 1–27 + 5 novos da logo + 4 novos da
-sincronização de veículos/tokens do PR 28), sem dependências, sem
-build. Requer Node 18+ (ES Modules e `node:test`).
+731 testes (692 dos PRs 1–28 + 39 novos da PR 29: 14 do modo de
+edição de interiores + 14 do eixo Z + 5 da câmera acompanhando o
+veículo + 5 das 4 estruturas novas + 1 varredura de hooks), sem
+dependências, sem build. Requer Node 18+ (ES Modules e
+`node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`
 e importam os módulos dos PRs 1 a 25

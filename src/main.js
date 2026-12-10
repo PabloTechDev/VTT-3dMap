@@ -395,6 +395,21 @@ export function createApp(ctx = {}) {
     onBroadcast: () => {
       if (boxes.sync) boxes.sync.broadcastStateSoon();
     },
+    // PR 29 (Frente 3 — câmera acompanhando o veículo): o
+    // `driveStep` chama estes dois hooks durante a direção
+    // (`vehicles.js:581,586`), mas nenhum dos dois existia aqui —
+    // viravam no-op silencioso e a câmera dos jogadores só
+    // atualizava no fim do movimento (stopDrive → persistState →
+    // onBroadcast). Mesma classe de defeito dos PRs 18/26/28
+    // (hook criado num módulo, nunca ligado aqui, mascarado
+    // pelos fakes). Delegação para `boxes.sync`, lida na hora da
+    // chamada, no mesmo padrão de `refreshCars`/`syncTokenMarkers`.
+    sendCars: (car) => {
+      if (boxes.sync) boxes.sync.sendCars(car);
+    },
+    broadcastStateSoon: () => {
+      if (boxes.sync) boxes.sync.broadcastStateSoon();
+    },
     onTokensVisibility: () => {
       if (boxes.tokens) boxes.tokens.updateTokenVisibility();
     },
@@ -564,6 +579,9 @@ export function createApp(ctx = {}) {
   hooks.visibleDrawings = () => interiors.visibleDrawings();
   hooks.suppressVisionFog = () => interiors.shouldSuppressVisionFog();
   hooks.isInsideInterior = () => interiors.isInside();
+  // PR 29 — modo de edição: o gizmo/build leem este hook a cada
+  // chamada para travar o pai (mesmo padrão de `isInsideInterior`).
+  hooks.isEditingInterior = () => interiors.isEditingInterior();
   hooks.canEnterInterior = (d) => canEnterInterior(d);
   hooks.enterInterior = (id) => interiors.enterInterior(id);
   hooks.exitInterior = () => interiors.exitInterior();

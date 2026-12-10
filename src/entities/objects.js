@@ -168,6 +168,11 @@ export function sanitizeObject(d, idx, opts = {}) {
     fx,
     fy,
     height: clamp(num(d.height, defH), 0.5, 300),
+    // PR 29 — elevação vertical (eixo Z, metros a partir do chão;
+    // pode ser negativa — afunda o objeto). Padrão 0: saves antigos
+    // sem o campo migram sozinhos. Não muda a altura, só desloca
+    // o volume inteiro (ver `objectFeatures`).
+    zOffset: clamp(num(d.zOffset, 0), -300, 300),
     color: /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : OBJ_COLOR[d.type],
   };
   if (d.type === "pole") {
@@ -306,7 +311,7 @@ export function ellipsePts(rx, ry, n = 20, off = 0) {
 }
 export function localRing(d) {
   const { hx, hy, fx, fy } = d;
-  if (d.type === "rect" || d.type === "building" || d.type === "hut" || d.type === "loja" || d.type === "sobrado" || d.type === "quiosque" || d.type === "ponto-de-onibus" || isVehicle(d))
+  if (d.type === "rect" || d.type === "building" || d.type === "hut" || d.type === "loja" || d.type === "sobrado" || d.type === "quiosque" || d.type === "ponto-de-onibus" || d.type === "armario-duas-portas" || d.type === "carteira-escolar" || d.type === "mesa" || d.type === "janela" || isVehicle(d))
     return [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]];
   if (d.type === "triangle")
     return [[-fx * hx, -fy * hy], [fx * hx, fy * hy], [-fx * hx, fy * hy]];
@@ -373,6 +378,10 @@ export function objectParts(d, poleRuntime = new Map()) {
   if (d.type === "quiosque") return quiosqueParts(d);
   if (d.type === "ponto-de-onibus") return pontoDeOnibusParts(d);
   if (d.type === "caixa-dagua") return caixaDaguaParts(d);
+  if (d.type === "armario-duas-portas") return armarioDuasPortasParts(d);
+  if (d.type === "carteira-escolar") return carteiraEscolarParts(d);
+  if (d.type === "mesa") return mesaParts(d);
+  if (d.type === "janela") return janelaParts(d);
   if (d.type === "rock") {
     const rnd = mulberry32(d.seed >>> 0);
     const parts = [];
@@ -590,6 +599,9 @@ export function campfireParts(d) {
 export function fireFeatures(d, t) {
   const R = Math.max(d.hx, d.hy);
   const sc = clamp(R / 1.3, 0.7, 1.4); // escala da chama, travada
+  // PR 29 — eixo Z: as chamas nascem sobre a fogueira elevada
+  // (não passam por `objectFeatures`, então o offset entra aqui).
+  const z = d.zOffset || 0;
   const ph = Math.abs(d.cx * 1e5) % 6.28;
   const fl = (k) => 0.78 + 0.22 * Math.sin(t * (7 + k * 2.3) + ph * (1 + k)) + 0.08 * Math.sin(t * 13 + ph + k);
   // [raio (fração do raio da fogueira, travado em 0,8–2,2 m), cor, altura máx. da chama (m), k]
@@ -615,7 +627,7 @@ export function fireFeatures(d, t) {
       const oy = 0.06 * Math.cos(t * 4.3 + k + j) * sc;
       out.push({
         type: "Feature",
-        properties: { color, base: 0.25 + (top - 0.25) * h0, height: 0.25 + (top - 0.25) * h1 },
+        properties: { color, base: z + 0.25 + (top - 0.25) * h0, height: z + 0.25 + (top - 0.25) * h1 },
         geometry: { type: "Polygon", coordinates: [placeRing(d, ellAt(ox, oy, r * rr, r * rr, 8, k * 0.4 + j * 0.2))] },
       });
     }
@@ -810,14 +822,85 @@ export function caixaDaguaParts(d) {
   return parts;
 }
 
+/**
+ * Armário de duas portas (PR 29): corpo + 2 portas na frente
+ * (+y) + 2 puxadores. Determinística (sem seed). As portas são
+ * finas e mais escuras que o corpo, para se distinguirem de cima.
+ */
+export function armarioDuasPortasParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const door = shade(d.color, 0.72);
+  const handle = "#2b2b35";
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H, color: d.color }, // corpo
+    { pts: boxPts(-hx * 0.48, hy * 0.98, hx * 0.44, 0.08), base: 0, height: H * 0.94, color: door }, // porta esquerda
+    { pts: boxPts(hx * 0.48, hy * 0.98, hx * 0.44, 0.08), base: 0, height: H * 0.94, color: door }, // porta direita
+    { pts: boxPts(-hx * 0.08, hy * 1.02, 0.05, 0.06), base: H * 0.42, height: H * 0.58, color: handle }, // puxador esquerdo
+    { pts: boxPts(hx * 0.08, hy * 1.02, 0.05, 0.06), base: H * 0.42, height: H * 0.58, color: handle }, // puxador direito
+    { pts: boxPts(0, 0, hx * 1.02, hy * 1.02), base: H, height: H * 1.04, color: shade(d.color, 0.85) }, // topo
+  ];
+}
+
+/**
+ * Carteira escolar (PR 29): tampo + 2 painéis laterais +
+ * assento + encosto + 2 pés da cadeira, num só desenho.
+ * A mesa fica na metade -y; a cadeira, na metade +y.
+ * Determinística (sem seed).
+ */
+export function carteiraEscolarParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const leg = shade(d.color, 0.6);
+  return [
+    { pts: boxPts(0, -hy * 0.42, hx * 0.9, hy * 0.4), base: H * 0.62, height: H * 0.68, color: d.color }, // tampo
+    { pts: boxPts(-hx * 0.82, -hy * 0.42, 0.08, hy * 0.38), base: 0, height: H * 0.62, color: leg }, // painel esquerdo
+    { pts: boxPts(hx * 0.82, -hy * 0.42, 0.08, hy * 0.38), base: 0, height: H * 0.62, color: leg }, // painel direito
+    { pts: boxPts(0, hy * 0.45, hx * 0.42, hy * 0.32), base: H * 0.38, height: H * 0.44, color: shade(d.color, 0.85) }, // assento
+    { pts: boxPts(0, hy * 0.86, hx * 0.42, 0.08), base: H * 0.44, height: H, color: shade(d.color, 0.8) }, // encosto
+    { pts: boxPts(-hx * 0.3, hy * 0.45, 0.06, 0.06), base: 0, height: H * 0.38, color: leg }, // pé da cadeira
+    { pts: boxPts(hx * 0.3, hy * 0.45, 0.06, 0.06), base: 0, height: H * 0.38, color: leg }, // pé da cadeira
+  ];
+}
+
+/** Mesa (PR 29): tampo + 4 pés. Determinística (sem seed). */
+export function mesaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const leg = shade(d.color, 0.6);
+  const parts = [{ pts: boxPts(0, 0, hx, hy), base: H * 0.82, height: H, color: d.color }]; // tampo
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      parts.push({ pts: boxPts(sx * hx * 0.8, sy * hy * 0.8, 0.12, 0.12), base: 0, height: H * 0.82, color: leg });
+  return parts;
+}
+
+/**
+ * Janela como prop de parede (PR 29, opção (a) do relatório
+ * inv1): moldura baixa + vidro azul + 2 travessas. Vista de
+ * cima, é um retângulo de vidro com moldura — quase invisível
+ * como elemento fino, por isso virou prop de chão; ver
+ * `docs/PR29.md`. Determinística (sem seed).
+ */
+export function janelaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const frame = "#8a6a4a";
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.12, color: frame }, // moldura
+    { pts: boxPts(0, 0, hx * 0.8, hy * 0.8), base: H * 0.12, height: H * 0.2, color: "#cfe9ff" }, // vidro
+    { pts: boxPts(0, 0, hx * 0.8, 0.06), base: H * 0.2, height: H * 0.24, color: frame }, // travessa horizontal
+    { pts: boxPts(0, 0, 0.06, hy * 0.8), base: H * 0.2, height: H * 0.24, color: frame }, // travessa vertical
+  ];
+}
+
 export function objectFeatures(d, poleRuntime = new Map()) {
   const preview = d.id === "preview";
+  // PR 29 — eixo Z: o volume inteiro desloca junto (base e
+  // altura somam `zOffset`); o preview continua no chão.
+  const z = d.zOffset || 0;
   return objectParts(d, poleRuntime).map((p, i) => ({
     type: "Feature",
     properties: {
       id: d.id,
-      base: preview ? 0 : p.base,
-      height: preview ? 1 : p.height,
+      base: preview ? 0 : p.base + z,
+      height: preview ? 1 : p.height + z,
       color: p.color,
       // copas das árvores construídas balançam com a ventania (1 = baixa, 2 = alta; 3 = palmeira; 4 = mato)
       sway: preview ? 0 : p.sway || (d.type === "tree" && i > 0 ? i : 0),

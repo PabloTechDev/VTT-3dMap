@@ -229,15 +229,15 @@ test("novas: definições válidas, registradas, e nada antigo mudou de lugar", 
     "rect", "circle", "triangle", "pole", "rock", "tree", "building", "car",
     "bus", "metro", "bike", "wall", "hut", "campfire", "palm", "grassL", "grassM", "grassH", "tent",
   ]);
-  assert.deepEqual(list().map((d) => d.id).slice(19), NEW_IDS);
-  assert.equal(list().length, 24);
-  assert.equal(OBJ_TYPES.length, 24);
+  assert.deepEqual(list().map((d) => d.id).slice(19, 24), NEW_IDS); // PR 29: 4 tipos novos depois
+  assert.equal(list().length, 28);
+  assert.equal(OBJ_TYPES.length, 28);
 });
 
 test("novas: aparecem na UI de construção sem tocar em build.js (modos, rótulos, dicas)", () => {
   assert.deepEqual(SHAPE_MODES.slice(-2), ["loja", "sobrado"]);
-  assert.deepEqual(POINT_MODES.slice(-3), ["quiosque", "ponto-de-onibus", "caixa-dagua"]);
-  assert.deepEqual(PROP_TYPES.slice(-5), NEW_IDS);
+  assert.deepEqual(POINT_MODES.slice(-7, -4), ["quiosque", "ponto-de-onibus", "caixa-dagua"]); // PR 29: 4 point novos depois
+  assert.deepEqual(PROP_TYPES.slice(-9, -4), NEW_IDS); // PR 29: 4 props novos depois
   const expected = {
     loja: ["Loja", "#c98f4e", 5, "Loja: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera."],
     sobrado: ["Sobrado", "#a89a7e", 7, "Sobrado: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera."],

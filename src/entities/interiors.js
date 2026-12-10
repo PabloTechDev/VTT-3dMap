@@ -172,6 +172,11 @@ export function addChildToParent(state, parentId, raw, opts = {}) {
   const parent = findParent(state, parentId);
   if (!parent) return { ok: false, reason: "no-parent" };
   if (!canEnter(parent)) return { ok: false, reason: "not-enterable" };
+  // PR 29 — veículo como filho não renderiza lá dentro
+  // (`drawings.js` pula veículos e `refreshCars` só lê
+  // `state.drawings`): recusar com motivo, em vez de deixar o
+  // mestre "perder" um carro dentro do interior até o reload.
+  if (raw && typeof raw === "object" && isVehicle(raw)) return { ok: false, reason: "vehicle-child" };
   const sanitize = opts.sanitizeObject || sanitizeObjectDefault;
   // PR 25: o pai vai junto para o `sanitize` — é ele que
   // permite derivar as locais do filho (`lx`/`ly`/`lrot`) a
@@ -581,10 +586,21 @@ export function createInteriors({
       // o botão) — a instrução não aparece lá; no mestre, igual.
       const players =
         typeof hooks.isPlayersMode === "function" && hooks.isPlayersMode();
-      label.textContent = players
-        ? `Interior: ${name} — a cidade está oculta`
-        : `Interior: ${name} — a cidade está oculta · Esc ou "Sair" para voltar`;
+      // PR 29 — modo de edição: o rótulo diz que se está editando
+      // e que o 1º Esc só conclui (o 2º sai do interior).
+      if (active.editing) {
+        label.textContent = players
+          ? `Editando interior: ${name}`
+          : `Editando interior: ${name} — Esc conclui · Esc de novo sai`;
+      } else {
+        label.textContent = players
+          ? `Interior: ${name} — a cidade está oculta`
+          : `Interior: ${name} — a cidade está oculta · Esc ou "Sair" para voltar`;
+      }
     }
+    // PR 29: o botão "Concluir edição" só existe em modo de edição.
+    const exitEditBtn = getEl("btn-exit-edit-interior");
+    if (exitEditBtn) exitEditBtn.hidden = !active.editing;
   }
 
   /** A seção "Câmera dos Jogadores" muda com o interior (o botão
@@ -596,6 +612,13 @@ export function createInteriors({
 
   const isInside = () => !!runtime.activeInterior;
   const activeParentId = () => (runtime.activeInterior ? runtime.activeInterior.parentId : null);
+  // PR 29 — modo de edição: o interior aberto está em edição
+  // (`editing === true` na sessão). Puro sobre a sessão; o flag
+  // é runtime por aba e NUNCA vai para o save nem para o sync
+  // (ver `docs/PR29.md`).
+  const isEditingInterior = () => !!(runtime.activeInterior && runtime.activeInterior.editing);
+  /** O pai está travado contra seleção/edição? Só o pai ativo, só em edição. Puro. */
+  const isParentLocked = (id) => isEditingInterior() && id === activeParentId();
   const activeParent = () => {
     const id = activeParentId();
     return id ? findParent(state, id) : null;
@@ -606,11 +629,32 @@ export function createInteriors({
     return !!findParent(state, activeParentId());
   };
 
-  function enterInterior(parentId) {
+  /**
+   * PR 29 — modo de edição: `enterInterior(parentId, { editing })`.
+   * Com `editing: true`, o pai NÃO é selecionado ao entrar (a
+   * seleção inicial é vazia — o mestre clica num filho para
+   * editá-lo) e a sessão ganha o flag. Sem o flag, o comportamento
+   * é byte a byte o do PR 21 (o pai fica selecionado) — os dois
+   * chamadores que derivam a sessão dos jogadores (`sync.js` /
+   * `camera.js`) continuam entrando com `editing: false`.
+   */
+  function enterInterior(parentId, opts = {}) {
+    const editing = !!(opts && opts.editing);
     const parent = findParent(state, parentId);
     if (!parent) return { ok: false, reason: "no-parent" };
     if (!canEnter(parent)) return { ok: false, reason: "not-enterable" };
-    if (isInside() && activeParentId() === parentId) return { ok: true, already: true, parent };
+    if (isInside() && activeParentId() === parentId) {
+      // Já dentro do mesmo pai: entrar em edição a partir daí é
+      // só ligar o flag (não recria a sessão).
+      if (editing && !isEditingInterior()) {
+        runtime.activeInterior.editing = true;
+        state.selectedObjectId = null;
+        state.selectedObjectIds = [];
+        updateInteriorBar();
+        setStatus(`Editando o interior de ${OBJ_LABEL[parent.type] || parent.type}. Esc conclui a edição.`);
+      }
+      return { ok: true, already: true, parent };
+    }
     if (isInside()) exitInterior(); // trocar de interior: sai do atual (restaura a cidade) e entra no novo
     const savedCamera = readCamera();
     const savedSelection = {
@@ -619,9 +663,16 @@ export function createInteriors({
       selectedTokenId: state.selectedTokenId,
       selectedTokenIds: (state.selectedTokenIds || []).slice(),
     };
-    runtime.activeInterior = { parentId, savedCamera, savedSelection, enteredAt: Date.now() };
-    state.selectedObjectId = parentId;
-    state.selectedObjectIds = [parentId];
+    runtime.activeInterior = { parentId, savedCamera, savedSelection, enteredAt: Date.now(), editing };
+    if (editing) {
+      // Em edição o pai fica travado: seleção inicial vazia (o
+      // `setObjSelection` filtraria o pai de qualquer forma).
+      state.selectedObjectId = null;
+      state.selectedObjectIds = [];
+    } else {
+      state.selectedObjectId = parentId;
+      state.selectedObjectIds = [parentId];
+    }
     updateInteriorBar();
     renderCamUI(); // PR 23: o botão da câmera vira "... (Interior)"
     applyInteriorView(runtime.activeInterior);
@@ -629,8 +680,34 @@ export function createInteriors({
     drawVisionFogSoon();
     goToInteriorCamera(parent); // voa para a vista superior do interior
     const name = OBJ_LABEL[parent.type] || parent.type;
-    setStatus(`Dentro de ${name} — só o interior está visível. Esc ou "Sair" para voltar à cidade.`);
+    setStatus(
+      editing
+        ? `Editando o interior de ${name} — só os objetos de dentro são editáveis. Esc conclui a edição.`
+        : `Dentro de ${name} — só o interior está visível. Esc ou "Sair" para voltar à cidade.`,
+    );
     return { ok: true, parent };
+  }
+
+  /** PR 29 — entrar direto em modo de edição (o botão "Editar interior"). */
+  function enterEditInterior(parentId) {
+    return enterInterior(parentId, { editing: true });
+  }
+
+  /**
+   * PR 29 — sair SÓ do modo de edição, continuando dentro do
+   * interior (ver o interior). NÃO reentra (reentrar recriaria
+   * a sessão e perderia `savedCamera`/`savedSelection`): só
+   * muta o flag, atualiza a barra e limpa a seleção.
+   */
+  function exitEditMode() {
+    if (!isInside()) return { ok: false, reason: "not-inside" };
+    if (!isEditingInterior()) return { ok: true, already: true };
+    runtime.activeInterior.editing = false;
+    state.selectedObjectId = null;
+    state.selectedObjectIds = [];
+    updateInteriorBar();
+    setStatus("Edição do interior concluída — você continua dentro. Esc ou \"Sair\" para voltar à cidade.");
+    return { ok: true };
   }
 
   function exitInterior() {
@@ -666,11 +743,16 @@ export function createInteriors({
     return { ok: true };
   }
 
-  /** Entrar na estrutura selecionada (o botão "Entrar" do painel). */
-  function enterInteriorFromSelection() {
+  /** Entrar na estrutura selecionada (o botão "Entrar" do painel). `opts.editing` entra em modo de edição. */
+  function enterInteriorFromSelection(opts = {}) {
     if (!state.selectedObjectId) return { ok: false, reason: "no-selection" };
     if (!isTopLevel(state, state.selectedObjectId)) return { ok: false, reason: "not-a-parent" };
-    return enterInterior(state.selectedObjectId);
+    return enterInterior(state.selectedObjectId, opts);
+  }
+
+  /** Entrar em modo de edição na estrutura selecionada (o botão "Editar interior"). */
+  function enterEditInteriorFromSelection() {
+    return enterInteriorFromSelection({ editing: true });
   }
 
   /** Adiciona um filho ao interior aberto (a construção dentro do interior cai aqui, via `build.js`). */
@@ -678,6 +760,8 @@ export function createInteriors({
     if (!isInside()) return { ok: false, reason: "not-inside" };
     const res = addChildToParent(state, activeParentId(), raw, { sanitizeObject: sanitize, maxObjects });
     if (res.ok) refreshDrawings();
+    else if (res.reason === "vehicle-child")
+      notify("Veículos não entram no interior (não renderizam lá dentro).", "warn");
     return res;
   }
 
@@ -703,12 +787,17 @@ export function createInteriors({
       isTokenInsideInterior(state, geo, token, parent || activeParent()),
     interiorCamera: (parent) => interiorCamera(parent || activeParent()),
     isInside,
+    isEditingInterior,
+    isParentLocked,
     activeParentId,
     activeParent,
     validateActive,
     enterInterior,
+    enterEditInterior,
+    exitEditMode,
     exitInterior,
     enterInteriorFromSelection,
+    enterEditInteriorFromSelection,
     addChild,
     removeChild,
     updateInteriorBar,

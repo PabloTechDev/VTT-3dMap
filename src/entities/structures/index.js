@@ -42,6 +42,10 @@ import { sobrado } from "./sobrado.js";
 import { quiosque } from "./quiosque.js";
 import { pontoDeOnibus } from "./ponto-de-onibus.js";
 import { caixaDagua } from "./caixa-dagua.js";
+import { armarioDuasPortas } from "./armario-duas-portas.js";
+import { carteiraEscolar } from "./carteira-escolar.js";
+import { mesa } from "./mesa.js";
+import { janela } from "./janela.js";
 
 register(rect);
 register(circle);
@@ -67,6 +71,10 @@ register(sobrado);
 register(quiosque);
 register(pontoDeOnibus);
 register(caixaDagua);
+register(armarioDuasPortas);
+register(carteiraEscolar);
+register(mesa);
+register(janela);
 
 export {
   register,
