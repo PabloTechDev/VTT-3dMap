@@ -7,17 +7,24 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 27 — Transparência/oclusão (item 5).**
-> Dentro de um interior, o pai ativo agora é renderizado como
-> fantasma (80% transparente) para o telhado não esconder os
-> itens de dentro, e o piso do interior desceu para baixo das
-> camadas 3D — antes, um `fill` quase opaco listado depois do 3D
-> cobria pai + filhos como uma "capa invisível". Fora do interior
-> nada muda: a casa continua opaca na cidade, e para ver dentro
-> entra-se nela. O PR 26 (já mergeado) restaurou o movimento dos
-> tokens, regressão crítica anterior. A logo fica para o PR 28.
-> Ver `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md` e
-> `docs/PR1.md` a `docs/PR24.md`.
+> **Estado atual: PR 28 — Logo no painel + sincronização de
+> veículos/tokens + matos minimalistas.**
+> A logo agora fica sempre visível nos dois cabeçalhos (landing e
+> painel), no claro e no escuro — a causa era o
+> `.logo-slot img { height: 100% }` numa linha de grid automática
+> (o img caía no intrínseco 500×500 do SVG e só uma faixa
+> transparente aparecia); a correção trava a altura em 44px com o
+> `aspect-ratio` do viewBox (375/212) e desliga o arraste. Os
+> veículos (carro, bicicleta, ônibus, metrô) agora aparecem ao
+> serem criados e após recarregar — faltavam os hooks
+> `refreshCars` e `syncTokenMarkers` no `main.js` (mesmo padrão de
+> defeito dos PRs 18 e 26): sem eles a fonte `cars-source` ficava
+> vazia e o marcador do token nunca era escondido ao embarcar
+> (duplicação até o reload). Os matos foram refeitos como só
+> pontinhas verticais (9/12/15, sem mancha de solo). Ver
+> `docs/PR28.md`, `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md`,
+> `docs/PR24.md`, `docs/PR23.md`, `docs/PR22.md`, `docs/PR21.md`,
+> `docs/PR20.md` e `docs/PR1.md` a `docs/PR19.md`.
 
 ## Estrutura
 
@@ -79,7 +86,9 @@ styles/
       caixa-dagua.js      # 5 estruturas novas com geometria própria (PR 20)
     specs.js              # exports antigos derivados do registro (compat.) + INTERIOR_PARENT_GHOST_TIER (PR 27)
     objects.js            # sanitizeObject, geometria, objectParts/Features
-                          # (chama, palmeira e matos refeitos no PR 20)
+                          # (chama, palmeira e matos refeitos no PR 20;
+                          #  matos refeitos de novo no PR 28: só pontinhas
+                          #  verticais, 9/12/15, sem mancha de solo)
                           # (`children` do interior validado aqui, PR 21)
                           # (coordenadas locais `lx`/`ly`/`lrot` dos filhos, PR 25)
     interiors.js          # entrar/sair, filhos, isolamento, piso, FOV (PR 21) + câmera dos jogadores no interior (PR 23)
@@ -87,6 +96,9 @@ styles/
     poles.js              # luz dos postes, flicker (createPoles) — a `fog-source` agora é escrita via `refreshFog` (PR 22)
     drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild (pai ativo vira fantasma dentro do interior, PR 27)
     vehicles.js           # carros, passageiros, WASD, fumaça, seleção
+                          # (`refreshCars`/`syncTokenMarkers` ligados no
+                          #  `main.js` no PR 28 — sem eles, `cars-source`
+                          #  ficava vazia e o token duplicava ao embarcar)
     tokens.js             # tokens: marcadores, movimento, alcance, diálogo
     pins.js               # pins editáveis: marcadores, lista, placing (visibilidade pelo FOV atual, PR 22; só dentro da pegada do pai lá dentro, PR 23)
     index.js              # barrel das entidades
@@ -130,11 +142,12 @@ tests/
   interiors-relative.test.mjs  # 31 testes Node, sem dependências (PR 25)
   interior-occlusion.test.mjs  # 10 testes Node, sem dependências (PR 27)
   token-move-wiring.test.mjs   # 5 testes no nível do app: fiação do movimento (PR 26)
+  vehicle-sync-wiring.test.mjs # 4 testes no nível do app: fiação de veículos/tokens (PR 28)
   pr23.test.mjs           # 17 testes Node, sem dependências (PR 23)
   history-undo.test.mjs   # 21 testes Node, sem dependências (PR 24)
   mobile.test.mjs         # 18 testes Node estáticos de mobile/desktop (PR 15)
   import-export.test.mjs  # 9 testes da importação/exportação (PR 16)
-  logo.test.mjs           # 4 testes estáticos da logo (PR 17)
+  logo.test.mjs           # 9 testes estáticos da logo (PR 17 + PR 28)
   portal.test.mjs         # 46 testes Node, sem dependências (PR 12 + PR 13)
   animations.test.mjs     # 11 testes Node, sem dependências (PR 13)
   fakes.mjs               # fakes de DOM/MapLibre + mesa real (PR 5 + PR 6 + PR 7 + PR 8 + PR 9 + PR 10 + PR 12 + PR 22)
@@ -166,6 +179,7 @@ docs/
   PR25.md                 # idem, com as coordenadas locais dos filhos, a migração na leitura e a investigação da transparência/oclusão (item 5) com a causa raiz (PR 25)
   PR26.md                 # idem, com o diagnóstico da regressão dos tokens (fiação faltando desde o PR 3 + PR 7) e a correção (PR 26)
   PR27.md                 # idem, com o pai fantasma dentro do interior e o piso abaixo do 3D, as decisões e a verificação fail-before (PR 27)
+  PR28.md                 # idem, com o diagnóstico da logo sumindo (height: 100% numa linha de grid automática → img 500×500 recortado numa faixa transparente), a correção (altura em px + aspect-ratio do viewBox + sem arraste) e a prova de render; mais o diagnóstico da sincronização de veículos/tokens (hooks `refreshCars`/`syncTokenMarkers` faltando no `main.js`) e os matos refeitos como pontinhas verticais (PR 28)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
@@ -173,12 +187,15 @@ docs/
 ## Como rodar os testes
 
 ```sh
-node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/interiors-relative.test.mjs tests/interior-occlusion.test.mjs tests/token-move-wiring.test.mjs tests/pr23.test.mjs tests/history-undo.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/interiors-relative.test.mjs tests/interior-occlusion.test.mjs tests/token-move-wiring.test.mjs tests/vehicle-sync-wiring.test.mjs tests/pr23.test.mjs tests/history-undo.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
-683 testes (673 dos PRs 1–26 + 10 novos do PR 27), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
+692 testes (683 dos PRs 1–27 + 5 novos da logo + 4 novos da
+sincronização de veículos/tokens do PR 28), sem dependências, sem
+build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 27 importam os módulos dos PRs 1 a 26
+Os testes do PR 26 e do PR 28 montam o app real via `createApp`
+e importam os módulos dos PRs 1 a 25
 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
 `src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`,
 `src/main.js`, `src/portal/*`), que já estão na `main`. Para

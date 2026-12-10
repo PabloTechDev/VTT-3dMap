@@ -82,11 +82,31 @@ body.dark-mode #star-container { display: block; }
 }
 .logo-slot {
   display: grid; place-items: center;
-  width: auto; height: 44px; overflow: hidden;
+  /* PR 28: o slot não pode encolher dentro do flex do `.brand`. */
+  flex: none; width: auto; height: 44px; overflow: hidden;
   border: 0; border-radius: 10px;
   opacity: 1;
 }
-.logo-slot img { width: auto; height: 100%; object-fit: contain; display: block; }
+/* PR 28 — a altura do img é DEFINIDA em px (44px, igual à do slot),
+   nunca `height: 100%`: o img é um item de grid de uma linha implícita
+   com tamanho automático, então a % não resolvia contra os 44px do
+   slot — o navegador caía no tamanho intrínseco do SVG (500×500), o
+   slot virava 500×44 com `overflow: hidden` e só os 44px de cima da
+   imagem ficavam visíveis — faixa transparente, porque a tinta do SVG
+   começa em y≈111 (medido no render). A logo ficava invisível parada,
+   mas clicável/arrastável, e o fantasma de arraste do Chrome (imagem
+   inteira, sem o recorte do slot) fazia ela "aparecer" durante o
+   arraste. O `aspect-ratio` é o do viewBox (375/212), não o intrínseco
+   1:1 dos atributos width/height do SVG (500×500): sem ele a arte
+   ficaria letterboxed (~25px de altura) dentro do box 44×44. */
+.logo-slot img {
+  width: auto; height: 44px; aspect-ratio: 375 / 212;
+  object-fit: contain; display: block;
+  /* PR 28: a logo não é arrastável — o arraste nativo do <img> era
+     parte do sintoma (o fantasma aparecia e sumia ao soltar). O clique
+     no `.brand` continua funcionando; só o drag sai. */
+  -webkit-user-drag: none; user-drag: none; user-select: none;
+}
 /* A logo é preta sobre fundo transparente: no modo escuro ela some no
    fundo preto, então inverte para branco (a identidade continua P&B). */
 body.dark-mode .logo-slot img { filter: invert(1); }
