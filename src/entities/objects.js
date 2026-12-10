@@ -697,52 +697,44 @@ export function palmParts(d) {
 }
 
 /**
- * Mato: tufos de lâminas sobre uma mancha irregular do solo.
- * Baixo / médio / alto mudam altura, tamanho e quantidade.
+ * Mato: pontinhas verticais mínimas.
  *
- * PR 20 — refeito: antes cada tufo era UMA estrela de 5 pontas
- * (um polígono chapado de 10 vértices, extrudado numa altura só)
- * — forma geométrica, não vegetação. Agora cada tufo é um feixe
- * de 5 lâminas triangulares e finas, irradiando do centro com
- * ângulo, comprimento, altura e cor próprios (tudo via seed):
- * de cima, o tufo vira um emaranhado; de lado, o topo é irregular.
- * A mancha do solo também deixou de ser uma elipse perfeita e
- * virou uma bolha de raio variável por vértice.
+ * PR 28 — refeito a pedido: o desenho do PR 20 (mancha irregular
+ * do solo + 9/11/14 tufos de 5 lâminas irradiando = 46/56/71
+ * peças) era volumoso e poluído no mapa. Agora cada mato é só um
+ * punhado de espetinhos verticais estreitos: triângulos finos com
+ * a ponta quase sobre a base (desvio horizontal pequeno), sem
+ * mancha de solo, em quantidade pequena (9/12/15) e com variação
+ * discreta de altura/cor por seed. Baixo/médio/alto seguem se
+ * diferenciando pela altura e pela quantidade; o balanço (sway)
+ * do médio/alto é mantido.
  */
 export function grassParts(d) {
   const rnd = mulberry32(d.seed >>> 0);
-  const n = { grassL: 9, grassM: 11, grassH: 14 }[d.type];
-  const blades = 5; // lâminas por tufo
-  const rBase = { grassL: 0.55, grassM: 0.5, grassH: 0.4 }[d.type] * (Math.max(d.hx, d.hy) / 3);
+  const n = { grassL: 9, grassM: 12, grassH: 15 }[d.type];
   const sway = d.type === "grassL" ? 0 : 4;
-  // mancha do solo: bolha irregular (raio varia por vértice)
-  const patch = [];
-  for (let i = 0; i < 10; i++) {
-    const a = (i * Math.PI * 2) / 10;
-    patch.push([Math.cos(a) * d.hx * (0.88 + rnd() * 0.24), Math.sin(a) * d.hy * (0.88 + rnd() * 0.24)]);
-  }
-  const parts = [
-    { pts: patch, base: 0, height: Math.min(0.12, d.height * 0.3), color: shade(d.color, 0.7) },
-  ];
+  const parts = [];
   for (let i = 0; i < n; i++) {
-    const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * 0.85;
+    const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * 0.8;
     const px = Math.cos(a) * d.hx * rr, py = Math.sin(a) * d.hy * rr;
-    const a0 = rnd() * Math.PI * 2;
-    for (let j = 0; j < blades; j++) {
-      const ang = a0 + (j / blades) * Math.PI * 2 + (rnd() - 0.5) * 0.7;
-      const len = rBase * (0.7 + rnd() * 0.8);
-      const w = Math.max(0.05, rBase * 0.16 * (0.7 + rnd() * 0.6));
-      const dx = Math.cos(ang), dy = Math.sin(ang);
-      const tip = [px + dx * len, py + dy * len];
-      const bx = px - dx * len * 0.15, by = py - dy * len * 0.15; // base um pouco atrás do centro do tufo
-      const nx = -dy * w, ny = dx * w;
-      const h = Math.max(0.1, d.height * (0.45 + rnd() * 0.55));
-      parts.push({ pts: [tip, [bx + nx, by + ny], [bx - nx, by - ny]], base: 0, height: h, color: shade(d.color, 0.85 + rnd() * 0.3), sway });
-    }
+    // espetinho vertical: base estreita perpendicular a um desvio
+    // horizontal bem pequeno — a ponta fica quase sobre a base.
+    const lean = rnd() * Math.PI * 2;
+    const drift = 0.04 + rnd() * 0.1;
+    const w = 0.05 + rnd() * 0.05;
+    const tip = [px + Math.cos(lean) * drift, py + Math.sin(lean) * drift];
+    const nx = -Math.sin(lean) * w, ny = Math.cos(lean) * w;
+    const h = Math.max(0.08, d.height * (0.65 + rnd() * 0.5));
+    parts.push({
+      pts: [tip, [px + nx, py + ny], [px - nx, py - ny]],
+      base: 0,
+      height: h,
+      color: shade(d.color, 0.9 + rnd() * 0.2),
+      sway,
+    });
   }
   return parts;
 }
-
 /** Loja térrea (PR 20): paredes, laje, placa na fachada (+x), toldo, porta e vitrines. Determinística (sem seed). */
 export function lojaParts(d) {
   const H = d.height, hx = d.hx, hy = d.hy;

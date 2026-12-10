@@ -365,6 +365,27 @@ export function createApp(ctx = {}) {
     selectToken: (id, additive) => {
       if (boxes.tokens) return boxes.tokens.selectToken(id, additive);
     },
+    // PR 28 (veículos invisíveis / token duplicado ao embarcar):
+    // `drawings.refreshDrawingsNow` exclui veículos da fonte de
+    // desenhos e chama `hooks.refreshCars()` (`drawings.js:196`),
+    // e `vehicles.boardCar`/`exitCar` chamam
+    // `hooks.syncTokenMarkers()` para esconder/reexibir o marcador
+    // do passageiro. Nenhum dos dois hooks existia aqui — só o
+    // `tests/fakes.mjs` os ligava, mascarando o bug (mesmo padrão
+    // dos PRs 18 e 26). Sem `refreshCars`, a fonte `cars-source`
+    // ficava vazia na criação e no carregamento inicial (só
+    // `driveStep`, que chama a função interna, fazia o veículo
+    // aparecer ao dirigir/mover). Sem `syncTokenMarkers`, o
+    // marcador do mapa nunca era escondido ao embarcar — o badge
+    // do veículo aparecia E o token antigo continuava visível
+    // (duplicação até o reload, quando o `map.js` chama
+    // `syncTokenMarkers` no load).
+    refreshCars: () => {
+      if (boxes.vehicles) return boxes.vehicles.refreshCars();
+    },
+    syncTokenMarkers: () => {
+      if (boxes.tokens) return boxes.tokens.syncTokenMarkers();
+    },
     persistState: () => {
       if (boxes.store) boxes.store.persistState();
     },

@@ -227,7 +227,7 @@ test("wall/hut/campfire/palm/grass: contagens e determinismo", () => {
   const palm = sanitizeObject({ type: "palm", cx: -46.62, cy: -23.65, hx: 3, hy: 3, height: 9, seed: 5 }, 0);
   assert.deepEqual(palmParts(palm), palmParts(palm));
   const grass = sanitizeObject({ type: "grassH", cx: -46.62, cy: -23.65, hx: 3, hy: 3, height: 2.6, seed: 5 }, 0);
-  assert.equal(grassParts(grass).length, 1 + 14 * 5); // PR 20: mancha + 14 tufos × 5 lâminas (antes: 1 + 14 estrelas)
+  assert.equal(grassParts(grass).length, 15); // PR 28: só pontinhas verticais (antes, PR 20: 1 + 14 tufos × 5 lâminas)
 });
 
 test("objectFeatures: preview achata; sway de árvore; outline", () => {

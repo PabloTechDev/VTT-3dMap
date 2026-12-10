@@ -168,42 +168,44 @@ test("palmeira: cada folha nasce da copa, com comprimento coerente", () => {
 // matos: tufos de lâminas
 // ---------------------------------------------------------------------------
 
-test("matos: contagens novas (mancha + tufos × 5 lâminas) e determinismo", () => {
+test("matos: contagens novas (só pontinhas verticais, PR 28) e determinismo", () => {
   const mk = (type, height) => sanitizeObject({ type, hx: 3, hy: 3, height, seed: 5, ...D() }, 0);
-  assert.equal(grassParts(mk("grassL", 0.5)).length, 1 + 9 * 5);
-  assert.equal(grassParts(mk("grassM", 1.2)).length, 1 + 11 * 5);
-  assert.equal(grassParts(mk("grassH", 2.6)).length, 1 + 14 * 5);
+  assert.equal(grassParts(mk("grassL", 0.5)).length, 9);
+  assert.equal(grassParts(mk("grassM", 1.2)).length, 12);
+  assert.equal(grassParts(mk("grassH", 2.6)).length, 15);
   const g = grassParts(mk("grassH", 2.6));
   assert.deepEqual(g, grassParts(mk("grassH", 2.6)));
 });
 
-test("matos: lâminas triangulares (sem estrela chapada) e mancha irregular", () => {
+test("matos: só triângulos finos e verticais, sem mancha de solo (PR 28)", () => {
   const g = grassParts(sanitizeObject({ type: "grassH", hx: 3, hy: 3, height: 2.6, seed: 5, ...D() }, 0));
-  assert.equal(g[0].pts.length, 10); // mancha do solo: bolha de 10 vértices
-  for (const blade of g.slice(1)) assert.equal(blade.pts.length, 3, "lâmina tem que ser um triângulo");
-  // a mancha não é uma elipse perfeita: os raios variam
-  const radii = g[0].pts.map(([x, y]) => Math.hypot(x, y));
-  assert.ok(Math.max(...radii) - Math.min(...radii) > 0.3, `mancha regular demais: ${radii}`);
+  for (const blade of g) assert.equal(blade.pts.length, 3, "pontinha tem que ser um triângulo");
+  // vertical: a ponta fica perto da base (desvio horizontal pequeno)
+  for (const blade of g) {
+    const mid = [(blade.pts[1][0] + blade.pts[2][0]) / 2, (blade.pts[1][1] + blade.pts[2][1]) / 2];
+    const drift = Math.hypot(blade.pts[0][0] - mid[0], blade.pts[0][1] - mid[1]);
+    assert.ok(drift < 0.3, `pontinha inclinada demais: ${drift}`);
+  }
 });
 
 test("matos: baixo < médio < alto, com variação de altura/cor/comprimento por seed", () => {
   const mk = (type, height) => grassParts(sanitizeObject({ type, hx: 3, hy: 3, height, seed: 5, ...D() }, 0));
   const L = mk("grassL", 0.5), M = mk("grassM", 1.2), H = mk("grassH", 2.6);
-  const maxH = (parts) => Math.max(...parts.slice(1).map((p) => p.height));
+  const maxH = (parts) => Math.max(...parts.map((p) => p.height));
   assert.ok(maxH(L) < maxH(M) && maxH(M) < maxH(H), `alturas: ${maxH(L)} / ${maxH(M)} / ${maxH(H)}`);
-  assert.ok(maxH(L) <= 0.55 && maxH(H) >= 2.0, `alturas fora da escala: ${maxH(L)} / ${maxH(H)}`);
+  assert.ok(maxH(L) <= 0.6 && maxH(H) >= 2.0, `alturas fora da escala: ${maxH(L)} / ${maxH(H)}`);
   // variação dentro do mato alto: alturas, cores e comprimentos diferentes
-  const blades = H.slice(1);
+  const blades = H;
   assert.ok(new Set(blades.map((p) => p.height)).size >= 5, "alturas sem variação");
   assert.ok(new Set(blades.map((p) => p.color)).size >= 3, "cores sem variação");
   const lens = blades.map((p) => {
     const mid = [(p.pts[1][0] + p.pts[2][0]) / 2, (p.pts[1][1] + p.pts[2][1]) / 2];
     return Math.hypot(p.pts[0][0] - mid[0], p.pts[0][1] - mid[1]);
   });
-  assert.ok(Math.max(...lens) - Math.min(...lens) > 0.2, `comprimentos sem variação: ${lens}`);
+  assert.ok(Math.max(...lens) < 0.3, `pontinhas devem ficar quase verticais: ${lens}`);
   // balanço: baixo não balança, médio/alto sim
-  assert.ok(L.slice(1).every((p) => p.sway === 0));
-  assert.ok(H.slice(1).every((p) => p.sway === 4));
+  assert.ok(L.every((p) => p.sway === 0));
+  assert.ok(H.every((p) => p.sway === 4));
 });
 
 // ---------------------------------------------------------------------------
