@@ -9,12 +9,13 @@
  * Ordem das camadas (INVARIANTE — ver docs/PR7.md): o MapLibre
  * não aceita `fill-extrusion-opacity` por feição, por isso há
  * uma camada por nível de transparência (`ghost-20/40/60/80`) e
- * a ordem de `addLayer` é a ordem de desenho. `pole-glow` e
- * `beam-glow` são inseridas ANTES de `drawings-3d` (argumento
- * `beforeId`), então na renderização elas ficam ABAIXO das
- * estruturas, embora sejam adicionadas depois de `drawings-3d`
- * na lista de chamadas. `MAP_LAYER_ORDER` registra a ordem das
- * CHAMADAS; o comentário em `initMap` registra a ordem efetiva.
+ * a ordem de `addLayer` é a ordem de desenho. `pole-glow`,
+ * `beam-glow` e `interior-floor` são inseridas ANTES de
+ * `drawings-3d` (argumento `beforeId`), então na renderização
+ * elas ficam ABAIXO das estruturas, embora sejam adicionadas
+ * depois de `drawings-3d` na lista de chamadas. `MAP_LAYER_ORDER`
+ * registra a ordem das CHAMADAS; o comentário em `initMap`
+ * registra a ordem efetiva.
  *
  * `GROUND_BG_DAY` NÃO é definida aqui: ela já vive em
  * `src/map/wind.js` (PR 5, seção 9, onde `applyMapLight` a
@@ -95,8 +96,12 @@ export const MAP_LAYER_ORDER = [
 export { interiorHiddenLayers };
 
 /** Ordem EFETIVA de desenho: igual à de chamadas, exceto que
- *  `pole-glow` e `beam-glow` ficam ABAIXO de `drawings-3d`
- *  (foram inseridas com `beforeId: "drawings-3d"`). */
+ *  `pole-glow`, `beam-glow` e `interior-floor` ficam ABAIXO de
+ *  `drawings-3d` (foram inseridas com `beforeId: "drawings-3d"`).
+ *  O piso abaixo do 3D é o PR 27 (item 5, causa 2): um `fill`
+ *  translúcido (0,95) listado DEPOIS do 3D é desenhado no passe
+ *  translúcido DEPOIS das texturas 3D e as cobre — a "capa
+ *  invisível" sobre pai + filhos dentro do interior. */
 export const MAP_RENDER_ORDER = [
   "grid-lines",
   "stand-range-fill",
@@ -106,6 +111,7 @@ export const MAP_RENDER_ORDER = [
   "measure-line",
   "pole-glow",
   "beam-glow",
+  "interior-floor",
   "drawings-3d",
   "props-3d",
   "sway-3d",
@@ -124,7 +130,6 @@ export const MAP_RENDER_ORDER = [
   "world-mask-fill",
   "board-frame-glow",
   "board-frame-line",
-  "interior-floor",
   "selected-outline",
   "obj-hover-line",
 ];
@@ -541,6 +546,12 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       // PR 21 — piso do interior: a pegada do pai, escura, sobre
       // o chão da cidade. Nasce vazio e invisível; `applyInteriorView`
       // o preenche/mostra ao entrar e o esvazia/esconde ao sair.
+      // PR 27 (item 5, causa 2): inserido ABAIXO de `drawings-3d`
+      // (`beforeId`) — como `fill` translúcido (0,95), se ficasse
+      // listado depois do 3D o passe translúcido o desenharia POR
+      // CIMA das texturas 3D e cobriria pai + filhos com 95% de
+      // fill escuro. Abaixo do 3D, o piso aparece só onde não há
+      // estrutura por cima: o chão escuro fica, os móveis aparecem.
       m.addSource("interior-floor-source", { type: "geojson", data: EMPTY_FC });
       m.addLayer({
         id: "interior-floor",
@@ -548,7 +559,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         source: "interior-floor-source",
         layout: { visibility: "none" },
         paint: { "fill-color": ["get", "color"], "fill-opacity": 0.95 },
-      });
+      }, "drawings-3d");
 
       // Contorno da estrutura selecionada e destaque ao passar o mouse
       m.addSource("selected-source", { type: "geojson", data: EMPTY_FC });

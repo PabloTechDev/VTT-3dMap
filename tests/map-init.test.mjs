@@ -169,13 +169,17 @@ test("load: fontes e camadas na ordem EXATA do original", () => {
   assert.equal(map.layerOrder[0], "ground-patches");
   assert.equal(map.layerBefore["ground-patches"], "water");
   assert.deepEqual(map.layerOrder.filter((id) => id !== "ground-patches"), MAP_LAYER_ORDER);
-  // Ordem efetiva de desenho: pole-glow/beam-glow ABAIXO de drawings-3d.
+  // Ordem efetiva de desenho: pole-glow/beam-glow/interior-floor ABAIXO de drawings-3d.
   assert.equal(map.layerBefore["pole-glow"], "drawings-3d");
   assert.equal(map.layerBefore["beam-glow"], "drawings-3d");
+  // PR 27 (item 5, causa 2): o piso do interior também fica abaixo
+  // do 3D, senão o `fill` translúcido cobre pai + filhos lá dentro.
+  assert.equal(map.layerBefore["interior-floor"], "drawings-3d");
   const renderOrder = [...map.layerOrder.filter((id) => id !== "ground-patches")];
   renderOrder.splice(renderOrder.indexOf("pole-glow"), 1);
   renderOrder.splice(renderOrder.indexOf("beam-glow"), 1);
-  renderOrder.splice(renderOrder.indexOf("drawings-3d"), 0, "pole-glow", "beam-glow");
+  renderOrder.splice(renderOrder.indexOf("interior-floor"), 1);
+  renderOrder.splice(renderOrder.indexOf("drawings-3d"), 0, "pole-glow", "beam-glow", "interior-floor");
   assert.deepEqual(renderOrder, MAP_RENDER_ORDER);
   for (const src of [
     "grid-source", "stand-range-source", "hover-cell-source",
