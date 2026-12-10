@@ -311,7 +311,7 @@ export function ellipsePts(rx, ry, n = 20, off = 0) {
 }
 export function localRing(d) {
   const { hx, hy, fx, fy } = d;
-  if (d.type === "rect" || d.type === "building" || d.type === "hut" || d.type === "loja" || d.type === "sobrado" || d.type === "quiosque" || d.type === "ponto-de-onibus" || d.type === "armario-duas-portas" || d.type === "carteira-escolar" || d.type === "mesa" || d.type === "janela" || isVehicle(d))
+  if (d.type === "rect" || d.type === "building" || d.type === "hut" || d.type === "loja" || d.type === "sobrado" || d.type === "quiosque" || d.type === "ponto-de-onibus" || d.type === "armario-duas-portas" || d.type === "carteira-escolar" || d.type === "mesa" || d.type === "janela" || d.type === "casa-terrea" || d.type === "galpao-industrial" || d.type === "posto-de-gasolina" || d.type === "igreja" || d.type === "barraca-de-rua" || d.type === "totem-excentrico" || d.type === "maquina-desconhecida" || d.type === "monumento-impossivel" || d.type === "escultura-absurda" || isVehicle(d))
     return [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]];
   if (d.type === "triangle")
     return [[-fx * hx, -fy * hy], [fx * hx, fy * hy], [-fx * hx, fy * hy]];
@@ -382,6 +382,14 @@ export function objectParts(d, poleRuntime = new Map()) {
   if (d.type === "carteira-escolar") return carteiraEscolarParts(d);
   if (d.type === "mesa") return mesaParts(d);
   if (d.type === "janela") return janelaParts(d);
+  if (d.type === "casa-terrea") return casaTerreaParts(d);
+  if (d.type === "posto-de-gasolina") return postoDeGasolinaParts(d);
+  if (d.type === "igreja") return igrejaParts(d);
+  if (d.type === "barraca-de-rua") return barracaDeRuaParts(d);
+  if (d.type === "totem-excentrico") return totemExcentricoParts(d);
+  if (d.type === "maquina-desconhecida") return maquinaDesconhecidaParts(d);
+  if (d.type === "monumento-impossivel") return monumentoImpossivelParts(d);
+  if (d.type === "escultura-absurda") return esculturaAbsurdaParts(d);
   if (d.type === "rock") {
     const rnd = mulberry32(d.seed >>> 0);
     const parts = [];
@@ -483,6 +491,70 @@ export function vehicleParts(d, poleRuntime = new Map()) {
       { pts: boxPts(L - 0.05, W * 0.6, 0.12, 0.25), base: 1.0, height: 1.5, color: hl },
       { pts: boxPts(-L + 0.05, -W * 0.6, 0.12, 0.25), base: 1.0, height: 1.5, color: tl },
       { pts: boxPts(-L + 0.05, W * 0.6, 0.12, 0.25), base: 1.0, height: 1.5, color: tl },
+    );
+    return parts;
+  }
+  if (d.type === "trator") {
+    // Frente = +x. O traço é a roda traseira bem maior que a
+    // dianteira (elipses em planta, como as rodas da bicicleta).
+    parts.push(
+      { pts: boxPts(0, 0, L, W * 0.9), base: 0.5, height: 1.1, color: d.color }, // chassi
+      { pts: boxPts(L * 0.55, 0, L * 0.35, W * 0.7), base: 1.1, height: 1.6, color: shade(d.color, 0.8) }, // capô
+      { pts: boxPts(L * 0.9, 0, 0.08, W * 0.6), base: 1.1, height: 1.6, color: "#26303f" }, // grade
+      { pts: boxPts(-L * 0.25, 0, L * 0.45, W * 0.8), base: 1.1, height: 2.3, color: "#26303f" }, // cabine (vidro)
+      { pts: boxPts(-L * 0.25, 0, L * 0.45, W * 0.8), base: 2.3, height: 2.45, color: shade(d.color, 1.1) }, // teto
+      { pts: boxPts(L * 0.35, -W * 0.5, 0.08, 0.08), base: 1.6, height: 2.6, color: "#2b2b35" }, // chaminé
+      { pts: ellAt(-L * 0.55, -W * 0.95, 0.85, 0.22, 10), base: 0, height: 1.7, color: wheel }, // roda traseira
+      { pts: ellAt(-L * 0.55, W * 0.95, 0.85, 0.22, 10), base: 0, height: 1.7, color: wheel },
+      { pts: ellAt(L * 0.62, -W * 0.95, 0.5, 0.2, 10), base: 0, height: 1.0, color: wheel }, // roda dianteira
+      { pts: ellAt(L * 0.62, W * 0.95, 0.5, 0.2, 10), base: 0, height: 1.0, color: wheel },
+      { pts: boxPts(L * 0.93, -W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: hl },
+      { pts: boxPts(L * 0.93, W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: hl },
+      { pts: boxPts(-L * 0.95, -W * 0.6, 0.1, 0.2), base: 0.65, height: 0.95, color: tl },
+      { pts: boxPts(-L * 0.95, W * 0.6, 0.1, 0.2), base: 0.65, height: 0.95, color: tl },
+    );
+    return parts;
+  }
+  if (d.type === "rolo-compressor") {
+    // Frente = +x. O traço são os 2 rolos metálicos largos
+    // (elipses em planta, eixo maior transversal); não existe
+    // cilindro horizontal no motor — em planta lê como rolo.
+    parts.push(
+      { pts: ellAt(L * 0.62, 0, 0.55, W * 0.95, 12), base: 0, height: 1.5, color: "#8a8f98" }, // rolo dianteiro
+      { pts: ellAt(L * 0.62, 0, 0.5, W * 0.9, 12), base: 1.5, height: 1.6, color: shade("#8a8f98", 0.7) }, // aro
+      { pts: ellAt(-L * 0.62, 0, 0.55, W * 0.95, 12), base: 0, height: 1.4, color: "#8a8f98" }, // rolo traseiro
+      { pts: ellAt(-L * 0.62, 0, 0.5, W * 0.9, 12), base: 1.4, height: 1.5, color: shade("#8a8f98", 0.7) }, // aro
+      { pts: boxPts(0, 0, L * 0.45, W * 0.7), base: 1.0, height: 1.5, color: d.color }, // chassi
+      { pts: boxPts(-L * 0.1, 0, L * 0.35, W * 0.65), base: 1.5, height: 2.4, color: "#26303f" }, // cabine
+      { pts: boxPts(-L * 0.1, 0, L * 0.35, W * 0.65), base: 2.4, height: 2.55, color: shade(d.color, 1.1) }, // teto
+      { pts: boxPts(L * 0.62, 0, 0.06, W * 0.8), base: 1.5, height: 1.65, color: "#2b2b35" }, // raspador dianteiro
+      { pts: boxPts(-L * 0.62, 0, 0.06, W * 0.8), base: 1.5, height: 1.65, color: "#2b2b35" }, // raspador traseiro
+      { pts: boxPts(L * 0.93, -W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: hl },
+      { pts: boxPts(L * 0.93, W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: hl },
+      { pts: boxPts(-L * 0.95, -W * 0.6, 0.1, 0.2), base: 0.65, height: 0.95, color: tl },
+      { pts: boxPts(-L * 0.95, W * 0.6, 0.1, 0.2), base: 0.65, height: 0.95, color: tl },
+    );
+    return parts;
+  }
+  if (d.type === "caminhao") {
+    // Frente = +x. Cabine + baú bem separados, 6 rodas (3 eixos)
+    // — é o que o distingue do carro/ônibus de 4 rodas.
+    parts.push(
+      { pts: boxPts(0, 0, L, W * 0.8), base: 0.35, height: 0.5, color: "#2b2b35" }, // longarina
+      { pts: boxPts(L * 0.68, 0, L * 0.28, W * 0.95), base: 0.45, height: 1.9, color: d.color }, // cabine
+      { pts: boxPts(L * 0.93, 0, 0.12, W * 0.85), base: 1.2, height: 1.85, color: "#17202c" }, // para-brisa
+      { pts: boxPts(L * 0.68, 0, L * 0.28, W * 0.95), base: 1.9, height: 2.05, color: shade(d.color, 1.1) }, // teto
+      { pts: boxPts(-L * 0.28, 0, L * 0.62, W * 0.98), base: 0.5, height: 3.0, color: "#c8c8ce" }, // baú
+      { pts: boxPts(L * 0.62, -W * 0.98, 0.45, 0.18), base: 0, height: 0.8, color: wheel }, // eixo dianteiro
+      { pts: boxPts(L * 0.62, W * 0.98, 0.45, 0.18), base: 0, height: 0.8, color: wheel },
+      { pts: boxPts(-L * 0.5, -W * 0.98, 0.45, 0.18), base: 0, height: 0.8, color: wheel }, // eixo traseiro 1
+      { pts: boxPts(-L * 0.5, W * 0.98, 0.45, 0.18), base: 0, height: 0.8, color: wheel },
+      { pts: boxPts(-L * 0.8, -W * 0.98, 0.45, 0.18), base: 0, height: 0.8, color: wheel }, // eixo traseiro 2
+      { pts: boxPts(-L * 0.8, W * 0.98, 0.45, 0.18), base: 0, height: 0.8, color: wheel },
+      { pts: boxPts(L * 0.93, -W * 0.6, 0.12, 0.22), base: 0.7, height: 1.1, color: hl },
+      { pts: boxPts(L * 0.93, W * 0.6, 0.12, 0.22), base: 0.7, height: 1.1, color: hl },
+      { pts: boxPts(-L * 0.95, -W * 0.6, 0.1, 0.2), base: 0.7, height: 1.1, color: tl },
+      { pts: boxPts(-L * 0.95, W * 0.6, 0.1, 0.2), base: 0.7, height: 1.1, color: tl },
     );
     return parts;
   }
@@ -887,6 +959,169 @@ export function janelaParts(d) {
     { pts: boxPts(0, 0, hx * 0.8, hy * 0.8), base: H * 0.12, height: H * 0.2, color: "#cfe9ff" }, // vidro
     { pts: boxPts(0, 0, hx * 0.8, 0.06), base: H * 0.2, height: H * 0.24, color: frame }, // travessa horizontal
     { pts: boxPts(0, 0, 0.06, hy * 0.8), base: H * 0.2, height: H * 0.24, color: frame }, // travessa vertical
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// PR 30 — geometrias próprias da leva 1 (todas determinísticas, sem seed)
+// ---------------------------------------------------------------------------
+
+/**
+ * Casa térrea (PR 30): 1 andar + telhado de 2 águas em degraus
+ * + porta + 2 janelas + chaminé. Sem andar de cima — é o que a
+ * distingue do sobrado (que tem térreo + andar + telhado).
+ */
+export function casaTerreaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const roof = shade(d.color, 0.55);
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.62, color: d.color }, // corpo
+    { pts: boxPts(0, 0, hx * 1.08, hy * 1.14), base: H * 0.62, height: H * 0.8, color: roof }, // telhado (degrau 1)
+    { pts: boxPts(0, 0, hx * 1.08, hy * 0.6), base: H * 0.8, height: H, color: shade(roof, 1.12) }, // telhado (degrau 2)
+    { pts: boxPts(hx, 0, 0.14, Math.max(0.35, hy * 0.22)), base: 0, height: H * 0.42, color: "#3b2414" }, // porta (+x)
+    { pts: boxPts(0, hy, Math.max(0.3, hx * 0.18), 0.12), base: H * 0.2, height: H * 0.45, color: "#cfe9ff" }, // janela
+    { pts: boxPts(0, -hy, Math.max(0.3, hx * 0.18), 0.12), base: H * 0.2, height: H * 0.45, color: "#cfe9ff" }, // janela
+    { pts: boxPts(-hx * 0.5, hy * 0.3, 0.45, 0.45), base: H * 0.62, height: H + 0.6, color: "#6b6b73" }, // chaminé
+  ];
+}
+
+/**
+ * Posto de gasolina (PR 30): piso + cobertura sobre 4 pilares
+ * + 2 bombas vermelhas + lojinha de conveniência ao fundo.
+ */
+export function postoDeGasolinaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const parts = [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: 0.3, color: shade(d.color, 0.7) }, // piso
+    { pts: boxPts(0, 0, hx * 0.7, hy * 0.8), base: H * 0.72, height: H, color: d.color }, // cobertura
+  ];
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      parts.push({ pts: boxPts(sx * hx * 0.6, sy * hy * 0.65, 0.18, 0.18), base: 0.3, height: H * 0.72, color: shade(d.color, 0.6) }); // pilares
+  parts.push(
+    { pts: boxPts(hx * 0.25, -hy * 0.3, 0.5, 0.4), base: 0.3, height: 1.6, color: "#c23b2e" }, // bomba 1
+    { pts: boxPts(hx * 0.25, hy * 0.3, 0.5, 0.4), base: 0.3, height: 1.6, color: "#c23b2e" }, // bomba 2
+    { pts: boxPts(-hx * 0.6, 0, hx * 0.3, hy * 0.4), base: 0.3, height: H * 0.55, color: shade(d.color, 0.8) }, // lojinha
+  );
+  return parts;
+}
+
+/**
+ * Igreja (PR 30): nave + telhado em 2 degraus + torre sineira
+ * na frente (+x) com sino, topo piramidal e cruz no ponto mais
+ * alto. Esboço em docs/PR30.md (invA §4.1).
+ */
+export function igrejaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const roof = shade(d.color, 0.55);
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.55, color: d.color }, // nave
+    { pts: boxPts(0, 0, hx * 1.02, hy * 1.1), base: H * 0.55, height: H * 0.65, color: roof }, // telhado (degrau 1)
+    { pts: boxPts(0, 0, hx * 1.02, hy * 0.76), base: H * 0.65, height: H * 0.75, color: shade(roof, 1.12) }, // telhado (degrau 2)
+    { pts: boxPts(hx * 0.75, 0, hx * 0.3, hy * 0.35), base: 0, height: H * 0.95, color: shade(d.color, 1.08) }, // torre
+    { pts: boxPts(hx * 0.75, 0, hx * 0.32, hy * 0.37), base: H * 0.8, height: H * 0.9, color: "#26303f" }, // sino/abertura
+    { pts: boxPts(hx * 0.75, 0, hx * 0.28, hy * 0.32), base: H * 0.95, height: H, color: roof }, // topo da torre
+    { pts: boxPts(hx * 0.75, 0, 0.12, 0.12), base: H, height: H + 1.8, color: "#2b2b35" }, // cruz (haste)
+    { pts: boxPts(hx * 0.75, 0, 0.12, 0.45), base: H + 1.2, height: H + 1.35, color: "#2b2b35" }, // cruz (travessa)
+    { pts: boxPts(hx, 0, 0.14, Math.max(0.35, hy * 0.22)), base: 0, height: H * 0.43, color: "#3b2414" }, // porta (+x)
+    { pts: boxPts(0, hy, Math.max(0.3, hx * 0.18), 0.12), base: H * 0.25, height: H * 0.45, color: "#cfe9ff" }, // janela
+    { pts: boxPts(0, -hy, Math.max(0.3, hx * 0.18), 0.12), base: H * 0.25, height: H * 0.45, color: "#cfe9ff" }, // janela
+  ];
+}
+
+/**
+ * Barraca de rua (PR 30): 4 postes + balcão de feira com
+ * produtos + lona listrada (2 listras claras). A lona listrada
+ * e os produtos são o que a distinguem do quiosque.
+ */
+export function barracaDeRuaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const parts = [];
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      parts.push({ pts: boxPts(sx * hx * 0.85, sy * hy * 0.85, 0.1, 0.1), base: 0, height: H * 0.75, color: shade(d.color, 0.6) });
+  parts.push(
+    { pts: boxPts(0, 0, hx * 0.8, hy * 0.7), base: 0, height: H * 0.4, color: shade(d.color, 0.75) }, // balcão
+    { pts: boxPts(0, 0, hx * 1.1, hy * 1.1), base: H * 0.75, height: H * 0.88, color: d.color }, // lona
+    { pts: boxPts(-hx * 0.55, 0, hx * 0.25, hy * 1.1), base: H * 0.88, height: H * 0.94, color: "#f5f0e6" }, // listra 1
+    { pts: boxPts(hx * 0.55, 0, hx * 0.25, hy * 1.1), base: H * 0.88, height: H * 0.94, color: "#f5f0e6" }, // listra 2
+    { pts: boxPts(0, 0, hx * 0.6, hy * 0.4), base: H * 0.4, height: H * 0.5, color: "#c96a1f" }, // produtos no balcão
+  );
+  return parts;
+}
+
+/**
+ * Totem excêntrico (PR 30): 3 blocos empilhados com giros
+ * diferentes em planta e cores alternadas + 2 olhos no bloco
+ * do meio + topo. O giro em planta é o vocabulário nativo do
+ * motor (cf. telhado da cabana).
+ */
+export function totemExcentricoParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.08, color: shade(d.color, 0.6) }, // pedestal
+    { pts: rotBox(0, 0, hx * 0.9, hy * 0.9, 0), base: H * 0.08, height: H * 0.3, color: d.color }, // bloco 1
+    { pts: rotBox(0, 0, hx * 0.7, hy * 0.7, 0.5), base: H * 0.3, height: H * 0.6, color: shade(d.color, 1.3) }, // bloco 2
+    { pts: ellAt(hx * 0.7, -hy * 0.3, 0.18, 0.18, 8), base: H * 0.4, height: H * 0.5, color: "#fff0a0" }, // olho 1
+    { pts: ellAt(hx * 0.7, hy * 0.3, 0.18, 0.18, 8), base: H * 0.4, height: H * 0.5, color: "#fff0a0" }, // olho 2
+    { pts: rotBox(0, 0, hx * 0.5, hy * 0.5, 1.1), base: H * 0.6, height: H * 0.85, color: shade(d.color, 0.7) }, // bloco 3
+    { pts: ellAt(0, 0, hx * 0.3, hy * 0.3, 8), base: H * 0.85, height: H, color: shade(d.color, 1.15) }, // topo
+  ];
+}
+
+/**
+ * Máquina desconhecida (PR 30): base escura + corpo + painel
+ * + 2 tanques cilíndricos + chaminé com luz vermelha + 2 canos.
+ * Conceito: máquina industrial enferrujada de função
+ * desconhecida — o mestre decide o que ela faz.
+ */
+export function maquinaDesconhecidaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.3, color: "#2b2b35" }, // base
+    { pts: boxPts(0, 0, hx * 0.8, hy * 0.8), base: H * 0.3, height: H * 0.7, color: d.color }, // corpo
+    { pts: boxPts(0, hy * 0.8, hx * 0.5, 0.1), base: H * 0.4, height: H * 0.6, color: "#26303f" }, // painel
+    { pts: ellAt(-hx * 0.4, 0, hx * 0.3, hy * 0.3, 12), base: H * 0.7, height: H * 0.95, color: shade(d.color, 1.15) }, // tanque 1
+    { pts: ellAt(hx * 0.4, 0, hx * 0.3, hy * 0.3, 12), base: H * 0.7, height: H * 0.95, color: shade(d.color, 1.15) }, // tanque 2
+    { pts: boxPts(hx * 0.5, hy * 0.5, 0.15, 0.15), base: H * 0.7, height: H + 0.8, color: "#8a8f98" }, // chaminé
+    { pts: ellAt(hx * 0.5, hy * 0.5, 0.2, 0.2, 8), base: H + 0.8, height: H + 0.95, color: "#ff3b3b" }, // luz da chaminé
+    { pts: rotBox(-hx * 0.2, 0, hx * 0.3, 0.08, 0.5), base: H * 0.7, height: H * 0.78, color: shade(d.color, 0.8) }, // cano 1
+    { pts: rotBox(hx * 0.2, 0, hx * 0.3, 0.08, -0.5), base: H * 0.7, height: H * 0.78, color: shade(d.color, 0.8) }, // cano 2
+  ];
+}
+
+/**
+ * Monumento impossível (PR 30): pedestal + obelisco em 2
+ * degraus + 2 blocos inclinados em planta + anel dourado
+ * flutuando acima do obelisco (sem apoio — o "impossível").
+ */
+export function monumentoImpossivelParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.12, color: shade(d.color, 0.6) }, // pedestal
+    { pts: boxPts(0, 0, hx * 0.35, hy * 0.35), base: H * 0.12, height: H * 0.7, color: d.color }, // obelisco
+    { pts: boxPts(0, 0, hx * 0.22, hy * 0.22), base: H * 0.7, height: H * 0.85, color: shade(d.color, 1.15) }, // topo do obelisco
+    { pts: rotBox(0, 0, hx * 0.6, hy * 0.25, 0.7), base: H * 0.3, height: H * 0.45, color: shade(d.color, 0.75) }, // bloco inclinado 1
+    { pts: rotBox(0, 0, hx * 0.5, hy * 0.22, -0.9), base: H * 0.5, height: H * 0.62, color: shade(d.color, 1.25) }, // bloco inclinado 2
+    { pts: ellAt(0, 0, hx * 0.9, hy * 0.9, 12), base: H * 0.88, height: H * 0.94, color: "#e0b32a" }, // anel flutuante
+  ];
+}
+
+/**
+ * Escultura absurda (PR 30): pedestal + cubo inclinado em
+ * planta + esfera em 3 anéis empilhados decrescentes + anel
+ * dourado no topo + haste torta atravessando a esfera.
+ */
+export function esculturaAbsurdaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx * 0.8, hy * 0.8), base: 0, height: H * 0.15, color: shade(d.color, 0.6) }, // pedestal
+    { pts: rotBox(0, 0, hx * 0.5, hy * 0.5, 0.6), base: H * 0.15, height: H * 0.5, color: d.color }, // cubo inclinado
+    { pts: ellAt(0, 0, hx * 0.45, hy * 0.45, 12), base: H * 0.5, height: H * 0.68, color: shade(d.color, 1.2) }, // esfera (degrau 1)
+    { pts: ellAt(0, 0, hx * 0.32, hy * 0.32, 12), base: H * 0.68, height: H * 0.82, color: shade(d.color, 1.2) }, // esfera (degrau 2)
+    { pts: ellAt(0, 0, hx * 0.18, hy * 0.18, 12), base: H * 0.82, height: H * 0.92, color: shade(d.color, 1.2) }, // esfera (degrau 3)
+    { pts: ellAt(0, 0, hx * 0.9, hy * 0.9, 12), base: H * 0.92, height: H, color: "#e0b32a" }, // anel
+    { pts: rotBox(0, 0, hx * 0.6, 0.08, 0.7), base: H * 0.55, height: H * 0.62, color: "#2b2b35" }, // haste torta
   ];
 }
 

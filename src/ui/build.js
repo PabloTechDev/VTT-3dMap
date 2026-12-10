@@ -431,6 +431,58 @@ export function createBuild({
       // prop de parede, ver `docs/PR29.md`)
       o.hx = 0.6;
       o.hy = 0.1;
+    } else if (type === "torre-de-vigia") {
+      // PR 30: torre de ~3 × 3 m (o padrão 4×4 a engoliria)
+      o.hx = o.hy = 1.5;
+    } else if (type === "semaforo") {
+      // PR 30: poste fino de ~1 × 1 m (vira 1,5 × 1,5 m no
+      // reload — clamp MIN_HALF; ver `docs/PR29.md`)
+      o.hx = o.hy = 0.5;
+    } else if (type === "banco-publico") {
+      // PR 30: banco de ~2,4 × 1 m
+      o.hx = 1.2;
+      o.hy = 0.5;
+    } else if (type === "lixeira") {
+      // PR 30: lixeira de ~1,2 × 1,2 m
+      o.hx = o.hy = 0.6;
+    } else if (type === "orelhao") {
+      // PR 30: orelhão de ~1,6 × 1,6 m
+      o.hx = o.hy = 0.8;
+    } else if (type === "hidrante") {
+      // PR 30: hidrante de ~1 × 1 m
+      o.hx = o.hy = 0.5;
+    } else if (type === "barraca-de-rua") {
+      // PR 30: barraca de feira de ~4 × 3 m
+      o.hx = 2;
+      o.hy = 1.5;
+    } else if (type === "cacamba-de-entulho") {
+      // PR 30: caçamba de ~3,6 × 2,4 m
+      o.hx = 1.8;
+      o.hy = 1.2;
+    } else if (type === "vaso-de-planta") {
+      // PR 30: vaso de ~1 × 1 m
+      o.hx = o.hy = 0.5;
+    } else if (type === "totem-excentrico") {
+      // PR 30: totem de ~2,4 × 2,4 m
+      o.hx = o.hy = 1.2;
+    } else if (type === "maquina-desconhecida") {
+      // PR 30: máquina de ~4 × 3 m
+      o.hx = 2;
+      o.hy = 1.5;
+    } else if (type === "monumento-impossivel") {
+      // PR 30: monumento de ~4 × 4 m
+      o.hx = o.hy = 2;
+    } else if (type === "escultura-absurda") {
+      // PR 30: escultura de ~3 × 3 m
+      o.hx = o.hy = 1.5;
+    } else if (type === "caixa-de-correio") {
+      // PR 30: caixa de correio de ~1 × 0,8 m
+      o.hx = 0.5;
+      o.hy = 0.4;
+    } else if (type === "padaria") {
+      // PR 30: padaria de bairro de ~5 × 5 m (point, não shape
+      // como a loja — colocada por clique)
+      o.hx = o.hy = 2.5;
     } else {
       o.hx = o.hy = { tree: 8, palm: 4.5, grassL: 3, grassM: 3, grassH: 3 }[type] || 4;
       o.seed = Math.floor(randomFn() * 4294967295);

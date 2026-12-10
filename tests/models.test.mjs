@@ -230,14 +230,22 @@ test("novas: definições válidas, registradas, e nada antigo mudou de lugar", 
     "bus", "metro", "bike", "wall", "hut", "campfire", "palm", "grassL", "grassM", "grassH", "tent",
   ]);
   assert.deepEqual(list().map((d) => d.id).slice(19, 24), NEW_IDS); // PR 29: 4 tipos novos depois
-  assert.equal(list().length, 28);
-  assert.equal(OBJ_TYPES.length, 28);
+  assert.deepEqual(list().map((d) => d.id).slice(24, 28), ["armario-duas-portas", "carteira-escolar", "mesa", "janela"]); // PR 29
+  assert.deepEqual(list().map((d) => d.id).slice(28), [
+    "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia",
+    "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua",
+    "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida",
+    "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao",
+    "caixa-de-correio", "padaria",
+  ]); // PR 30: 22 tipos novos
+  assert.equal(list().length, 50);
+  assert.equal(OBJ_TYPES.length, 50);
 });
 
 test("novas: aparecem na UI de construção sem tocar em build.js (modos, rótulos, dicas)", () => {
-  assert.deepEqual(SHAPE_MODES.slice(-2), ["loja", "sobrado"]);
-  assert.deepEqual(POINT_MODES.slice(-7, -4), ["quiosque", "ponto-de-onibus", "caixa-dagua"]); // PR 29: 4 point novos depois
-  assert.deepEqual(PROP_TYPES.slice(-9, -4), NEW_IDS); // PR 29: 4 props novos depois
+  assert.deepEqual(SHAPE_MODES.slice(-6), ["loja", "sobrado", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja"]); // PR 30: 4 shapes novos depois
+  assert.deepEqual(POINT_MODES.slice(-25, -22), ["quiosque", "ponto-de-onibus", "caixa-dagua"]); // PR 29: 4 point novos depois; PR 30: 18 point novos depois
+  assert.deepEqual(PROP_TYPES.slice(-28, -23), NEW_IDS); // PR 29: 4 props novos depois; PR 30: 19 props novos depois
   const expected = {
     loja: ["Loja", "#c98f4e", 5, "Loja: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera."],
     sobrado: ["Sobrado", "#a89a7e", 7, "Sobrado: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera."],

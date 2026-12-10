@@ -7,24 +7,21 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 29 — Edição de interiores + eixo Z + câmera
-> acompanhando o veículo.**
-> Entrar num interior agora tem um modo de edição (`editing` em
-> `runtime.activeInterior`): o pai fica travado (seleção, movimento
-> e resize interceptados por um único predicado) e só os children
-> são editáveis; Esc em dois níveis (sai do modo, depois do
-> interior) e veículo como filho é recusado com toast. Campo novo
-> `zOffset` (metros, −300..300) eleva estruturas, desenhos e
-> veículos — alça ⇕ no gizmo, campo "Elevação" no painel e
-> PageUp/PageDown. A câmera do jogador agora acompanha o carro
-> durante a direção: faltavam os hooks `sendCars` e
-> `broadcastStateSoon` no `main.js` (mesma classe de defeito dos
-> PRs 18, 26 e 28). Quatro estruturas novas para mobiliar os
-> interiores: armário (2 portas), carteira escolar, mesa e janela.
-> Ver `docs/PR29.md`, `docs/PR28.md`, `docs/PR27.md`,
-> `docs/PR26.md`, `docs/PR25.md`, `docs/PR24.md`, `docs/PR23.md`,
-> `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md` e `docs/PR1.md`
-> a `docs/PR19.md`.
+> **Estado atual: PR 30 — Biblioteca de estruturas, leva 1 (22 tipos novos, 50 no total).**
+> Quatro shapes novos (casa térrea, galpão industrial, posto de
+> gasolina, igreja), 15 points novos (torre de vigia, semáforo,
+> banco público, lixeira, orelhão, hidrante, barraca de rua,
+> caçamba de entulho, vaso de planta, totem excêntrico, máquina
+> desconhecida, monumento impossível, escultura absurda, caixa de
+> correio, padaria) e 3 veículos novos que dirigem (trator, rolo
+> compressor, caminhão — cada um com geometria própria em
+> `vehicleParts`, antes do fallthrough da bicicleta). Onze tipos
+> têm geometria própria em `objects.js`; os outros 11 usam a
+> elipse genérica. Nenhuma cor nova repete uma existente.
+> Ver `docs/PR30.md`, `docs/PR29.md`, `docs/PR28.md`,
+> `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md`, `docs/PR24.md`,
+> `docs/PR23.md`, `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md`
+> e `docs/PR1.md` a `docs/PR19.md`.
 
 ## Estrutura
 

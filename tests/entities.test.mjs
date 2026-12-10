@@ -103,6 +103,10 @@ test("specs: VEHICLE_SPEC, OBJ_COLOR, OBJ_DEF_H e constantes idênticos ao origi
   assert.deepEqual(VEHICLE_SPEC.bus, { hx: 6, hy: 1.3, h: 3.1, cap: 60, speed: 15, turn: 4, label: "Ônibus", em: "dentro do ônibus", beam: 18 });
   assert.deepEqual(VEHICLE_SPEC.metro, { hx: 19.4, hy: 1.5, h: 3.4, cap: 99, speed: 22, turn: 2.2, label: "Metrô", em: "dentro do metrô", beam: 26 });
   assert.deepEqual(VEHICLE_SPEC.bike, { hx: 1, hy: 0.35, h: 1.1, cap: 2, speed: 10, turn: 8, label: "Bicicleta", em: "na bicicleta", beam: 7, smoke: false, photo: true });
+  // PR 30: 3 veículos novos (ver tests/pr30-structures.test.mjs para a geometria e a direção)
+  assert.deepEqual(VEHICLE_SPEC.trator, { hx: 2.2, hy: 1.1, h: 2.6, cap: 2, speed: 8, turn: 5, label: "Trator", em: "no trator", beam: 12 });
+  assert.deepEqual(VEHICLE_SPEC["rolo-compressor"], { hx: 2.8, hy: 1.2, h: 2.4, cap: 1, speed: 6, turn: 3.5, label: "Rolo compressor", em: "no rolo compressor", beam: 10 });
+  assert.deepEqual(VEHICLE_SPEC.caminhao, { hx: 4.5, hy: 1.3, h: 3.2, cap: 3, speed: 16, turn: 3.5, label: "Caminhão", em: "no caminhão", beam: 16 });
   assert.equal(OBJ_COLOR.car, "#b83a4b");
   assert.equal(OBJ_COLOR.pole, "#2b2b35");
   assert.equal(OBJ_COLOR.grassH, "#2f8a3a");
@@ -116,7 +120,7 @@ test("specs: VEHICLE_SPEC, OBJ_COLOR, OBJ_DEF_H e constantes idênticos ao origi
   assert.equal(TL_ON, "#ff3b3b");
   assert.equal(LAMP_ON, "#fff1b0");
   assert.equal(GHOST_TIERS.join(","), "20,40,60,80");
-  assert.equal(OBJ_TYPES.length, 28); // PR 14: 18 originais + tenda; PR 20: + 5 estruturas; PR 29: + 4 móveis
+  assert.equal(OBJ_TYPES.length, 50); // PR 14: 18 originais + tenda; PR 20: + 5 estruturas; PR 29: + 4 móveis; PR 30: + 22 estruturas
   assert.equal(isVehicle({ type: "car" }), true);
   assert.equal(isVehicle({ type: "bus" }), true);
   assert.equal(isVehicle({ type: "rect" }), false);
