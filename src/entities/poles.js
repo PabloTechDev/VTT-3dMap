@@ -98,9 +98,12 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
       if (d.type !== "pole") continue;
       const on = poleIsOn(d, poleRuntime),
         r = poleRadius(d);
+      // PR 29 — eixo Z: a lâmpada sobe junto com o poste elevado
+      // (o glow fica no chão por definição, como o feixe do farol).
+      const z = d.zOffset || 0;
       lamps.push({
         type: "Feature",
-        properties: { id: d.id, base: d.height, height: d.height + r * 2.6, color: on ? LAMP_ON : LAMP_OFF },
+        properties: { id: d.id, base: d.height + z, height: d.height + z + r * 2.6, color: on ? LAMP_ON : LAMP_OFF },
         geometry: { type: "Polygon", coordinates: [placeRing(d, ellipsePts(r * 2.4, r * 2.4, 8, Math.PI / 8))] },
       });
       if (on) {

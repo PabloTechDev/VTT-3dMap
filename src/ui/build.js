@@ -337,7 +337,17 @@ export function createBuild({
     if (x1 - x0 < 5 && y1 - y0 < 5) return true; // foi só um clique
     if (!m || typeof m.getCanvas !== "function") return true;
     const r = m.getCanvas().getBoundingClientRect();
-    const oids = state.drawings
+    // PR 29 — em modo de edição, a caixa varre pai + filhos
+    // (visíveis lá dentro) MENOS o pai travado; fora do modo,
+    // a lista-fonte continua sendo `state.drawings`.
+    const api = interiorsApi();
+    const editing =
+      !!api && typeof api.isEditingInterior === "function" && api.isEditingInterior();
+    const source =
+      editing && api && typeof api.visibleDrawings === "function"
+        ? api.visibleDrawings().filter((d) => d.id !== api.activeParentId())
+        : state.drawings;
+    const oids = source
       .filter((d) => {
         const p = m.project([d.cx, d.cy]);
         const x = r.left + p.x,
@@ -355,6 +365,13 @@ export function createBuild({
     // PR 21: o teto é GLOBAL (pais + filhos do interior).
     if (countObjects(state.drawings) >= MAX_OBJECTS) {
       notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
+      return;
+    }
+    // PR 29 — veículo como filho não renderiza lá dentro: recusar
+    // com toast antes de criar (o `addChild` também recusaria,
+    // mas com a mensagem genérica de teto).
+    if (isInsideInterior() && VEHICLE_SPEC[type]) {
+      notify("Veículos não entram no interior (não renderizam lá dentro).", "warn");
       return;
     }
     const [cx, cy] = geo.clampLngLat(lngLat.lng, lngLat.lat);
@@ -396,6 +413,24 @@ export function createBuild({
     } else if (type === "caixa-dagua") {
       // PR 20: tanque de ~2 m de diâmetro sobre os pés
       o.hx = o.hy = 1.5;
+    } else if (type === "armario-duas-portas") {
+      // PR 29: armário de ~1,8 × 0,9 m (a profundidade vira 0,75 m
+      // no reload — clamp MIN_HALF; ver `docs/PR29.md`)
+      o.hx = 0.9;
+      o.hy = 0.45;
+    } else if (type === "carteira-escolar") {
+      // PR 29: carteira de ~1,4 × 1 m (idem, piso de 1,5 × 1,5 m)
+      o.hx = 0.7;
+      o.hy = 0.5;
+    } else if (type === "mesa") {
+      // PR 29: mesa de ~1,8 × 1,2 m (idem)
+      o.hx = 0.9;
+      o.hy = 0.6;
+    } else if (type === "janela") {
+      // PR 29: janela fina de ~1,2 m (vira 1,5 × 1,5 m no reload;
+      // prop de parede, ver `docs/PR29.md`)
+      o.hx = 0.6;
+      o.hy = 0.1;
     } else {
       o.hx = o.hy = { tree: 8, palm: 4.5, grassL: 3, grassM: 3, grassH: 3 }[type] || 4;
       o.seed = Math.floor(randomFn() * 4294967295);
@@ -417,6 +452,16 @@ export function createBuild({
   }
 
   function deleteObject(id, quiet = false, opts = {}) {
+    // PR 29 — modo de edição: o pai travado não pode ser apagado
+    // lá de dentro (nem por Delete, nem pelo modo erase, que passa
+    // por aqui). O filho continua apagável.
+    const api0 = interiorsApi();
+    if (
+      api0 && typeof api0.isParentLocked === "function" && api0.isParentLocked(id)
+    ) {
+      notify("O pai está travado enquanto você edita o interior — conclua a edição para apagá-lo.", "warn");
+      return;
+    }
     // PR 24: o snapshot é tirado antes de apagar — o desfazer
     // restaura o objeto (pai ou filho de interior) inteiro.
     const before = cloneDrawings(state.drawings);
@@ -769,16 +814,36 @@ export function createBuild({
       else if (typeof hooks.toggleWheel === "function") hooks.toggleWheel();
       return true;
     }
+    // PR 29 — eixo Z: PageUp/PageDown elevam/afundam os
+    // selecionados (±1 m, Shift ±5 m), com histórico (Ctrl+Z volta).
+    if ((key === "pageup" || key === "pagedown") && state.selectedObjectIds.length) {
+      const delta = (key === "pageup" ? 1 : -1) * (e.shiftKey ? 5 : 1);
+      const before = cloneDrawings(state.drawings);
+      for (const d of selectedObjects())
+        d.zOffset = clamp((d.zOffset || 0) + delta, -300, 300);
+      const ds = selectedObjects();
+      if (gizmo && typeof gizmo.afterObjectsChange === "function") gizmo.afterObjectsChange(ds);
+      else if (typeof hooks.afterObjectsChange === "function") hooks.afterObjectsChange(ds);
+      persistState();
+      recordDrawings(before);
+      return true;
+    }
     if ((key === "delete" || key === "backspace") && state.selectedObjectIds.length) {
       e.preventDefault();
       deleteSelectedObjects();
       return true;
     }
     if (key === "escape") {
+      // PR 29 — Esc em dois níveis: o 1º sai SÓ do modo de edição
+      // (fica dentro do interior); o 2º sai do interior.
+      const api = interiorsApi();
+      if (api && typeof api.isEditingInterior === "function" && api.isEditingInterior()) {
+        if (typeof api.exitEditMode === "function") api.exitEditMode();
+        return true;
+      }
       // PR 21: Esc dentro de um interior sai dele antes de
       // qualquer outra coisa (a câmera e a seleção voltam).
       if (isInsideInterior()) {
-        const api = interiorsApi();
         if (api && typeof api.exitInterior === "function") api.exitInterior();
         return true;
       }
@@ -830,6 +895,16 @@ export function createBuild({
       if (isVehicle(d)) return;
       d.height = clamp(Number(getEl("obj-height").value) || d.height, 0.5, 300);
       if (d.type === "pole") d.hx = d.hy = poleRadius(d);
+      if (gizmo && typeof gizmo.afterObjectChange === "function") gizmo.afterObjectChange(d);
+      else if (typeof hooks.afterObjectChange === "function") hooks.afterObjectChange(d);
+      persistState();
+    }));
+    // PR 29 — eixo Z: campo Elevação no painel (ao lado de Altura).
+    // Vale para veículos também (o `zOffset` não é forçado pelo
+    // spec). Como a altura, não empilha no histórico (lacuna
+    // herdada da altura — ver `docs/PR29.md`).
+    on("obj-z", "change", withObj((d) => {
+      d.zOffset = clamp(Number(getEl("obj-z").value) || 0, -300, 300);
       if (gizmo && typeof gizmo.afterObjectChange === "function") gizmo.afterObjectChange(d);
       else if (typeof hooks.afterObjectChange === "function") hooks.afterObjectChange(d);
       persistState();
@@ -906,6 +981,22 @@ export function createBuild({
       const api = interiorsApi();
       if (api && typeof api.exitInterior === "function") api.exitInterior();
       else if (typeof hooks.exitInterior === "function") hooks.exitInterior();
+    });
+    // PR 29 — modo de edição de interiores (ver `mapa3d.html`:
+    // `#btn-edit-interior` no painel da estrutura e
+    // `#btn-exit-edit-interior` na barra do interior).
+    on("btn-edit-interior", "click", () => {
+      const api = interiorsApi();
+      if (api && typeof api.enterEditInteriorFromSelection === "function") {
+        const res = api.enterEditInteriorFromSelection();
+        if (!res.ok && res.reason === "not-enterable")
+          notify("Veículos não têm interior (por enquanto).", "warn");
+        else if (!res.ok) notify("Selecione uma estrutura para entrar.", "warn");
+      } else if (typeof hooks.enterInterior === "function") hooks.enterInterior(state.selectedObjectId);
+    });
+    on("btn-exit-edit-interior", "click", () => {
+      const api = interiorsApi();
+      if (api && typeof api.exitEditMode === "function") api.exitEditMode();
     });
     if (gizmo && typeof gizmo.bindWheel === "function") gizmo.bindWheel();
     else if (typeof hooks.bindWheel === "function") hooks.bindWheel();

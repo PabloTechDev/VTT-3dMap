@@ -61,7 +61,7 @@ test("setObjSelection/selectObject: uma estrutura monta o gizmo, várias não", 
   gizmo.selectObject("a");
   assert.deepEqual(state.selectedObjectIds, ["a"]);
   assert.equal(state.selectedObjectId, "a");
-  assert.equal(gizmo._debug.gizmo.length, 5); // 4 bordas + altura
+  assert.equal(gizmo._debug.gizmo.length, 6); // 4 bordas + altura + elevação (PR 29)
   assert.equal(gizmo._debug.gizmoId, "a");
   gizmo.setObjSelection(["a", "b"]);
   assert.equal(gizmo._debug.gizmo.length, 0); // grupo: sem gizmo
@@ -82,11 +82,11 @@ test("buildGizmo: poste só tem altura, veículo não tem alça, muro só tem al
     { id: "w", type: "wall", cx: -46.60, cy: -23.6575, hx: 10, hy: 1, rot: 0, height: 2.5, color: "#8a7f72", pts: [[-10, 0], [10, 0]] },
   );
   gizmo.selectObject("p");
-  assert.deepEqual(gizmo._debug.gizmo.map((g) => g.kind), ["height"]);
+  assert.deepEqual(gizmo._debug.gizmo.map((g) => g.kind), ["height", "elevate"]);
   gizmo.selectObject("c");
-  assert.deepEqual(gizmo._debug.gizmo, []);
+  assert.deepEqual(gizmo._debug.gizmo.map((g) => g.kind), ["elevate"]); // PR 29: veículo só eleva (altura é forçada pelo spec)
   gizmo.selectObject("w");
-  assert.deepEqual(gizmo._debug.gizmo.map((g) => g.kind), ["height"]); // muro: sem bordas, mas com altura
+  assert.deepEqual(gizmo._debug.gizmo.map((g) => g.kind), ["height", "elevate"]); // muro: sem bordas, mas com altura e elevação
 });
 
 test("positionGizmo: bordas nos cantos locais, altura com translateY", () => {
@@ -355,7 +355,7 @@ test("PR 18 — buildGizmo: as alças entram no mapa (reprodução do bug 1)", (
   const { app } = makeRealisticApp({ drawings: [rectObj("a")] });
   app.gizmo.selectObject("a");
   const handles = app.gizmo._debug.gizmo;
-  assert.equal(handles.length, 5); // 4 bordas + altura
+  assert.equal(handles.length, 6); // 4 bordas + altura + elevação (PR 29)
   // Sem a correção, `addedTo` é null em todas: o marcador é
   // construído mas nunca anexado ao mapa (e o `lngLat` do
   // construtor é ignorado pelo MapLibre).
@@ -392,7 +392,7 @@ test("PR 18 — buildGizmo: createMarker realista anexa as alças (isolado do ma
   });
   gizmo.selectObject("a");
   const handles = gizmo._debug.gizmo;
-  assert.equal(handles.length, 5);
+  assert.equal(handles.length, 6); // 4 bordas + altura + elevação (PR 29)
   for (const h of handles) assert.equal(h.marker.addedTo, map);
 });
 
@@ -405,27 +405,27 @@ test("PR 18 — buildGizmo: alças por tipo de estrutura", () => {
     ...(type === "wall" ? { w: 1.2, pts: [[-10, 0], [10, 0]] } : {}),
     ...over,
   });
-  // 4 bordas + altura (formas, prédios, casas, vegetação, tenda...)
+  // 4 bordas + altura + elevação (formas, prédios, casas, vegetação, tenda...)
   for (const type of ["rect", "circle", "triangle", "building", "hut", "tree", "rock", "campfire", "palm", "grassL", "grassM", "grassH", "tent"]) {
     state.drawings.push(mk(`o-${type}`, type));
     gizmo.selectObject(`o-${type}`);
     assert.deepEqual(
       gizmo._debug.gizmo.map((g) => g.kind),
-      ["edge", "edge", "edge", "edge", "height"],
-      `${type} deveria ter 4 bordas + altura`,
+      ["edge", "edge", "edge", "edge", "height", "elevate"],
+      `${type} deveria ter 4 bordas + altura + elevação`,
     );
   }
-  // Poste e muro: só altura (não dá para esticar a lateral).
+  // Poste e muro: altura + elevação (não dá para esticar a lateral).
   for (const type of ["pole", "wall"]) {
     state.drawings.push(mk(`o-${type}`, type));
     gizmo.selectObject(`o-${type}`);
-    assert.deepEqual(gizmo._debug.gizmo.map((g) => g.kind), ["height"], `${type} deveria ter só altura`);
+    assert.deepEqual(gizmo._debug.gizmo.map((g) => g.kind), ["height", "elevate"], `${type} deveria ter altura + elevação`);
   }
-  // Veículos: nenhuma alça (tamanho fixo da especificação).
+  // Veículos: só elevação (tamanho fixo da especificação; altura é forçada).
   for (const type of ["car", "bus", "metro", "bike"]) {
     state.drawings.push(mk(`o-${type}`, type));
     gizmo.selectObject(`o-${type}`);
-    assert.deepEqual(gizmo._debug.gizmo, [], `${type} não deveria ter alça`);
+    assert.deepEqual(gizmo._debug.gizmo.map((g) => g.kind), ["elevate"], `${type} deveria ter só elevação`);
   }
 });
 
@@ -483,7 +483,7 @@ test("PR 18 — buildGizmo sem MapLibre: sem marcador, a lógica roda sem lança
     },
   });
   assert.doesNotThrow(() => gizmo.selectObject("a"));
-  assert.equal(gizmo._debug.gizmo.length, 5);
+  assert.equal(gizmo._debug.gizmo.length, 6); // 4 bordas + altura + elevação (PR 29)
   assert.ok(gizmo._debug.gizmo.every((g) => g.marker === null));
   assert.doesNotThrow(() => gizmo.positionGizmo());
 });

@@ -333,7 +333,7 @@ test("validação: register lança com a mensagem completa (campo + problema)", 
 // ---------------------------------------------------------------------------
 
 test("índice: 18 tipos antigos + tenda + 5 do PR 20, na ordem original", () => {
-  assert.deepEqual(list().map((d) => d.id), [...ORIGINAL_OBJ_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua"]);
+  assert.deepEqual(list().map((d) => d.id), [...ORIGINAL_OBJ_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
   assert.deepEqual(get("tent"), tent); // register guarda uma cópia congelada
   assert.equal(get("tent").label, "Tenda");
   assert.equal(get("loja").label, "Loja");
@@ -341,6 +341,10 @@ test("índice: 18 tipos antigos + tenda + 5 do PR 20, na ordem original", () => 
   assert.equal(get("quiosque").label, "Quiosque");
   assert.equal(get("ponto-de-onibus").label, "Ponto de ônibus");
   assert.equal(get("caixa-dagua").label, "Caixa-d'água");
+  assert.equal(get("armario-duas-portas").label, "Armário (2 portas)");
+  assert.equal(get("carteira-escolar").label, "Carteira escolar");
+  assert.equal(get("mesa").label, "Mesa");
+  assert.equal(get("janela").label, "Janela");
   assert.equal(get("nave"), null);
   // o singleton já tem a tenda: validar a própria tenda nele acusa duplicata
   assert.ok(validateStructureDef(tent).some((e) => e.includes("já está registrado")));
@@ -352,18 +356,19 @@ test("índice: listByCategory no singleton", () => {
   assert.deepEqual(listByCategory("abrigo").map((d) => d.id), ["hut", "tent"]);
   assert.deepEqual(listByCategory("veiculo").map((d) => d.id), ["car", "bus", "metro", "bike"]);
   assert.deepEqual(listByCategory("natureza").map((d) => d.id), ["rock", "tree", "palm", "grassL", "grassM", "grassH"]);
-  assert.deepEqual(listByCategory("utilidade").map((d) => d.id), ["pole", "campfire", "ponto-de-onibus", "caixa-dagua"]);
+  assert.deepEqual(listByCategory("utilidade").map((d) => d.id), ["pole", "campfire", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
 });
 
 // ---------------------------------------------------------------------------
 // compatibilidade de specs.js com o original (PR 3)
 // ---------------------------------------------------------------------------
 
-test("specs: OBJ_TYPES — 18 primeiros idênticos ao original; 19º é a tenda; 20º–24º são do PR 20", () => {
+test("specs: OBJ_TYPES — 18 primeiros idênticos ao original; 19º é a tenda; 20º–24º são do PR 20; 25º–28º são da PR 29", () => {
   assert.deepEqual(OBJ_TYPES.slice(0, 18), ORIGINAL_OBJ_TYPES);
-  assert.equal(OBJ_TYPES.length, 24);
+  assert.equal(OBJ_TYPES.length, 28);
   assert.equal(OBJ_TYPES[18], "tent");
-  assert.deepEqual(OBJ_TYPES.slice(19), ["loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua"]);
+  assert.deepEqual(OBJ_TYPES.slice(19, 24), ["loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua"]);
+  assert.deepEqual(OBJ_TYPES.slice(24), ["armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
 });
 
 test("specs: OBJ_LABEL, OBJ_COLOR e OBJ_DEF_H idênticos ao original para os 18", () => {
@@ -372,7 +377,7 @@ test("specs: OBJ_LABEL, OBJ_COLOR e OBJ_DEF_H idênticos ao original para os 18"
     assert.equal(OBJ_COLOR[id], ORIGINAL_OBJ_COLOR[id], id);
   }
   for (const [id, h] of Object.entries(ORIGINAL_OBJ_DEF_H)) assert.equal(OBJ_DEF_H[id], h, id);
-  assert.deepEqual(Object.keys(OBJ_DEF_H).sort(), [...Object.keys(ORIGINAL_OBJ_DEF_H), "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua"].sort());
+  assert.deepEqual(Object.keys(OBJ_DEF_H).sort(), [...Object.keys(ORIGINAL_OBJ_DEF_H), "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela"].sort());
   // formas livres não têm altura padrão (nascem do arrasto)
   assert.equal(OBJ_DEF_H.rect, undefined);
   assert.equal(OBJ_DEF_H.circle, undefined);
@@ -401,9 +406,9 @@ test("specs: SHAPE/PATH/POINT/PROP idênticos ao original (POINT e PROP ganham a
   assert.deepEqual(SHAPE_MODES, [...ORIGINAL_SHAPE_MODES, "loja", "sobrado"]);
   assert.deepEqual(PATH_MODES, ORIGINAL_PATH_MODES);
   assert.deepEqual(POINT_MODES.slice(0, 13), ORIGINAL_POINT_MODES);
-  assert.deepEqual(POINT_MODES, [...ORIGINAL_POINT_MODES, "tent", "quiosque", "ponto-de-onibus", "caixa-dagua"]);
+  assert.deepEqual(POINT_MODES, [...ORIGINAL_POINT_MODES, "tent", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
   assert.deepEqual(PROP_TYPES.slice(0, 11), ORIGINAL_PROP_TYPES);
-  assert.deepEqual(PROP_TYPES, [...ORIGINAL_PROP_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua"]);
+  assert.deepEqual(PROP_TYPES, [...ORIGINAL_PROP_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
 });
 
 test("specs: VEHICLE_SPEC idêntico ao original", () => {

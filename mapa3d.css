@@ -1096,6 +1096,29 @@ body.sidebar-light #sidebar .item.selected {
   width: 0;
   height: 0;
 }
+/* PR 29 — alça de elevação (eixo Z): mesmo desenho da alça de
+   altura, com o símbolo ⇕ para não confundir com o ▲. */
+.gz-elevate {
+  width: 0;
+  height: 0;
+}
+.gz-e-inner {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--gold);
+  color: #1b1203;
+  font-size: 13px;
+  line-height: 1;
+  cursor: ns-resize;
+  box-shadow: 0 2px 6px #000a;
+  touch-action: none;
+}
 .gz-h-inner {
   position: absolute;
   left: -13px;
@@ -1232,6 +1255,14 @@ body.sidebar-light #sidebar .item.selected {
 }
 #interior-bar[hidden] {
   display: none;
+}
+
+/* PR 29 — botões do modo de edição: alvo mínimo de 44px
+   (WCAG 2.5.8 / Apple HIG, padrão PR 15). */
+#btn-edit-interior,
+#btn-exit-edit-interior {
+  min-height: 44px;
+  min-width: 44px;
 }
 
 /* seleção em caixa e passageiros do carro */
@@ -2703,6 +2734,19 @@ body.players-only #phone-fab:not([hidden]) {
     font-size: 15px;
   }
   .gz-h-inner::after {
+    content: "";
+    position: absolute;
+    inset: -4px; /* 36 + 8 = 44px de área de toque */
+  }
+  /* PR 29 — a alça de elevação segue o mesmo alvo de 44px. */
+  .gz-e-inner {
+    left: -18px;
+    top: -18px;
+    width: 36px;
+    height: 36px;
+    font-size: 15px;
+  }
+  .gz-e-inner::after {
     content: "";
     position: absolute;
     inset: -4px; /* 36 + 8 = 44px de área de toque */

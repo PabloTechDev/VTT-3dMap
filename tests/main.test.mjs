@@ -371,3 +371,54 @@ test("cloud ligado com Firebase: getCloudOk() é true quando há config e global
   assert.equal(app.cloud.getCloudOk(), true);
   assert.equal(app.env.cloudOk, true);
 });
+
+// ---------------------------------------------------------------------------
+// PR 29 — varredura permanente de hooks (regressão dos PRs 18/26/28)
+// ---------------------------------------------------------------------------
+
+test("varredura de hooks: todo hook obrigatório lido em src/ tem provedor no main.js", () => {
+  // Base: ~/workspace/goals/xandre-3d-map-refactor/files/
+  // AUDITORIA-FIACAO-HOOKS-PR28.md — varredura limpa, 27 nomes
+  // (aqui como a lista de provedores-função do main.js, que a
+  // auditoria resume) + 3 nomes novos da PR 29 (isEditingInterior,
+  // sendCars, broadcastStateSoon). O app é montado SEM injetar
+  // hooks no ctx: se alguém voltar a fornecê-los no teste, a
+  // varredura volta a mascarar o bug (lição dos PRs 18/26/28).
+  // Fora do escopo, por desenho: nomes lidos SÓ com fallback por
+  // argumento de módulo (ex.: hooks.toggleWheel — o gizmo chega
+  // por parâmetro) ou pelo objeto `hooks` próprio do portal
+  // (src/portal/*, ex.: hooks.openPinDialog), e os opcionais com
+  // fallback no código (hooks.fireSource, hooks.getZoom,
+  // hooks.getCamera, hooks.restoreCamera, hooks.goToInteriorCamera).
+  const REQUIRED_FUNCTIONS = [
+    // Auditoria PR 28 (provedores do literal + atribuições pós-criação).
+    "addVisionFogLayers", "cloudPlayerBoot", "createMarker",
+    "initPhone", "moveTokenToCell", "pushHistory", "refreshCars",
+    "renderTokenList", "selectToken", "syncTokenMarkers",
+    "applyInteriorView", "canEnterInterior", "enterInterior",
+    "exitInterior", "interiorParent", "isInsideInterior",
+    "isPlayersMode", "renderCamUI", "suppressVisionFog",
+    "visibleDrawings",
+    // Demais provedores-função do main.js (mesmo padrão).
+    "notify", "setStatus", "persistState", "persistSoon",
+    "onBroadcast", "onTokensVisibility", "onPinsVisibility",
+    "refreshFog", "refreshDrawings", "updatePoleLighting",
+    "refreshSelection", "validateInterior", "openConfirm",
+    "bindCamEvents", "phoneToggle", "phoneEscape",
+    "drawVisionFogSoon", "applyVisionFogStrength", "syncVisionFogUI",
+    "bindVisionFogEvents", "cloudSend", "bindOnlineEvents",
+    // PR 29 — Frente 1 (modo de edição) e Frente 3 (câmera/veículo).
+    "isEditingInterior", "sendCars", "broadcastStateSoon",
+  ];
+  const { app } = makeAppCtx();
+  for (const name of REQUIRED_FUNCTIONS) {
+    assert.equal(
+      typeof app.hooks[name], "function",
+      `hooks.${name} lido em src/ sem provedor no main.js`,
+    );
+  }
+  // Provedores por valor/getter (não-função): a chave existe.
+  for (const name of ["cloud", "map", "mapLib", "firebaseConfig", "firebaseGlobal", "getEl", "document", "window"]) {
+    assert.ok(name in app.hooks, `hooks.${name} sumiu do main.js`);
+  }
+});
