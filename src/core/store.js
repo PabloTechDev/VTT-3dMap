@@ -234,6 +234,9 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
       col: cell.col,
       row: cell.row,
       inCar: typeof t.inCar === "string" && t.inCar ? t.inCar : null,
+      // PR 31 — token dentro do portal interdimensional (id do
+      // desenho; null fora dele). Mesmo padrão do `inCar`.
+      inPortal: typeof t.inPortal === "string" && t.inPortal ? t.inPortal : null,
     };
   }
 
@@ -397,6 +400,17 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
       if (typeof deps.isVehicle !== "function") throw NOT_MIGRATED("isVehicle");
       state.tokens.forEach((t) => {
         if (t.inCar && !state.drawings.some((d) => d.id === t.inCar && deps.isVehicle(d))) t.inCar = null;
+      });
+    }
+    // PR 31 — ocupante cujo portal não existe mais (ou virou
+    // outro tipo) volta para o mapa, no mesmo padrão do carro.
+    if (state.tokens.some((t) => t.inPortal)) {
+      state.tokens.forEach((t) => {
+        if (
+          t.inPortal &&
+          !state.drawings.some((d) => d.id === t.inPortal && d.type === "portal-interdimensional")
+        )
+          t.inPortal = null;
       });
     }
 

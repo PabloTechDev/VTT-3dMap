@@ -137,6 +137,7 @@ import { createVisionFog } from "./map/vision-fog.js";
 import { createDrawings } from "./entities/drawings.js";
 import { createInteriors, canEnter as canEnterInterior } from "./entities/interiors.js";
 import { createVehicles } from "./entities/vehicles.js";
+import { createPortal } from "./entities/portal.js";
 import { createTokens } from "./entities/tokens.js";
 import { createPins } from "./entities/pins.js";
 import { createGizmo } from "./ui/gizmo.js";
@@ -386,6 +387,13 @@ export function createApp(ctx = {}) {
     syncTokenMarkers: () => {
       if (boxes.tokens) return boxes.tokens.syncTokenMarkers();
     },
+    // PR 31 (portal): ocupantes do portal saem pelo mesmo gesto
+    // de clique fora (`vehicles.moveSelectedTokensTo` lê este
+    // hook). Delegação para `boxes.portal`, no mesmo padrão de
+    // `refreshCars`/`syncTokenMarkers`.
+    exitPortal: (tokens, cell, lngLat) => {
+      if (boxes.portal) return boxes.portal.exitPortal(tokens, cell, lngLat);
+    },
     persistState: () => {
       if (boxes.store) boxes.store.persistState();
     },
@@ -603,7 +611,14 @@ export function createApp(ctx = {}) {
   const gizmo = createGizmo({ state, geo, runtime, drawings, poles, store, hooks });
   boxes.gizmo = gizmo;
 
-  const build = createBuild({ state, geo, runtime, drawings, poles, vehicles, gizmo, store, interiors, hooks });
+  // PR 31 — portal interdimensional: criado depois do `gizmo`
+  // (o `selectObject` do embarque delega para ele) e antes do
+  // `build`/`hover`, que recebem o factory (soltar ocupantes ao
+  // apagar; clicar no portal para embarcar).
+  const portal = createPortal({ state, geo, runtime, fog, poles, gizmo, hooks });
+  boxes.portal = portal;
+
+  const build = createBuild({ state, geo, runtime, drawings, poles, vehicles, portal, gizmo, store, interiors, hooks });
   boxes.build = build;
 
   const initiative = createInitiative({ state, geo, runtime, tokens, hooks });
@@ -615,7 +630,7 @@ export function createApp(ctx = {}) {
   const wind = createWind({ state, geo, runtime, drawings, poles, hooks });
   boxes.wind = wind;
 
-  const hover = createHover({ state, geo, runtime, fog, tokens, vehicles, build, gizmo, pins, store, hooks });
+  const hover = createHover({ state, geo, runtime, fog, tokens, vehicles, portal, build, gizmo, pins, store, hooks });
   boxes.hover = hover;
 
   const chrome = createChrome({ state, geo, runtime, tokens, pins, fog, hooks });
@@ -680,6 +695,7 @@ export function createApp(ctx = {}) {
     setIntervalFn(wind.swayTrees, 120);
     setIntervalFn(poles.tickPoleFlicker, 70);
     setIntervalFn(vehicles.tickSmoke, 100);
+    setIntervalFn(portal.tickPortal, 100);
     mapApp.initMap();
     hooks.initPhone(); // 12c — celular real desde o PR 8
     if (env.playersOnline) hooks.cloudPlayerBoot(); // 12e — cloud real desde o PR 10
@@ -716,6 +732,7 @@ export function createApp(ctx = {}) {
     setIntervalFn(wind.swayTrees, 120);
     setIntervalFn(poles.tickPoleFlicker, 70);
     setIntervalFn(vehicles.tickSmoke, 100);
+    setIntervalFn(portal.tickPortal, 100);
     tokenList.renderTokenList();
     pins.renderPinList();
     fog.updateExploredBadge();
@@ -741,6 +758,7 @@ export function createApp(ctx = {}) {
     drawings,
     interiors,
     vehicles,
+    portal,
     tokens,
     pins,
     gizmo,

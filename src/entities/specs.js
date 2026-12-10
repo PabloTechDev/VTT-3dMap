@@ -85,6 +85,9 @@ export const VEHICLE_SPEC = Object.fromEntries(
 
 export const isVehicle = (d) => !!d && getStructure(d.type)?.category === "veiculo";
 
+/** Portal interdimensional (PR 31): área de ocupação compartilhada de tokens, sem cap. */
+export const isPortal = (d) => !!d && d.type === "portal-interdimensional";
+
 export const OBJ_LABEL = Object.fromEntries(ALL.map((d) => [d.id, d.label]));
 export const OBJ_COLOR = Object.fromEntries(ALL.map((d) => [d.id, d.color]));
 export const OBJ_DEF_H = Object.fromEntries(

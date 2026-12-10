@@ -95,18 +95,18 @@ test("pr30: definições válidas, registradas como 29ª–50ª, e nada antigo m
     r.register(def);
     assert.deepEqual(get(id), def, id);
   }
-  assert.equal(list().length, 50);
-  assert.equal(OBJ_TYPES.length, 50);
+  assert.equal(list().length, 51); // PR 31: + portal interdimensional
+  assert.equal(OBJ_TYPES.length, 51);
   assert.deepEqual(list().map((d) => d.id).slice(0, 28), [
     "rect", "circle", "triangle", "pole", "rock", "tree", "building", "car",
     "bus", "metro", "bike", "wall", "hut", "campfire", "palm", "grassL", "grassM", "grassH", "tent",
     "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua",
     "armario-duas-portas", "carteira-escolar", "mesa", "janela",
   ]);
-  assert.deepEqual(list().map((d) => d.id).slice(28), NEW_IDS);
+  assert.deepEqual(list().map((d) => d.id).slice(28, 50), NEW_IDS);
   assert.deepEqual(SHAPE_MODES.slice(-4), NEW_SHAPES);
-  assert.deepEqual(POINT_MODES.slice(-18), NEW_POINTS);
-  assert.deepEqual(PROP_TYPES.slice(-19), NEW_PROPS);
+  assert.deepEqual(POINT_MODES.slice(-19, -1), NEW_POINTS);
+  assert.deepEqual(PROP_TYPES.slice(-20, -1), NEW_PROPS);
   const expected = {
     "casa-terrea": ["Casa térrea", "#b5654a", 4, "Casa térrea: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera."],
     "galpao-industrial": ["Galpão industrial", "#5a6a7a", 9, "Galpão industrial: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera."],
@@ -248,28 +248,28 @@ test("pr30: geometria PRÓPRIA — contagem exata, determinismo e marcas de cada
   assert.ok(sculpture.some((p) => p.color === "#e0b32a" && p.height === 5), "anel dourado no topo");
 });
 
-test("pr30: geometria GENÉRICA — 1 peça (elipse extrudada) ou retângulo para o galpão", () => {
+test("pr31: as 11 genéricas do PR 30 agora têm geometria PRÓPRIA (não mais 1 peça)", () => {
+  // PR 31 (Frente 1) reconstruiu todas: contagens e peças-chave estão
+  // em tests/pr31-rebuilds.test.mjs. Aqui só o invariante: nenhuma das
+  // 11 cai mais no cilindro genérico de 1 peça.
   const generic = {
-    "galpao-industrial": { hx: 10, hy: 8, height: 9, ring: 4 },
-    "torre-de-vigia": { hx: 1.5, hy: 1.5, height: 10, ring: 20 },
-    semaforo: { hx: 0.75, hy: 0.75, height: 4.5, ring: 20 },
-    "banco-publico": { hx: 1.2, hy: 0.75, height: 1, ring: 20 },
-    lixeira: { hx: 0.75, hy: 0.75, height: 1.2, ring: 20 },
-    orelhao: { hx: 0.8, hy: 0.8, height: 2.4, ring: 20 },
-    hidrante: { hx: 0.75, hy: 0.75, height: 1, ring: 20 },
-    "cacamba-de-entulho": { hx: 1.8, hy: 1.2, height: 1.5, ring: 20 },
-    "vaso-de-planta": { hx: 0.75, hy: 0.75, height: 1, ring: 20 },
-    "caixa-de-correio": { hx: 0.75, hy: 0.75, height: 1.2, ring: 20 },
-    padaria: { hx: 2.5, hy: 2.5, height: 4, ring: 20 },
+    "galpao-industrial": { hx: 10, hy: 8, height: 9 },
+    "torre-de-vigia": { hx: 1.5, hy: 1.5, height: 10 },
+    semaforo: { hx: 0.75, hy: 0.75, height: 4.5 },
+    "banco-publico": { hx: 1.2, hy: 0.75, height: 1 },
+    lixeira: { hx: 0.75, hy: 0.75, height: 1.2 },
+    orelhao: { hx: 0.8, hy: 0.8, height: 2.4 },
+    hidrante: { hx: 0.75, hy: 0.75, height: 1 },
+    "cacamba-de-entulho": { hx: 1.8, hy: 1.2, height: 1.5 },
+    "vaso-de-planta": { hx: 0.75, hy: 0.75, height: 1 },
+    "caixa-de-correio": { hx: 0.75, hy: 0.75, height: 1.2 },
+    padaria: { hx: 2.5, hy: 2.5, height: 4 },
   };
   for (const [id, dims] of Object.entries(generic)) {
     const s = sanitizeObject({ type: id, ...D(), hx: dims.hx, hy: dims.hy, height: dims.height }, 0);
     assert.ok(s, id);
     const parts = objectParts(s);
-    assert.equal(parts.length, 1, `${id}: genérica tem 1 peça`);
-    assert.equal(parts[0].height, dims.height, id);
-    assert.equal(parts[0].color, OBJ_COLOR[id], id);
-    assert.equal(parts[0].pts.length, dims.ring, `${id}: anel com ${dims.ring} vértices`);
+    assert.ok(parts.length > 1, `${id}: geometria própria tem ${parts.length} peças`);
     assert.deepEqual(parts, objectParts(s), `${id}: determinística`);
   }
 });
@@ -281,12 +281,13 @@ test("pr30: veículos novos têm geometria PRÓPRIA (não caem no fallthrough da
     caminhao: { hx: 4.5, hy: 1.3, height: 3.2 },
   };
   // trator 14 (chassi + capô + grade + cabine + teto + chaminé +
-  // 4 rodas + 4 faróis/lanternas); rolo 13 (2 rolos + 2 aros +
-  // chassi + cabine + teto + 4 faróis + 2 raspadores); caminhão
-  // 15 (longarina + cabine + para-brisa + teto + baú + 6 rodas +
-  // 4 faróis/lanternas). A bicicleta tem 9 — qualquer um com 9
-  // peças seria o fallthrough.
-  const counts = { trator: 14, "rolo-compressor": 13, caminhao: 15 };
+  // 4 rodas + 4 faróis/lanternas); rolo 22 (cilindro + tampa +
+  // raspador + 2 braços + chassi + capô + chaminé + cabine + teto +
+  // console + contrapeso + 2 rodas + 2 cubos + 2 para-lamas +
+  // 2 faróis + 2 lanternas); caminhão 15 (longarina + cabine +
+  // para-brisa + teto + baú + 6 rodas + 4 faróis/lanternas).
+  // A bicicleta tem 9 — qualquer um com 9 peças seria o fallthrough.
+  const counts = { trator: 14, "rolo-compressor": 22, caminhao: 15 };
   for (const [id, dims] of Object.entries(cases)) {
     const s = sanitizeObject({ type: id, ...D(), ...dims }, 0);
     assert.ok(s, id);
@@ -303,9 +304,9 @@ test("pr30: veículos novos têm geometria PRÓPRIA (não caem no fallthrough da
   assert.equal(rear.length, 2, "2 rodas traseiras grandes");
   assert.equal(front.length, 2, "2 rodas dianteiras pequenas");
   assert.ok(tractor.some((p) => p.height === 2.6 && p.color === "#2b2b35"), "chaminé do trator no topo");
-  // Rolo: 2 rolos metálicos largos (12 vértices) nascendo do chão.
+  // Rolo: 1 cilindro metálico largo (12 vértices) nascendo do chão.
   const roller = objectParts(sanitizeObject({ type: "rolo-compressor", ...D(), hx: 2.8, hy: 1.2, height: 2.4 }, 0));
-  assert.equal(roller.filter((p) => p.color === "#8a8f98" && p.base === 0).length, 2, "2 rolos metálicos");
+  assert.equal(roller.filter((p) => p.color === "#8a8f98" && p.base === 0).length, 1, "1 cilindro dianteiro");
   assert.ok(roller.some((p) => p.pts.length === 12 && p.base === 0), "rolo é elipse de 12 vértices");
   // Caminhão: 6 rodas + baú cinza alto + cabine na cor.
   const truck = objectParts(sanitizeObject({ type: "caminhao", ...D(), hx: 4.5, hy: 1.3, height: 3.2 }, 0));
@@ -392,9 +393,9 @@ test("pr30: botões no mapa3d.html (ícone no sprite + data-draw + rótulo, dent
     assert.ok(grid.includes(`data-draw="${id}"`), `${id}: botão fora de #build-grid`);
     assert.ok(grid.includes(`>${label}</span>`), `${id}: falta o rótulo ${label}`);
   }
-  // Ordem dos botões = ordem de registro (após a janela, 28ª).
+  // Ordem dos botões = ordem de registro (após a janela, 28ª; o portal da PR 31 vem depois).
   const order = [...grid.matchAll(/data-draw="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(order.slice(-22), NEW_IDS);
+  assert.deepEqual(order.slice(-23, -1), NEW_IDS);
 });
 
 // ---------------------------------------------------------------------------

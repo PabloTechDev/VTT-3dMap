@@ -80,6 +80,10 @@ export function objSig(d, poleRuntime = new Map()) {
     d.type, d.cx, d.cy, d.hx, d.hy, d.rot, d.fx, d.fy, d.height, d.color, d.seed,
     d.faulty ? 1 : 0, d.lights ? 1 : 0, d.alpha || 0, d.w || 0, d.zOffset || 0,
     d.pts ? d.pts.length : 0, lit ? 1 : 0,
+    // PR 31: as cores do portal entram na geometria — mudar uma
+    // delas tem de invalidar o cache, senão o refresh mostraria
+    // o portal com a cor velha.
+    d.portalColor2 || "", d.portalBoltColor || "", d.portalParticleColor || "",
   ].join("|");
 }
 

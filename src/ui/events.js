@@ -393,9 +393,16 @@ export function createEvents({
     else if (key === "arrowright" || key === "d") dCol = 1;
     else return;
     e.preventDefault();
-    const outside = sel.filter((t) => !t.inCar);
+    const outside = sel.filter((t) => !t.inCar && !t.inPortal);
     if (!outside.length) {
-      notify("Esse token está no carro: clique no mapa, fora do carro, para sair.", "warn");
+      // PR 31: ocupante do portal não anda com as setas — sai
+      // pelo mesmo gesto do carro (clique fora do portal).
+      notify(
+        sel.some((t) => t.inPortal)
+          ? "Esse token está no portal: clique no mapa, fora do portal, para sair."
+          : "Esse token está no carro: clique no mapa, fora do carro, para sair.",
+        "warn",
+      );
       return;
     }
     groupMoveBy(outside, dCol, dRow);

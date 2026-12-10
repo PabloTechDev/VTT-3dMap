@@ -29,6 +29,8 @@
  *   `hitFootprint` (fallback de `pickCar`).
  * - PR 6/7 (online/câmera): `sendCars`, `drawVisionFogSoon`,
  *   `broadcastStateSoon`, `renderCamCars`.
+ * - PR 31 (portal): `exitPortal` (ocupantes do portal saem
+ *   pelo mesmo gesto de clique fora; provedor no `main.js`).
  * - PR 1 (store): `persistState` (→ `hooks.persistState`).
  * - `updatePoleLighting` → `hooks.updatePoleLighting`
  *   (poles.js, ligado no PR 7) ou `poles` passado ao factory.
@@ -217,7 +219,9 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
       setStatus(
         t.inCar
           ? `${t.name} está no veículo · clique fora dele para sair.`
-          : `${t.name} selecionado · alcance ${t.range} m`,
+          : t.inPortal
+            ? `${t.name} está no portal · clique fora dele para sair.`
+            : `${t.name} selecionado · alcance ${t.range} m`,
       );
     }
   }
@@ -279,7 +283,7 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     }
     const isTokenVisibleToPlayers = hooks.isTokenVisibleToPlayers || (() => true);
     const ids = state.tokens
-      .filter((t) => t.type === "player" && !t.inCar)
+      .filter((t) => t.type === "player" && !t.inCar && !t.inPortal)
       .filter((t) => state.viewMode === "gm" || isTokenVisibleToPlayers(t))
       .filter((t) => {
         const p = map.project(tokenPos(t));
@@ -313,8 +317,14 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
 
   function moveSelectedTokensTo(sel, cell, lngLat) {
     const inside = sel.filter((t) => t.inCar);
-    const outside = sel.filter((t) => !t.inCar);
+    const outside = sel.filter((t) => !t.inCar && !t.inPortal);
     if (inside.length) exitCar(inside, cell, lngLat);
+    // PR 31 — ocupantes do portal saem pelo mesmo gesto (o
+    // `exitPortal` chega por hook, ligado no `main.js`; sem ele,
+    // o token fica no portal e o clique é ignorado, como o carro
+    // sem o hook faria).
+    const inPortal = sel.filter((t) => t.inPortal);
+    if (inPortal.length && typeof hooks.exitPortal === "function") hooks.exitPortal(inPortal, cell, lngLat);
     if (!outside.length) return;
     const main = typeof hooks.getSelectedToken === "function" ? hooks.getSelectedToken() : getSelectedTokens()[0] || null;
     const primary = main && !main.inCar ? main : outside[0];

@@ -179,7 +179,7 @@ export function sanitizeObject(d, idx, opts = {}) {
     out.faulty = !!d.faulty;
     out.hx = out.hy = poleRadius(out);
   }
-  if (["rock", "tree", "building", "palm", "campfire", "grassL", "grassM", "grassH"].includes(d.type))
+  if (["rock", "tree", "building", "palm", "campfire", "grassL", "grassM", "grassH", "portal-interdimensional"].includes(d.type))
     out.seed = (Number(d.seed) >>> 0) || ((idx + 1) * 2654435761) >>> 0;
   const vs = VEHICLE_SPEC[d.type];
   if (vs) {
@@ -188,6 +188,20 @@ export function sanitizeObject(d, idx, opts = {}) {
     out.height = vs.h;
     out.faulty = !!d.faulty;
     out.lights = !!d.lights;
+  }
+  // PR 31 — cores do portal interdimensional (só para ele): cor
+  // secundária da energia, cor dos raios, cor das partículas,
+  // intensidade do brilho e intensidade geral dos efeitos. Saves
+  // antigos sem os campos migram sozinhos: os defaults são
+  // derivados de `color` (ver `portalFxSettings`, abaixo) e
+  // materializados aqui, então o próximo save já os carrega.
+  if (d.type === "portal-interdimensional") {
+    const s = portalFxSettings(d);
+    out.portalColor2 = s.color2;
+    out.portalBoltColor = s.bolt;
+    out.portalParticleColor = s.particle;
+    out.portalGlow = s.glow;
+    out.portalFx = s.fx;
   }
   // transparência (0 = sólido); vale para estruturas comuns, não para veículos
   const al = Number(d.alpha);
@@ -390,6 +404,19 @@ export function objectParts(d, poleRuntime = new Map()) {
   if (d.type === "maquina-desconhecida") return maquinaDesconhecidaParts(d);
   if (d.type === "monumento-impossivel") return monumentoImpossivelParts(d);
   if (d.type === "escultura-absurda") return esculturaAbsurdaParts(d);
+  if (d.type === "portal-interdimensional") return portalParts(d);
+  if (d.type === "padaria") return padariaParts(d);
+  if (d.type === "vaso-de-planta") return vasoDePlantaParts(d);
+  if (d.type === "caixa-de-correio") return caixaDeCorreioParts(d);
+  if (d.type === "orelhao") return orelhaoParts(d);
+  if (d.type === "cacamba-de-entulho") return cacambaDeEntulhoParts(d);
+  if (d.type === "hidrante") return hidranteParts(d);
+  if (d.type === "banco-publico") return bancoPublicoParts(d);
+  if (d.type === "lixeira") return lixeiraParts(d);
+  if (d.type === "semaforo") return semaforoParts(d);
+  if (d.type === "torre-de-vigia") return torreDeVigiaParts(d);
+  if (d.type === "galpao-industrial") return galpaoIndustrialParts(d);
+  if (d.type === "tent") return tentParts(d);
   if (d.type === "rock") {
     const rnd = mulberry32(d.seed >>> 0);
     const parts = [];
@@ -516,23 +543,42 @@ export function vehicleParts(d, poleRuntime = new Map()) {
     return parts;
   }
   if (d.type === "rolo-compressor") {
-    // Frente = +x. O traço são os 2 rolos metálicos largos
-    // (elipses em planta, eixo maior transversal); não existe
-    // cilindro horizontal no motor — em planta lê como rolo.
+    // Frente = +x. Rolo compactador de asfalto de verdade: UM
+    // cilindro metálico horizontal largo na frente (substitui as
+    // rodas dianteiras do trator) e rodas SOMENTE atrás. Corpo
+    // tipo trator (chassi + capô + cabine do operador), faróis
+    // embutidos na face do capô — nada projetado para fora do
+    // envelope hx/hy. Todas as peças têm |x| <= L e |y| <= W.
+    const drum = "#8a8f98"; // cilindro metálico
     parts.push(
-      { pts: ellAt(L * 0.62, 0, 0.55, W * 0.95, 12), base: 0, height: 1.5, color: "#8a8f98" }, // rolo dianteiro
-      { pts: ellAt(L * 0.62, 0, 0.5, W * 0.9, 12), base: 1.5, height: 1.6, color: shade("#8a8f98", 0.7) }, // aro
-      { pts: ellAt(-L * 0.62, 0, 0.55, W * 0.95, 12), base: 0, height: 1.4, color: "#8a8f98" }, // rolo traseiro
-      { pts: ellAt(-L * 0.62, 0, 0.5, W * 0.9, 12), base: 1.4, height: 1.5, color: shade("#8a8f98", 0.7) }, // aro
-      { pts: boxPts(0, 0, L * 0.45, W * 0.7), base: 1.0, height: 1.5, color: d.color }, // chassi
-      { pts: boxPts(-L * 0.1, 0, L * 0.35, W * 0.65), base: 1.5, height: 2.4, color: "#26303f" }, // cabine
-      { pts: boxPts(-L * 0.1, 0, L * 0.35, W * 0.65), base: 2.4, height: 2.55, color: shade(d.color, 1.1) }, // teto
-      { pts: boxPts(L * 0.62, 0, 0.06, W * 0.8), base: 1.5, height: 1.65, color: "#2b2b35" }, // raspador dianteiro
-      { pts: boxPts(-L * 0.62, 0, 0.06, W * 0.8), base: 1.5, height: 1.65, color: "#2b2b35" }, // raspador traseiro
-      { pts: boxPts(L * 0.93, -W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: hl },
-      { pts: boxPts(L * 0.93, W * 0.6, 0.12, 0.22), base: 0.65, height: 0.95, color: hl },
-      { pts: boxPts(-L * 0.95, -W * 0.6, 0.1, 0.2), base: 0.65, height: 0.95, color: tl },
-      { pts: boxPts(-L * 0.95, W * 0.6, 0.1, 0.2), base: 0.65, height: 0.95, color: tl },
+      // --- cilindro dianteiro: diâmetro 1.5 m = altura 1.5 m,
+      // largura 2.28 m (~hy); centro x = +1.74 m.
+      { pts: ellAt(L * 0.62, 0, 0.75, W * 0.95, 12), base: 0, height: 1.5, color: drum }, // rolo dianteiro
+      { pts: ellAt(L * 0.62, 0, 0.68, W * 0.88, 12), base: 1.5, height: 1.56, color: shade(drum, 0.7) }, // tampa do rolo
+      { pts: boxPts(L * 0.62 + 0.72, 0, 0.05, W * 0.85), base: 0.9, height: 1.0, color: "#2b2b35" }, // raspador do rolo
+      // --- braços do garfo que ligam o chassi às laterais do rolo
+      { pts: boxPts(L * 0.55, -W * 0.8, 0.35, 0.12), base: 0.7, height: 1.0, color: shade(d.color, 0.8) },
+      { pts: boxPts(L * 0.55, W * 0.8, 0.35, 0.12), base: 0.7, height: 1.0, color: shade(d.color, 0.8) },
+      // --- corpo tipo trator
+      { pts: boxPts(-L * 0.12, 0, L * 0.5, W * 0.6), base: 0.9, height: 1.35, color: d.color }, // chassi
+      { pts: boxPts(L * 0.18, 0, L * 0.16, W * 0.5), base: 1.35, height: 1.7, color: shade(d.color, 0.8) }, // capô
+      { pts: boxPts(L * 0.15, 0, 0.07, 0.07), base: 1.7, height: 2.4, color: "#2b2b35" }, // chaminé
+      { pts: boxPts(-L * 0.35, 0, L * 0.35, W * 0.72), base: 1.35, height: 2.3, color: "#26303f" }, // cabine (vidro)
+      { pts: boxPts(-L * 0.35, 0, L * 0.35, W * 0.72), base: 2.3, height: 2.45, color: shade(d.color, 1.1) }, // teto
+      { pts: boxPts(-L * 0.05, 0, 0.12, 0.3), base: 1.35, height: 1.55, color: "#2b2b35" }, // console do operador
+      { pts: boxPts(-L * 0.88, 0, L * 0.1, W * 0.55), base: 0.9, height: 1.4, color: shade(d.color, 0.85) }, // contrapeso traseiro
+      // --- rodas SOMENTE atrás (diâmetro 1.2 m = altura 1.2 m)
+      { pts: ellAt(-L * 0.75, -W * 0.78, 0.6, 0.2, 10), base: 0, height: 1.2, color: wheel }, // roda traseira
+      { pts: ellAt(-L * 0.75, W * 0.78, 0.6, 0.2, 10), base: 0, height: 1.2, color: wheel },
+      { pts: ellAt(-L * 0.75, -W * 0.78, 0.3, 0.1, 10), base: 1.2, height: 1.28, color: "#5a5a66" }, // cubo
+      { pts: ellAt(-L * 0.75, W * 0.78, 0.3, 0.1, 10), base: 1.2, height: 1.28, color: "#5a5a66" },
+      { pts: boxPts(-L * 0.75, -W * 0.78, 0.65, 0.24), base: 1.2, height: 1.35, color: shade(d.color, 0.8) }, // para-lama
+      { pts: boxPts(-L * 0.75, W * 0.78, 0.65, 0.24), base: 1.2, height: 1.35, color: shade(d.color, 0.8) },
+      // --- faróis EMBUTIDOS na face do capô (x máx. 0.942 < face 0.952)
+      { pts: boxPts(L * 0.315, -W * 0.35, 0.06, 0.16), base: 1.0, height: 1.3, color: hl },
+      { pts: boxPts(L * 0.315, W * 0.35, 0.06, 0.16), base: 1.0, height: 1.3, color: hl },
+      { pts: boxPts(-L * 0.97, -W * 0.5, 0.08, 0.16), base: 1.0, height: 1.3, color: tl },
+      { pts: boxPts(-L * 0.97, W * 0.5, 0.08, 0.16), base: 1.0, height: 1.3, color: tl },
     );
     return parts;
   }
@@ -1123,6 +1169,401 @@ export function esculturaAbsurdaParts(d) {
     { pts: ellAt(0, 0, hx * 0.9, hy * 0.9, 12), base: H * 0.92, height: H, color: "#e0b32a" }, // anel
     { pts: rotBox(0, 0, hx * 0.6, 0.08, 0.7), base: H * 0.55, height: H * 0.62, color: "#2b2b35" }, // haste torta
   ];
+}
+
+/**
+ * PR 31 — configurações de cor/efeito do portal interdimensional.
+ * Fonte única dos defaults: `color` é a cor principal da energia;
+ * sem os campos opcionais, a secundária e a das partículas derivam
+ * dela (clareadas) e os raios são brancos; as intensidades são 1.
+ * Pura — usada por `sanitizeObject` (migração), `portalParts` e
+ * pelo VFX (`src/entities/portal.js`).
+ */
+const PORTAL_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+export function portalFxSettings(d) {
+  const color = PORTAL_HEX_RE.test(d.color) ? d.color : "#7b5cff";
+  return {
+    color,
+    color2: PORTAL_HEX_RE.test(d.portalColor2) ? d.portalColor2 : shade(color, 1.4),
+    bolt: PORTAL_HEX_RE.test(d.portalBoltColor) ? d.portalBoltColor : "#ffffff",
+    particle: PORTAL_HEX_RE.test(d.portalParticleColor) ? d.portalParticleColor : shade(color, 1.6),
+    glow: clamp(Number.isFinite(Number(d.portalGlow)) ? Number(d.portalGlow) : 1, 0, 1),
+    fx: clamp(Number.isFinite(Number(d.portalFx)) ? Number(d.portalFx) : 1, 0, 1),
+  };
+}
+
+/** Fatia de anel (coroa circular) em metros locais: arco externo + arco interno. */
+export function annulusWedge(cx, cy, rOut, rIn, a0, a1, n = 3) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const a = a0 + ((a1 - a0) * i) / n;
+    pts.push([cx + Math.cos(a) * rOut, cy + Math.sin(a) * rOut]);
+  }
+  for (let i = n; i >= 0; i--) {
+    const a = a0 + ((a1 - a0) * i) / n;
+    pts.push([cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn]);
+  }
+  return pts;
+}
+
+/**
+ * Portal interdimensional (PR 31): anel vertical grande, anéis
+ * concêntricos, fragmentos flutuantes, inscrições no chão, peças
+ * metálicas e superfície interna em CAMADAS com profundidade.
+ *
+ * O motor só extruda pegadas horizontais — o "anel vertical" é
+ * 12 aduelas da coroa circular extrudadas do chão ao topo: em
+ * planta lê como anel; em 3D, como parede circular alta. A
+ * energia interna são 3 discos concêntricos em alturas
+ * diferentes (cada um é uma camada), não um disco plano.
+ * Determinística (seed do desenho).
+ */
+export function portalParts(d) {
+  const s = portalFxSettings(d);
+  const R = Math.max(d.hx, d.hy),
+    H = d.height;
+  const rnd = mulberry32(d.seed >>> 0);
+  const parts = [
+    { pts: ellAt(0, 0, R * 1.08, R * 1.08, 16), base: 0, height: 0.4, color: shade(s.color, 0.45) }, // pedestal
+  ];
+  // anel vertical: 12 aduelas, alternando o tom
+  for (let k = 0; k < 12; k++) {
+    const a0 = (k * Math.PI * 2) / 12,
+      a1 = ((k + 1) * Math.PI * 2) / 12;
+    parts.push({
+      pts: annulusWedge(0, 0, R, R * 0.78, a0, a1),
+      base: 0.4,
+      height: H,
+      color: k % 3 === 0 ? shade(s.color, 1.15) : shade(s.color, 0.85),
+    });
+  }
+  // superfície interna em camadas: 3 discos concêntricos, cada
+  // um numa altura — de cima, lê como profundidade
+  const layers = [
+    [R * 0.7, H * 0.25, s.color2],
+    [R * 0.45, H * 0.5, s.color],
+    [R * 0.25, H * 0.75, s.particle],
+  ];
+  for (const [r, h, color] of layers)
+    parts.push({ pts: ellAt(0, 0, r, r, 16), base: h, height: h + 0.3, color });
+  // anéis concêntricos finos, flutuando a meia altura (cor dos raios)
+  for (const h of [H * 0.35, H * 0.65])
+    for (let k = 0; k < 8; k++) {
+      const a0 = (k * Math.PI * 2) / 8,
+        a1 = ((k + 1) * Math.PI * 2) / 8;
+      parts.push({
+        pts: annulusWedge(0, 0, R * 0.88, R * 0.8, a0, a1),
+        base: h,
+        height: h + 0.15,
+        color: s.bolt,
+      });
+    }
+  // peças metálicas: 4 pilares ao redor + remate no topo
+  for (let k = 0; k < 4; k++) {
+    const a = Math.PI / 4 + (k * Math.PI) / 2;
+    parts.push({
+      pts: boxPts(Math.cos(a) * R * 1.15, Math.sin(a) * R * 1.15, 0.3, 0.3),
+      base: 0.4,
+      height: 1.4,
+      color: "#8a8f98",
+    });
+  }
+  parts.push({ pts: ellAt(0, 0, R * 0.15, R * 0.15, 8), base: H, height: H + 0.8, color: s.bolt });
+  // fragmentos flutuantes ao redor do anel (determinísticos)
+  for (let k = 0; k < 6; k++) {
+    const a = rnd() * Math.PI * 2,
+      h = 0.5 + rnd() * (H - 1),
+      px = Math.cos(a) * R * 1.3,
+      py = Math.sin(a) * R * 1.3;
+    parts.push({
+      pts: rotBox(px, py, 0.45, 0.3, a),
+      base: h,
+      height: h + 0.5,
+      color: shade(s.color2, 0.9 + rnd() * 0.3),
+    });
+  }
+  // inscrições: 8 placas finas no chão, ao redor do pedestal
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 4 + 0.2;
+    parts.push({
+      pts: rotBox(Math.cos(a) * R * 1.22, Math.sin(a) * R * 1.22, 0.5, 0.12, a + Math.PI / 2),
+      base: 0.4,
+      height: 0.55,
+      color: "#e8e4ff",
+    });
+  }
+  return parts;
+}
+
+// ---------------------------------------------------------------------------
+// PR 31 (Frente 1) — reconstruções de geometria: 12 estruturas que
+// antes caíam no cilindro genérico do `localRing` (1 peça) ganham
+// modelos próprios com várias peças. Todas determinísticas, sem
+// seed. Nenhuma definição do registro (id/label/categoria/cor/
+// altura) muda — só a geometria.
+// ---------------------------------------------------------------------------
+
+/**
+ * Padaria (PR 31): construção comercial maior que a loja — paredes
+ * + platibanda, letreiro claro na fachada (+x), toldo, porta
+ * central, 2 vitrines de vidro, janela lateral e chaminé do forno
+ * no fundo. O letreiro largo + as 2 vitrines simétricas é o que a
+ * distingue da loja (placa estreita + toldo só).
+ */
+export function padariaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const winW = Math.max(0.3, hy * 0.2);
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.8, color: d.color }, // paredes
+    { pts: boxPts(0, 0, hx * 1.04, hy * 1.04), base: H * 0.8, height: H, color: shade(d.color, 0.75) }, // platibanda
+    { pts: boxPts(hx * 0.98, 0, 0.14, hy * 0.7), base: H * 0.6, height: H * 0.8, color: "#f5f0e6" }, // letreiro
+    { pts: boxPts(hx * 1.02, 0, 0.35, hy * 0.85), base: H * 0.44, height: H * 0.47, color: shade(d.color, 0.7) }, // toldo
+    { pts: boxPts(hx, 0, 0.14, Math.max(0.35, hy * 0.2)), base: 0, height: H * 0.42, color: "#3b2414" }, // porta
+    { pts: boxPts(hx, -hy * 0.55, 0.12, winW), base: H * 0.18, height: H * 0.4, color: "#cfe9ff" }, // vitrine
+    { pts: boxPts(hx, hy * 0.55, 0.12, winW), base: H * 0.18, height: H * 0.4, color: "#cfe9ff" }, // vitrine
+    { pts: boxPts(0, hy, Math.max(0.3, hx * 0.18), 0.12), base: H * 0.2, height: H * 0.45, color: "#cfe9ff" }, // janela lateral
+    { pts: boxPts(-hx * 0.5, hy * 0.3, 0.45, 0.45), base: H * 0.95, height: H + 0.5, color: "#6b6b73" }, // chaminé do forno
+  ];
+}
+
+/**
+ * Vaso de planta (PR 31): vaso cilíndrico com borda mais larga,
+ * disco de terra, caule e 5 folhas verdes radiando em alturas
+ * diferentes. De cima: anel da borda + terra + folhas — não é
+ * mais um cilindro liso.
+ */
+export function vasoDePlantaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const parts = [
+    { pts: ellAt(0, 0, hx * 0.85, hy * 0.85, 12), base: 0, height: H * 0.55, color: d.color }, // vaso
+    { pts: ellAt(0, 0, hx * 0.95, hy * 0.95, 12), base: H * 0.55, height: H * 0.65, color: shade(d.color, 0.7) }, // borda
+    { pts: ellAt(0, 0, hx * 0.7, hy * 0.7, 12), base: H * 0.55, height: H * 0.58, color: "#3b2a1a" }, // terra
+    { pts: ellAt(0, 0, 0.08, 0.08, 8), base: H * 0.58, height: H * 0.75, color: "#3f6b2f" }, // caule
+  ];
+  for (let k = 0; k < 5; k++) {
+    const ang = (k * Math.PI * 2) / 5;
+    const r = 0.3;
+    parts.push({
+      pts: rotBox(Math.cos(ang) * r, Math.sin(ang) * r, 0.35, 0.12, ang),
+      base: H * (0.7 + 0.04 * (k % 3)),
+      height: H * (0.86 + 0.04 * (k % 3)),
+      color: k % 2 ? "#5a9a44" : "#3f7a34",
+    });
+  }
+  return parts;
+}
+
+/**
+ * Caixa de correio (PR 31): base + poste fino + corpo com tampa
+ * arredondada (elipse sobre o corpo), faixa clara e abertura
+ * escura para correspondências na frente (+x).
+ */
+export function caixaDeCorreioParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, 0.3, 0.3), base: 0, height: 0.08, color: shade(d.color, 0.6) }, // base do poste
+    { pts: boxPts(0, 0, 0.09, 0.09), base: 0.08, height: H * 0.55, color: "#2b2b35" }, // poste
+    { pts: boxPts(0, 0, hx * 0.85, hy * 0.85), base: H * 0.55, height: H * 0.92, color: d.color }, // corpo
+    { pts: boxPts(0, 0, hx * 0.87, hy * 0.87), base: H * 0.6, height: H * 0.64, color: "#f5f0e6" }, // faixa clara
+    { pts: ellAt(0, 0, hx * 0.9, hy * 0.9, 12), base: H * 0.92, height: H, color: shade(d.color, 0.75) }, // tampa arredondada
+    { pts: boxPts(hx * 0.85, 0, 0.06, hy * 0.4), base: H * 0.68, height: H * 0.78, color: "#1f2937" }, // abertura
+  ];
+}
+
+/**
+ * Orelhão (PR 31): telefone público brasileiro — base + poste,
+ * painel traseiro, 2 "orelhas" laterais anguladas em planta, capota
+ * no topo, aparelho escuro na frente, monofone ao lado e
+ * prateleira. As orelhas + capota são o traço do orelhão.
+ */
+export function orelhaoParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx * 0.5, hy * 0.5), base: 0, height: 0.15, color: shade(d.color, 0.6) }, // base
+    { pts: boxPts(0, 0, 0.12, 0.12), base: 0.15, height: H * 0.45, color: "#2b2b35" }, // poste
+    { pts: boxPts(-hx * 0.45, 0, 0.1, hy * 0.8), base: H * 0.3, height: H * 0.95, color: shade(d.color, 0.8) }, // painel traseiro
+    { pts: rotBox(-0.1, -hy * 0.7, 0.45, 0.08, 0.6), base: H * 0.45, height: H * 0.95, color: shade(d.color, 1.1) }, // orelha esquerda
+    { pts: rotBox(-0.1, hy * 0.7, 0.45, 0.08, -0.6), base: H * 0.45, height: H * 0.95, color: shade(d.color, 1.1) }, // orelha direita
+    { pts: boxPts(0, 0, hx * 0.9, hy * 0.95), base: H * 0.95, height: H, color: shade(d.color, 1.15) }, // capota
+    { pts: boxPts(hx * 0.15, 0, 0.22, 0.3), base: H * 0.5, height: H * 0.68, color: "#1f2937" }, // aparelho
+    { pts: boxPts(hx * 0.28, hy * 0.28, 0.07, 0.14), base: H * 0.5, height: H * 0.62, color: "#2b2b35" }, // monofone
+    { pts: boxPts(hx * 0.25, 0, 0.25, 0.35), base: H * 0.42, height: H * 0.46, color: shade(d.color, 0.7) }, // prateleira
+  ];
+}
+
+/**
+ * Caçamba de entulho (PR 31): fundo menor que a boca (degrau
+ * afunilado), corpo metálico, cavidade escura (lê como oca de
+ * cima), borda reforçada mais larga, 2 montes de entulho acima da
+ * borda, 2 trilhos na base e 2 reforços laterais.
+ */
+export function cacambaDeEntulhoParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx * 0.85, hy * 0.8), base: 0, height: H * 0.3, color: shade(d.color, 0.7) }, // fundo (menor)
+    { pts: boxPts(0, 0, hx, hy), base: H * 0.3, height: H * 0.85, color: d.color }, // corpo
+    { pts: boxPts(0, 0, hx * 0.88, hy * 0.82), base: H * 0.7, height: H * 0.85, color: "#2b2b35" }, // cavidade
+    { pts: boxPts(0, 0, hx * 1.04, hy * 1.06), base: H * 0.85, height: H, color: shade(d.color, 0.8) }, // borda reforçada
+    { pts: ellAt(-hx * 0.4, 0, hx * 0.3, hy * 0.4, 10), base: H * 0.85, height: H * 1.08, color: "#8c8c94" }, // monte de entulho 1
+    { pts: ellAt(hx * 0.45, hy * 0.2, hx * 0.25, hy * 0.35, 10), base: H * 0.85, height: H * 0.98, color: shade("#8c8c94", 0.85) }, // monte de entulho 2
+    { pts: boxPts(0, -hy * 0.9, hx * 0.8, 0.12), base: 0, height: 0.18, color: "#2b2b35" }, // trilho da base
+    { pts: boxPts(0, hy * 0.9, hx * 0.8, 0.12), base: 0, height: 0.18, color: "#2b2b35" }, // trilho da base
+    { pts: boxPts(0, hy * 0.98, hx * 0.5, 0.1), base: H * 0.3, height: H * 0.85, color: shade(d.color, 0.75) }, // reforço lateral
+    { pts: boxPts(0, -hy * 0.98, hx * 0.5, 0.1), base: H * 0.3, height: H * 0.85, color: shade(d.color, 0.75) }, // reforço lateral
+  ];
+}
+
+/**
+ * Hidrante (PR 31): flange na base + corpo cilíndrico vermelho,
+ * tampa, porca no topo e 3 saídas (2 laterais + 1 frontal). As
+ * saídas são o que o distinguem de um poste ou de um cilindro.
+ */
+export function hidranteParts(d) {
+  const H = d.height;
+  return [
+    { pts: ellAt(0, 0, 0.32, 0.32, 12), base: 0, height: 0.08, color: shade(d.color, 0.7) }, // flange
+    { pts: ellAt(0, 0, 0.24, 0.24, 12), base: 0.08, height: H * 0.72, color: d.color }, // corpo
+    { pts: ellAt(0, 0, 0.26, 0.26, 12), base: H * 0.72, height: H * 0.85, color: shade(d.color, 0.8) }, // tampa
+    { pts: boxPts(0, 0, 0.09, 0.09), base: H * 0.85, height: H, color: "#2b2b35" }, // porca do topo
+    { pts: ellAt(0, -0.26, 0.12, 0.1, 8), base: H * 0.35, height: H * 0.55, color: shade(d.color, 1.1) }, // saída lateral 1
+    { pts: ellAt(0, 0.26, 0.12, 0.1, 8), base: H * 0.35, height: H * 0.55, color: shade(d.color, 1.1) }, // saída lateral 2
+    { pts: ellAt(0.26, 0, 0.1, 0.12, 8), base: H * 0.3, height: H * 0.5, color: shade(d.color, 1.15) }, // saída frontal
+  ];
+}
+
+/**
+ * Banco público (PR 31): 2 ripas de assento + 2 ripas de encosto,
+ * 2 suportes metálicos e 2 braços nas pontas. As ripas separadas
+ * (não uma laje) são o que lê como banco de praça de cima.
+ */
+export function bancoPublicoParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, -hy * 0.35, hx * 0.9, hy * 0.22), base: H * 0.42, height: H * 0.5, color: d.color }, // assento (ripa 1)
+    { pts: boxPts(0, hy * 0.35, hx * 0.9, hy * 0.22), base: H * 0.42, height: H * 0.5, color: d.color }, // assento (ripa 2)
+    { pts: boxPts(0, -hy * 0.9, hx * 0.9, 0.1), base: H * 0.55, height: H * 0.68, color: shade(d.color, 0.85) }, // encosto (ripa 1)
+    { pts: boxPts(0, -hy * 0.9, hx * 0.9, 0.1), base: H * 0.72, height: H * 0.88, color: shade(d.color, 0.85) }, // encosto (ripa 2)
+    { pts: boxPts(-hx * 0.7, 0, 0.1, hy * 0.8), base: 0, height: H * 0.42, color: "#2b2b35" }, // suporte
+    { pts: boxPts(hx * 0.7, 0, 0.1, hy * 0.8), base: 0, height: H * 0.42, color: "#2b2b35" }, // suporte
+    { pts: boxPts(-hx * 0.9, 0, 0.08, hy * 0.75), base: H * 0.5, height: H * 0.68, color: "#2b2b35" }, // braço
+    { pts: boxPts(hx * 0.9, 0, 0.08, hy * 0.75), base: H * 0.5, height: H * 0.68, color: "#2b2b35" }, // braço
+  ];
+}
+
+/**
+ * Lixeira (PR 31): base + poste + corpo cilíndrico, borda, tampa
+ * com alça e abertura escura na frente (+x). A tampa + abertura
+ * são o que a distinguem de um vaso ou de um poste.
+ */
+export function lixeiraParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: ellAt(0, 0, hx * 0.55, hy * 0.55, 12), base: 0, height: 0.08, color: shade(d.color, 0.6) }, // base
+    { pts: boxPts(0, 0, 0.1, 0.1), base: 0.08, height: H * 0.3, color: "#2b2b35" }, // poste
+    { pts: ellAt(0, 0, hx * 0.7, hy * 0.7, 12), base: H * 0.3, height: H * 0.8, color: d.color }, // corpo
+    { pts: ellAt(0, 0, hx * 0.76, hy * 0.76, 12), base: H * 0.8, height: H * 0.86, color: shade(d.color, 0.75) }, // borda
+    { pts: ellAt(0, 0, hx * 0.72, hy * 0.72, 12), base: H * 0.86, height: H * 0.96, color: shade(d.color, 0.8) }, // tampa
+    { pts: boxPts(0, 0, 0.15, 0.06), base: H * 0.96, height: H, color: "#2b2b35" }, // alça da tampa
+    { pts: boxPts(hx * 0.7, 0, 0.06, hy * 0.3), base: H * 0.55, height: H * 0.7, color: "#1f2937" }, // abertura
+  ];
+}
+
+/**
+ * Semáforo (PR 31): base + poste fino + braço horizontal (+x) +
+ * cabeça escura na ponta do braço com as 3 luzes empilhadas na
+ * face (+x): vermelha em cima, amarela no meio, verde embaixo.
+ * Sem o braço + as 3 luzes, seria só um poste.
+ */
+export function semaforoParts(d) {
+  const H = d.height, hx = d.hx;
+  return [
+    { pts: boxPts(0, 0, 0.3, 0.3), base: 0, height: 0.2, color: shade(d.color, 0.6) }, // base
+    { pts: boxPts(0, 0, 0.1, 0.1), base: 0.2, height: H * 0.82, color: d.color }, // poste
+    { pts: boxPts(hx * 0.9, 0, hx * 0.9, 0.09), base: H * 0.78, height: H * 0.86, color: shade(d.color, 0.8) }, // braço
+    { pts: boxPts(hx * 1.7, 0, 0.22, 0.28), base: H * 0.6, height: H * 0.95, color: "#111116" }, // cabeça
+    { pts: boxPts(hx * 1.92, 0, 0.05, 0.14), base: H * 0.85, height: H * 0.92, color: "#ff3b3b" }, // luz vermelha
+    { pts: boxPts(hx * 1.92, 0, 0.05, 0.14), base: H * 0.72, height: H * 0.79, color: "#ffb020" }, // luz amarela
+    { pts: boxPts(hx * 1.92, 0, 0.05, 0.14), base: H * 0.63, height: H * 0.7, color: "#2ecc40" }, // luz verde
+  ];
+}
+
+/**
+ * Torre de vigia (PR 31): 4 pernas + 2 travessas, plataforma mais
+ * larga que a cabine, cabine com faixa de janelas nos dois lados,
+ * telhado e escada externa (+x). A silhueta afunilada (pernas) +
+ * cabine no topo é o traço da torre.
+ */
+export function torreDeVigiaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const parts = [];
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      parts.push({ pts: boxPts(sx * hx * 0.75, sy * hy * 0.75, 0.14, 0.14), base: 0, height: H * 0.7, color: shade(d.color, 0.7) }); // pernas
+  parts.push(
+    { pts: boxPts(0, -hy * 0.75, hx * 0.75, 0.1), base: H * 0.32, height: H * 0.38, color: shade(d.color, 0.6) }, // travessa
+    { pts: boxPts(0, hy * 0.75, hx * 0.75, 0.1), base: H * 0.55, height: H * 0.61, color: shade(d.color, 0.6) }, // travessa
+    { pts: boxPts(0, 0, hx * 1.05, hy * 1.05), base: H * 0.7, height: H * 0.76, color: shade(d.color, 0.85) }, // plataforma
+    { pts: boxPts(0, 0, hx * 0.85, hy * 0.85), base: H * 0.76, height: H * 0.92, color: d.color }, // cabine
+    { pts: boxPts(0, hy * 0.85, hx * 0.6, 0.06), base: H * 0.8, height: H * 0.88, color: "#cfe9ff" }, // janelas
+    { pts: boxPts(0, -hy * 0.85, hx * 0.6, 0.06), base: H * 0.8, height: H * 0.88, color: "#cfe9ff" }, // janelas
+    { pts: boxPts(0, 0, hx * 1.0, hy * 1.0), base: H * 0.92, height: H, color: shade(d.color, 0.55) }, // telhado
+    { pts: boxPts(hx * 1.15, 0, 0.18, 0.3), base: 0, height: H * 0.7, color: "#2b2b35" }, // escada
+  );
+  return parts;
+}
+
+/**
+ * Galpão industrial (PR 31): paredes altas + telhado em 2 águas
+ * em degraus com cumeeira, 2 portões grandes na frente (+x), faixa
+ * de janelas na lateral, respiro no telhado e 4 pilastras nos
+ * cantos. Os portões + pilastras são o que o distinguem da igreja
+ * e da casa (telhado parecido, função diferente).
+ */
+export function galpaoIndustrialParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const roof = shade(d.color, 0.55);
+  const parts = [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.7, color: d.color }, // paredes
+    { pts: boxPts(0, 0, hx * 1.03, hy * 1.06), base: H * 0.7, height: H * 0.82, color: roof }, // telhado (degrau 1)
+    { pts: boxPts(0, 0, hx * 1.03, hy * 0.6), base: H * 0.82, height: H * 0.95, color: shade(roof, 1.12) }, // telhado (degrau 2)
+    { pts: boxPts(0, 0, hx * 1.0, hy * 0.25), base: H * 0.95, height: H, color: shade(d.color, 0.7) }, // cumeeira
+    { pts: boxPts(hx, -hy * 0.45, 0.14, hy * 0.4), base: 0, height: H * 0.5, color: "#3a3f47" }, // portão 1
+    { pts: boxPts(hx, hy * 0.45, 0.14, hy * 0.4), base: 0, height: H * 0.5, color: "#3a3f47" }, // portão 2
+    { pts: boxPts(0, hy, hx * 0.6, 0.1), base: H * 0.45, height: H * 0.62, color: "#cfe9ff" }, // janelas
+    { pts: boxPts(-hx * 0.5, 0, 0.4, 0.4), base: H * 0.95, height: H + 0.5, color: "#8a8f98" }, // respiro
+  ];
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      parts.push({ pts: boxPts(sx * hx * 0.98, sy * hy * 0.98, 0.18, 0.18), base: 0, height: H * 0.7, color: shade(d.color, 0.75) }); // pilastras
+  return parts;
+}
+
+/**
+ * Tenda (PR 31): NÃO é mais o cilindro genérico do `localRing`.
+ * Lona de chão + 4 pernas nos cantos + cobertura de lona em
+ * pirâmide de 3 degraus encolhendo (quadrados concêntricos de
+ * cima) com faixa clara na base da lona, topo e entrada escura
+ * na frente (+x). A pirâmide quadrada é o que a distingue da
+ * cabana (telhado de 2 águas + paredes) e do quiosque (telhado
+ * plano + balcão).
+ */
+export function tentParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const parts = [
+    { pts: boxPts(0, 0, hx * 1.02, hy * 1.02), base: 0, height: 0.06, color: shade(d.color, 0.7) }, // lona do chão
+  ];
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      parts.push({ pts: boxPts(sx * hx * 0.8, sy * hy * 0.8, 0.1, 0.1), base: 0.06, height: H * 0.55, color: shade(d.color, 0.6) }); // pernas
+  parts.push(
+    { pts: boxPts(0, 0, hx * 0.95, hy * 0.95), base: H * 0.55, height: H * 0.72, color: d.color }, // lona (degrau 1)
+    { pts: boxPts(0, 0, hx * 0.97, hy * 0.97), base: H * 0.55, height: H * 0.6, color: "#f5f0e6" }, // faixa clara na base da lona
+    { pts: boxPts(0, 0, hx * 0.6, hy * 0.6), base: H * 0.72, height: H * 0.88, color: shade(d.color, 1.08) }, // lona (degrau 2)
+    { pts: boxPts(0, 0, hx * 0.32, hy * 0.32), base: H * 0.88, height: H * 0.97, color: shade(d.color, 1.15) }, // lona (degrau 3)
+    { pts: boxPts(0, 0, 0.15, 0.15), base: H * 0.97, height: H, color: shade(d.color, 0.7) }, // topo
+    { pts: boxPts(hx * 0.95, 0, 0.08, hy * 0.3), base: 0.06, height: H * 0.45, color: "#3b2414" }, // entrada
+  );
+  return parts;
 }
 
 export function objectFeatures(d, poleRuntime = new Map()) {

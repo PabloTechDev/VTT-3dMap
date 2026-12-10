@@ -80,6 +80,7 @@ export const MAP_LAYER_ORDER = [
   "lamps-3d",
   "cars-3d",
   "smoke-3d",
+  "portal-3d",
   "trees-trunks",
   "trees-canopy-lower",
   "trees-canopy-upper",
@@ -123,6 +124,7 @@ export const MAP_RENDER_ORDER = [
   "lamps-3d",
   "cars-3d",
   "smoke-3d",
+  "portal-3d",
   "trees-trunks",
   "trees-canopy-lower",
   "trees-canopy-upper",
@@ -442,6 +444,23 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
           "fill-extrusion-base": ["get", "base"],
           "fill-extrusion-height": ["get", "height"],
           "fill-extrusion-opacity": 0.5,
+          "fill-extrusion-vertical-gradient": false,
+        },
+      });
+
+      // VFX do portal interdimensional (PR 31): raios, partículas
+      // e energia interna — uma única fonte, atualizada pelo
+      // `tickPortal` a 100 ms (mesmo padrão da fumaça).
+      m.addSource("portal-source", { type: "geojson", data: EMPTY_FC });
+      m.addLayer({
+        id: "portal-3d",
+        type: "fill-extrusion",
+        source: "portal-source",
+        paint: {
+          "fill-extrusion-color": ["get", "color"],
+          "fill-extrusion-base": ["get", "base"],
+          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-opacity": 0.85,
           "fill-extrusion-vertical-gradient": false,
         },
       });

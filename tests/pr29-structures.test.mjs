@@ -47,11 +47,11 @@ test("pr29: definições válidas, registradas como 25ª–28ª, e nada antigo m
     r.register(def);
     assert.deepEqual(get(id), def, id);
   }
-  assert.equal(list().length, 50);
-  assert.equal(OBJ_TYPES.length, 50);
+  assert.equal(list().length, 51); // PR 31: + portal interdimensional
+  assert.equal(OBJ_TYPES.length, 51);
   assert.deepEqual(list().map((d) => d.id).slice(24, 28), NEW_IDS);
-  assert.deepEqual(POINT_MODES.slice(-22, -18), NEW_IDS);
-  assert.deepEqual(PROP_TYPES.slice(-23, -19), NEW_IDS);
+  assert.deepEqual(POINT_MODES.slice(-23, -19), NEW_IDS);
+  assert.deepEqual(PROP_TYPES.slice(-24, -20), NEW_IDS);
   const expected = {
     "armario-duas-portas": ["Armário (2 portas)", "#7a5a3a", 2.2, "Armário: clique no mapa para colocar."],
     "carteira-escolar": ["Carteira escolar", "#8a6a4a", 1.1, "Carteira escolar: clique no mapa para colocar."],

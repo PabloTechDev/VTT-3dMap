@@ -452,8 +452,8 @@ export function createTokens({
     for (const token of state.tokens) {
       const entry = tokenMarkers.get(token.id);
       if (!entry) continue;
-      if (token.inCar) {
-        entry.el.style.display = "none"; // dentro do carro
+      if (token.inCar || token.inPortal) {
+        entry.el.style.display = "none"; // dentro do carro ou do portal
         continue;
       }
       const visible = visibleToPlayers(token);
@@ -511,6 +511,7 @@ export function createTokens({
     if (
       !token ||
       token.inCar ||
+      token.inPortal ||
       (state.viewMode === "player" && !visibleToPlayers(token))
     ) {
       src.setData({ type: "FeatureCollection", features: [] });

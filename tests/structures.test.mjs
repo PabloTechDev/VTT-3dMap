@@ -332,8 +332,8 @@ test("validação: register lança com a mensagem completa (campo + problema)", 
 // índice do jogo (singleton): 18 tipos antigos + tenda
 // ---------------------------------------------------------------------------
 
-test("índice: 18 tipos antigos + tenda + 5 do PR 20 + 4 do PR 29 + 22 da PR 30, na ordem original", () => {
-  assert.deepEqual(list().map((d) => d.id), [...ORIGINAL_OBJ_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao", "caixa-de-correio", "padaria"]);
+test("índice: 18 tipos antigos + tenda + 5 do PR 20 + 4 do PR 29 + 22 da PR 30 + portal (PR 31), na ordem original", () => {
+  assert.deepEqual(list().map((d) => d.id), [...ORIGINAL_OBJ_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao", "caixa-de-correio", "padaria", "portal-interdimensional"]);
   assert.deepEqual(get("tent"), tent); // register guarda uma cópia congelada
   assert.equal(get("tent").label, "Tenda");
   assert.equal(get("loja").label, "Loja");
@@ -356,16 +356,16 @@ test("índice: listByCategory no singleton", () => {
   assert.deepEqual(listByCategory("abrigo").map((d) => d.id), ["hut", "tent"]);
   assert.deepEqual(listByCategory("veiculo").map((d) => d.id), ["car", "bus", "metro", "bike", "trator", "rolo-compressor", "caminhao"]);
   assert.deepEqual(listByCategory("natureza").map((d) => d.id), ["rock", "tree", "palm", "grassL", "grassM", "grassH"]);
-  assert.deepEqual(listByCategory("utilidade").map((d) => d.id), ["pole", "campfire", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "escultura-absurda", "caixa-de-correio"]);
+  assert.deepEqual(listByCategory("utilidade").map((d) => d.id), ["pole", "campfire", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "escultura-absurda", "caixa-de-correio", "portal-interdimensional"]);
 });
 
 // ---------------------------------------------------------------------------
 // compatibilidade de specs.js com o original (PR 3)
 // ---------------------------------------------------------------------------
 
-test("specs: OBJ_TYPES — 18 primeiros idênticos ao original; 19º é a tenda; 20º–24º são do PR 20; 25º–28º são da PR 29; 29º–50º são da PR 30", () => {
+test("specs: OBJ_TYPES — 18 primeiros idênticos ao original; 19º é a tenda; 20º–24º são do PR 20; 25º–28º são da PR 29; 29º–50º são da PR 30; 51º é o portal (PR 31)", () => {
   assert.deepEqual(OBJ_TYPES.slice(0, 18), ORIGINAL_OBJ_TYPES);
-  assert.equal(OBJ_TYPES.length, 50);
+  assert.equal(OBJ_TYPES.length, 51);
   assert.equal(OBJ_TYPES[18], "tent");
   assert.deepEqual(OBJ_TYPES.slice(19, 24), ["loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua"]);
   assert.deepEqual(OBJ_TYPES.slice(24, 28), ["armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
@@ -374,7 +374,7 @@ test("specs: OBJ_TYPES — 18 primeiros idênticos ao original; 19º é a tenda;
     "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua",
     "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida",
     "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao",
-    "caixa-de-correio", "padaria",
+    "caixa-de-correio", "padaria", "portal-interdimensional",
   ]);
 });
 
@@ -384,7 +384,7 @@ test("specs: OBJ_LABEL, OBJ_COLOR e OBJ_DEF_H idênticos ao original para os 18"
     assert.equal(OBJ_COLOR[id], ORIGINAL_OBJ_COLOR[id], id);
   }
   for (const [id, h] of Object.entries(ORIGINAL_OBJ_DEF_H)) assert.equal(OBJ_DEF_H[id], h, id);
-  assert.deepEqual(Object.keys(OBJ_DEF_H).sort(), [...Object.keys(ORIGINAL_OBJ_DEF_H), "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao", "caixa-de-correio", "padaria"].sort());
+  assert.deepEqual(Object.keys(OBJ_DEF_H).sort(), [...Object.keys(ORIGINAL_OBJ_DEF_H), "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao", "caixa-de-correio", "padaria", "portal-interdimensional"].sort());
   // formas livres não têm altura padrão (nascem do arrasto)
   assert.equal(OBJ_DEF_H.rect, undefined);
   assert.equal(OBJ_DEF_H.circle, undefined);
@@ -413,9 +413,9 @@ test("specs: SHAPE/PATH/POINT/PROP idênticos ao original (POINT e PROP ganham a
   assert.deepEqual(SHAPE_MODES, [...ORIGINAL_SHAPE_MODES, "loja", "sobrado", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja"]);
   assert.deepEqual(PATH_MODES, ORIGINAL_PATH_MODES);
   assert.deepEqual(POINT_MODES.slice(0, 13), ORIGINAL_POINT_MODES);
-  assert.deepEqual(POINT_MODES, [...ORIGINAL_POINT_MODES, "tent", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao", "caixa-de-correio", "padaria"]);
+  assert.deepEqual(POINT_MODES, [...ORIGINAL_POINT_MODES, "tent", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao", "caixa-de-correio", "padaria", "portal-interdimensional"]);
   assert.deepEqual(PROP_TYPES.slice(0, 11), ORIGINAL_PROP_TYPES);
-  assert.deepEqual(PROP_TYPES, [...ORIGINAL_PROP_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "caixa-de-correio", "padaria"]);
+  assert.deepEqual(PROP_TYPES, [...ORIGINAL_PROP_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "caixa-de-correio", "padaria", "portal-interdimensional"]);
 });
 
 test("specs: VEHICLE_SPEC idêntico ao original", () => {
@@ -509,9 +509,9 @@ test("tenda: placePointObject direto, sanitizeObject e objectParts (objects.js r
   assert.equal(s.color, "#b59a6a");
   assert.equal(s.alpha, 0);
   const parts = objectParts(s);
-  assert.equal(parts.length, 1); // geometria genérica (elipse extrudada)
-  assert.equal(parts[0].height, 2.6);
-  assert.equal(parts[0].color, "#b59a6a");
+  assert.equal(parts.length, 11); // PR 31: geometria própria (lona do chão + 4 pernas + pirâmide em 3 degraus + faixa + topo + entrada), não mais o cilindro genérico
+  assert.ok(parts.some((p) => p.height === 2.6), "topo da tenda chega a H");
+  assert.ok(parts.some((p) => p.color === "#b59a6a"), "lona na cor do registro");
 });
 
 test("tenda: botão estático no mapa3d.html (ícone + data-draw)", () => {

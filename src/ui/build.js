@@ -87,6 +87,7 @@ import {
   getObject as getObjectFromState,
   newObjId as newObjIdDefault,
   poleRadius,
+  portalFxSettings,
 } from "../entities/objects.js";
 import { countObjects, removeChildFromState, syncAfterMove, syncChildrenAbsolute, findParentOf } from "../entities/interiors.js";
 
@@ -173,6 +174,7 @@ export function createBuild({
   drawings = null,
   poles = null,
   vehicles = null,
+  portal = null,
   gizmo = null,
   store = null,
   interiors = null,
@@ -236,6 +238,13 @@ export function createBuild({
   const releasePassengers = (car) => {
     if (vehicles && typeof vehicles.releasePassengers === "function") return vehicles.releasePassengers(car);
     if (typeof hooks.releasePassengers === "function") return hooks.releasePassengers(car);
+  };
+  // PR 31 — apagar o portal solta os ocupantes ao redor dele
+  // (mesmo padrão do veículo acima; o `portal` chega por
+  // parâmetro, como `vehicles`).
+  const releasePortalOccupants = (p) => {
+    if (portal && typeof portal.releasePortalOccupants === "function") return portal.releasePortalOccupants(p);
+    if (typeof hooks.releasePortalOccupants === "function") return hooks.releasePortalOccupants(p);
   };
   // PR 24 — desfazer de estruturas: esta instância só EMPILHA
   // (as pilhas vivem no `state`, então o `tokens.undoMove()` —
@@ -483,9 +492,23 @@ export function createBuild({
       // PR 30: padaria de bairro de ~5 × 5 m (point, não shape
       // como a loja — colocada por clique)
       o.hx = o.hy = 2.5;
+    } else if (type === "portal-interdimensional") {
+      // PR 31: anel de ~9 m de diâmetro (raio 4,5 m)
+      o.hx = o.hy = 4.5;
     } else {
       o.hx = o.hy = { tree: 8, palm: 4.5, grassL: 3, grassM: 3, grassH: 3 }[type] || 4;
       o.seed = Math.floor(randomFn() * 4294967295);
+    }
+    // PR 31: o portal nasce com os campos de cor/intensidade
+    // materializados (defaults derivados de `color`) — o objeto
+    // criado aqui não passa pelo `sanitizeObject`.
+    if (type === "portal-interdimensional") {
+      const s = portalFxSettings(o);
+      o.portalColor2 = s.color2;
+      o.portalBoltColor = s.bolt;
+      o.portalParticleColor = s.particle;
+      o.portalGlow = s.glow;
+      o.portalFx = s.fx;
     }
     // PR 21: dentro de um interior, o objeto novo vira filho do
     // pai aberto (e `addChild` pode recusar pelo teto global).
@@ -529,6 +552,8 @@ export function createBuild({
       // PR 21: pode ser um filho dentro de um interior.
       const removedChild = removeChildFromState(state, id);
       if (!removedChild) return;
+      // PR 31: portal filho apagado também solta os ocupantes.
+      if (removedChild.type === "portal-interdimensional") releasePortalOccupants(removedChild);
       if (state.selectedObjectIds.includes(id))
         setObjSelection(state.selectedObjectIds.filter((x) => x !== id));
       setObjHover(null);
@@ -542,6 +567,10 @@ export function createBuild({
     const pr = poles && poles.poleRuntime ? poles.poleRuntime : drawings ? drawings.poleRuntime : null;
     if (pr) pr.delete(id);
     if (isVehicle(removed)) releasePassengers(removed);
+    // PR 31: apagar o portal solta os ocupantes ao redor dele
+    // (senão ficariam órfãos — o save os devolveria ao mapa no
+    // reload, mas a sessão atual os deixaria escondidos).
+    if (removed.type === "portal-interdimensional") releasePortalOccupants(removed);
     if (state.selectedObjectIds.includes(id))
       setObjSelection(state.selectedObjectIds.filter((x) => x !== id));
     setObjHover(null);
@@ -993,6 +1022,43 @@ export function createBuild({
       const out = getEl("obj-alpha-out");
       if (out) out.textContent = `${d.alpha}%`;
       refreshDrawings();
+      persistSoon();
+    }));
+    // PR 31 — cores do portal (só aparecem no painel quando a
+    // seleção é só portais; ver `gizmo.updateObjPanel`). As cores
+    // entram na geometria (refreshDrawings, com o cache invalidado
+    // pelo `objSig`); as intensidades só afetam o VFX — o tick lê
+    // do desenho a cada 100 ms, sem refresh.
+    on("portal-color2", "input", withObj((d) => {
+      if (d.type !== "portal-interdimensional") return;
+      d.portalColor2 = getEl("portal-color2").value;
+      refreshDrawings();
+      persistSoon();
+    }));
+    on("portal-bolt-color", "input", withObj((d) => {
+      if (d.type !== "portal-interdimensional") return;
+      d.portalBoltColor = getEl("portal-bolt-color").value;
+      refreshDrawings();
+      persistSoon();
+    }));
+    on("portal-particle-color", "input", withObj((d) => {
+      if (d.type !== "portal-interdimensional") return;
+      d.portalParticleColor = getEl("portal-particle-color").value;
+      refreshDrawings();
+      persistSoon();
+    }));
+    on("portal-glow", "input", withObj((d) => {
+      if (d.type !== "portal-interdimensional") return;
+      d.portalGlow = clamp(Number(getEl("portal-glow").value) || 0, 0, 100) / 100;
+      const out = getEl("portal-glow-out");
+      if (out) out.textContent = `${Math.round(d.portalGlow * 100)}%`;
+      persistSoon();
+    }));
+    on("portal-fx", "input", withObj((d) => {
+      if (d.type !== "portal-interdimensional") return;
+      d.portalFx = clamp(Number(getEl("portal-fx").value) || 0, 0, 100) / 100;
+      const out = getEl("portal-fx-out");
+      if (out) out.textContent = `${Math.round(d.portalFx * 100)}%`;
       persistSoon();
     }));
     on("obj-thick", "change", withObj((d) => {

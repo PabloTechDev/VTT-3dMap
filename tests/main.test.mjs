@@ -145,11 +145,12 @@ test("bootstrap mestre: carrega o save, liga eventos, agenda os 3 intervalos e c
   // Checkboxes espelham o estado.
   assert.equal(doc.getElementById("chk-wind").checked, app.state.wind);
   assert.equal(doc.getElementById("chk-shadows").checked, app.state.shadows);
-  // Intervalos originais, na ordem do bootstrap: vento, postes, fumaça.
-  assert.deepEqual(intervals.map((i) => i.ms), [120, 70, 100]);
+  // Intervalos originais, na ordem do bootstrap: vento, postes, fumaça, portal.
+  assert.deepEqual(intervals.map((i) => i.ms), [120, 70, 100, 100]);
   assert.equal(intervals[0].fn, app.wind.swayTrees);
   assert.equal(intervals[1].fn, app.poles.tickPoleFlicker);
   assert.equal(intervals[2].fn, app.vehicles.tickSmoke);
+  assert.equal(intervals[3].fn, app.portal.tickPortal);
   // Mapa criado (FakeMapLibre), ainda sem load.
   assert.ok(app.runtime.map);
   assert.equal(app.runtime.mapLoaded, false);
@@ -183,7 +184,7 @@ test("bootstrapPlayers: modo jogador, sem gravar o save, com hello e chase", () 
   assert.equal(doc.body.classList.contains("players-only"), true);
   assert.equal(doc.body.classList.contains("sb-open"), false);
   assert.equal(doc.title, "JoJo VTT — Visão dos jogadores");
-  assert.deepEqual(intervals.map((i) => i.ms), [120, 70, 100, 20000]); // vento, postes, fumaça + relógio do celular (PR 8)
+  assert.deepEqual(intervals.map((i) => i.ms), [120, 70, 100, 100, 20000]); // vento, postes, fumaça, portal + relógio do celular (PR 8)
   assert.ok(app.runtime.map);
   // Celular real (12c, PR 8): o initPhone de verdade rodou —
   // número gerado e salvo na chave própria, listener do fab.
@@ -330,6 +331,29 @@ test("visionFog ligada: initMap cria as 6 camadas vfog e o bootstrap liga os eve
   );
 });
 
+test("portal ligado: app.portal existe, exitPortal delega e initMap cria portal-source/portal-3d", () => {
+  const { app, intervals } = makeAppCtx();
+  assert.ok(app.portal);
+  assert.equal(typeof app.hooks.exitPortal, "function");
+  app.bootstrap();
+  assert.equal(intervals[3].fn, app.portal.tickPortal);
+  assert.equal(app.runtime.map.layerOrder.includes("portal-3d"), false);
+  app.runtime.map.fire("load");
+  assert.ok(app.runtime.map.layerOrder.includes("portal-3d"), "portal-3d criada");
+  assert.ok(app.runtime.map.sources.get("portal-source"), "portal-source criada");
+  // O hook de saída do portal é o do app real (não um fake do
+  // teste): embarcar e sair pelo hook muda o estado de verdade.
+  const tok = token("tok-p", { name: "Jotaro" });
+  app.state.tokens.push(tok);
+  const portal = { id: "obj-portal-1", type: "portal-interdimensional", cx: -46.62, cy: -23.6575, hx: 4.5, hy: 4.5, rot: 0, fx: 1, fy: 1, height: 9, color: "#7b5cff", alpha: 0 };
+  app.state.drawings.push(portal);
+  app.portal.boardPortal([tok], portal);
+  assert.equal(tok.inPortal, "obj-portal-1");
+  const cell = app.geo.lngLatToCell(portal.cx, portal.cy);
+  app.hooks.exitPortal([tok], cell, { lng: portal.cx, lat: portal.cy });
+  assert.equal(tok.inPortal, null);
+});
+
 test("cloud ligado: hooks.cloud é o cloud real e bindOnlineEvents/cloudPlayerBoot delegam para ele", () => {
   const { app, doc } = makeAppCtx();
   assert.ok(app.cloud);
@@ -409,6 +433,9 @@ test("varredura de hooks: todo hook obrigatório lido em src/ tem provedor no ma
     "bindVisionFogEvents", "cloudSend", "bindOnlineEvents",
     // PR 29 — Frente 1 (modo de edição) e Frente 3 (câmera/veículo).
     "isEditingInterior", "sendCars", "broadcastStateSoon",
+    // PR 31 — Frente 3 (portal): a saída dos ocupantes pelo
+    // clique fora passa por `hooks.exitPortal` (`vehicles.js`).
+    "exitPortal",
   ];
   const { app } = makeAppCtx();
   for (const name of REQUIRED_FUNCTIONS) {

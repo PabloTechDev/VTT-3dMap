@@ -294,6 +294,11 @@
     <symbol id="i-padaria" viewBox="0 0 24 24">
       <path d="M4 10l8-6 8 6M5 10v10h14V10M8 20v-5h8v5M9 13h6" />
     </symbol>
+    <symbol id="i-portal" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="4.5" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </symbol>
     <symbol id="i-fire" viewBox="0 0 24 24">
       <path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z" />
     </symbol>
@@ -570,6 +575,9 @@
             <button type="button" data-draw="padaria" aria-pressed="false" title="Clique no mapa para colocar uma padaria">
               <svg class="ic"><use href="#i-padaria" /></svg><span>Padaria</span>
             </button>
+            <button type="button" data-draw="portal-interdimensional" aria-pressed="false" title="Clique no mapa para colocar um portal interdimensional (tokens selecionados entram nele ao clicar)">
+              <svg class="ic"><use href="#i-portal" /></svg><span>Portal interdimensional</span>
+            </button>
           </div>
           <details class="build-sub" id="pole-opts">
             <summary>Opções do poste</summary>
@@ -802,6 +810,13 @@
     <label class="op-f" id="obj-thick-wrap" hidden>Espessura <input id="obj-thick" type="number" min="0.3" max="8" step="0.2" /> m</label>
     <label class="op-f" id="obj-lights-wrap" hidden><input id="obj-lights" type="checkbox" /> Faróis</label>
     <label class="op-f" id="obj-faulty-wrap" hidden><input id="obj-faulty" type="checkbox" /> Com defeito</label>
+    <span id="portal-fields" hidden>
+      <label class="op-f" title="Cor secundária da energia"><span>Energia 2</span><input id="portal-color2" type="color" value="#ac81ff" /></label>
+      <label class="op-f" title="Cor dos raios"><span>Raios</span><input id="portal-bolt-color" type="color" value="#ffffff" /></label>
+      <label class="op-f" title="Cor das partículas"><span>Partículas</span><input id="portal-particle-color" type="color" value="#c593ff" /></label>
+      <label class="op-f" title="Intensidade do brilho">Brilho <input id="portal-glow" type="range" min="0" max="100" step="5" value="100" /> <output id="portal-glow-out">100%</output></label>
+      <label class="op-f" title="Intensidade geral dos efeitos">Efeitos <input id="portal-fx" type="range" min="0" max="100" step="5" value="100" /> <output id="portal-fx-out">100%</output></label>
+    </span>
     <button id="btn-obj-rotate" class="btn btn-sm" type="button" title="Abrir/fechar a roda de giro (R)">Girar (R)</button>
     <button id="btn-enter-interior" class="btn btn-sm" type="button" title="Entrar nesta estrutura (ver só o interior)">Entrar</button>
     <button id="btn-edit-interior" class="btn btn-sm" type="button" title="Entrar e editar o interior (só os objetos de dentro são editáveis)">Editar interior</button>
