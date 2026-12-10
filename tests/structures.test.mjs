@@ -332,8 +332,8 @@ test("validação: register lança com a mensagem completa (campo + problema)", 
 // índice do jogo (singleton): 18 tipos antigos + tenda
 // ---------------------------------------------------------------------------
 
-test("índice: 18 tipos antigos + tenda + 5 do PR 20, na ordem original", () => {
-  assert.deepEqual(list().map((d) => d.id), [...ORIGINAL_OBJ_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
+test("índice: 18 tipos antigos + tenda + 5 do PR 20 + 4 do PR 29 + 22 da PR 30, na ordem original", () => {
+  assert.deepEqual(list().map((d) => d.id), [...ORIGINAL_OBJ_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao", "caixa-de-correio", "padaria"]);
   assert.deepEqual(get("tent"), tent); // register guarda uma cópia congelada
   assert.equal(get("tent").label, "Tenda");
   assert.equal(get("loja").label, "Loja");
@@ -352,23 +352,30 @@ test("índice: 18 tipos antigos + tenda + 5 do PR 20, na ordem original", () => 
 
 test("índice: listByCategory no singleton", () => {
   assert.deepEqual(listByCategory("forma").map((d) => d.id), ["rect", "circle", "triangle"]);
-  assert.deepEqual(listByCategory("construcao").map((d) => d.id), ["building", "wall", "loja", "sobrado", "quiosque"]);
+  assert.deepEqual(listByCategory("construcao").map((d) => d.id), ["building", "wall", "loja", "sobrado", "quiosque", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia", "barraca-de-rua", "monumento-impossivel", "padaria"]);
   assert.deepEqual(listByCategory("abrigo").map((d) => d.id), ["hut", "tent"]);
-  assert.deepEqual(listByCategory("veiculo").map((d) => d.id), ["car", "bus", "metro", "bike"]);
+  assert.deepEqual(listByCategory("veiculo").map((d) => d.id), ["car", "bus", "metro", "bike", "trator", "rolo-compressor", "caminhao"]);
   assert.deepEqual(listByCategory("natureza").map((d) => d.id), ["rock", "tree", "palm", "grassL", "grassM", "grassH"]);
-  assert.deepEqual(listByCategory("utilidade").map((d) => d.id), ["pole", "campfire", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
+  assert.deepEqual(listByCategory("utilidade").map((d) => d.id), ["pole", "campfire", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "escultura-absurda", "caixa-de-correio"]);
 });
 
 // ---------------------------------------------------------------------------
 // compatibilidade de specs.js com o original (PR 3)
 // ---------------------------------------------------------------------------
 
-test("specs: OBJ_TYPES — 18 primeiros idênticos ao original; 19º é a tenda; 20º–24º são do PR 20; 25º–28º são da PR 29", () => {
+test("specs: OBJ_TYPES — 18 primeiros idênticos ao original; 19º é a tenda; 20º–24º são do PR 20; 25º–28º são da PR 29; 29º–50º são da PR 30", () => {
   assert.deepEqual(OBJ_TYPES.slice(0, 18), ORIGINAL_OBJ_TYPES);
-  assert.equal(OBJ_TYPES.length, 28);
+  assert.equal(OBJ_TYPES.length, 50);
   assert.equal(OBJ_TYPES[18], "tent");
   assert.deepEqual(OBJ_TYPES.slice(19, 24), ["loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua"]);
-  assert.deepEqual(OBJ_TYPES.slice(24), ["armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
+  assert.deepEqual(OBJ_TYPES.slice(24, 28), ["armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
+  assert.deepEqual(OBJ_TYPES.slice(28), [
+    "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia",
+    "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua",
+    "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida",
+    "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao",
+    "caixa-de-correio", "padaria",
+  ]);
 });
 
 test("specs: OBJ_LABEL, OBJ_COLOR e OBJ_DEF_H idênticos ao original para os 18", () => {
@@ -377,7 +384,7 @@ test("specs: OBJ_LABEL, OBJ_COLOR e OBJ_DEF_H idênticos ao original para os 18"
     assert.equal(OBJ_COLOR[id], ORIGINAL_OBJ_COLOR[id], id);
   }
   for (const [id, h] of Object.entries(ORIGINAL_OBJ_DEF_H)) assert.equal(OBJ_DEF_H[id], h, id);
-  assert.deepEqual(Object.keys(OBJ_DEF_H).sort(), [...Object.keys(ORIGINAL_OBJ_DEF_H), "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela"].sort());
+  assert.deepEqual(Object.keys(OBJ_DEF_H).sort(), [...Object.keys(ORIGINAL_OBJ_DEF_H), "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao", "caixa-de-correio", "padaria"].sort());
   // formas livres não têm altura padrão (nascem do arrasto)
   assert.equal(OBJ_DEF_H.rect, undefined);
   assert.equal(OBJ_DEF_H.circle, undefined);
@@ -402,17 +409,21 @@ test("specs: OBJ_LABEL, OBJ_COLOR e OBJ_DEF_H idênticos ao original para os 18"
   assert.equal(OBJ_COLOR["caixa-dagua"], "#33507a");
 });
 
-test("specs: SHAPE/PATH/POINT/PROP idênticos ao original (POINT e PROP ganham a tenda no fim; PR 20 acrescenta as 5)", () => {
-  assert.deepEqual(SHAPE_MODES, [...ORIGINAL_SHAPE_MODES, "loja", "sobrado"]);
+test("specs: SHAPE/PATH/POINT/PROP idênticos ao original (POINT e PROP ganham a tenda no fim; PR 20 acrescenta as 5; PR 30 acrescenta as 22)", () => {
+  assert.deepEqual(SHAPE_MODES, [...ORIGINAL_SHAPE_MODES, "loja", "sobrado", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja"]);
   assert.deepEqual(PATH_MODES, ORIGINAL_PATH_MODES);
   assert.deepEqual(POINT_MODES.slice(0, 13), ORIGINAL_POINT_MODES);
-  assert.deepEqual(POINT_MODES, [...ORIGINAL_POINT_MODES, "tent", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
+  assert.deepEqual(POINT_MODES, [...ORIGINAL_POINT_MODES, "tent", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao", "caixa-de-correio", "padaria"]);
   assert.deepEqual(PROP_TYPES.slice(0, 11), ORIGINAL_PROP_TYPES);
-  assert.deepEqual(PROP_TYPES, [...ORIGINAL_PROP_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela"]);
+  assert.deepEqual(PROP_TYPES, [...ORIGINAL_PROP_TYPES, "tent", "loja", "sobrado", "quiosque", "ponto-de-onibus", "caixa-dagua", "armario-duas-portas", "carteira-escolar", "mesa", "janela", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja", "torre-de-vigia", "semaforo", "banco-publico", "lixeira", "orelhao", "hidrante", "barraca-de-rua", "cacamba-de-entulho", "vaso-de-planta", "totem-excentrico", "maquina-desconhecida", "monumento-impossivel", "escultura-absurda", "caixa-de-correio", "padaria"]);
 });
 
 test("specs: VEHICLE_SPEC idêntico ao original", () => {
-  assert.deepEqual(VEHICLE_SPEC, ORIGINAL_VEHICLE_SPEC);
+  // PR 30: VEHICLE_SPEC ganha os 3 veículos novos — os 4
+  // originais continuam byte a byte iguais (ver
+  // tests/entities.test.mjs e tests/pr30-structures.test.mjs
+  // para os novos).
+  for (const [id, spec] of Object.entries(ORIGINAL_VEHICLE_SPEC)) assert.deepEqual(VEHICLE_SPEC[id], spec, id);
 });
 
 test("specs: BUILD_STATUS — select/erase + 18 dicas idênticas; tenda tem dica", () => {
