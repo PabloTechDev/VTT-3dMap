@@ -91,6 +91,12 @@ export const OBJ_DEF_H = Object.fromEntries(
   ALL.filter((d) => d.category !== "forma").map((d) => [d.id, d.height]),
 );
 export const GHOST_TIERS = [20, 40, 60, 80]; // % de transparência (0 = sólido, camada normal)
+// PR 27 (item 5): dentro de um interior, o pai OPACO é renderizado
+// como fantasma neste tier (opacidade 1 - 80/100 = 0,2) para o
+// telhado não ocluir os filhos no depth buffer compartilhado das
+// fill-extrusions — ver `src/entities/drawings.js`. Tem de ser um
+// dos GHOST_TIERS (é o nível mais transparente que existe).
+export const INTERIOR_PARENT_GHOST_TIER = 80;
 export const BUILD_STATUS = {
   select:
     "Selecionar: clique numa estrutura, arraste para mover · Shift/Ctrl + clique soma várias · Shift + arrastar faz caixa · Ctrl+D duplica · R gira · Delete apaga · Espaço + arrastar move a câmera.",

@@ -42,12 +42,23 @@
  * `hooks.visibleDrawings()` quando ela existe — dentro de um
  * interior, só o pai e os filhos; fora, `state.drawings` como
  * antes (ver `src/entities/interiors.js`).
+ *
+ * PR 27 (item 5, causa 1): dentro de um interior, o pai ATIVO
+ * (via `hooks.interiorParent`, o mesmo hook que o `main.js` já
+ * liga para os pins) é roteado para o balde fantasma com
+ * `INTERIOR_PARENT_GHOST_TIER` (opacidade 0,2) — o telhado opaco
+ * ocluiria os filhos no depth buffer compartilhado das
+ * fill-extrusions. As feições são CLONADAS com o tier
+ * sobrescrito (`cloneGhost`): as em cache são compartilhadas e
+ * não podem ser mutadas, senão o pai voltaria fantasma ao sair.
+ * Pai que já é fantasma (`alpha > 0`) mantém o tier que o
+ * mestre escolheu; fora do interior (ou sem o hook), nada muda.
  */
 
 "use strict";
 
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
-import { PROP_TYPES, isVehicle } from "./specs.js";
+import { PROP_TYPES, isVehicle, INTERIOR_PARENT_GHOST_TIER } from "./specs.js";
 import { fcOf, objectFeatures } from "./objects.js";
 import { flattenDrawings } from "./interiors.js";
 
@@ -109,6 +120,13 @@ export function createDrawings({ state, geo, runtime = {}, poleRuntime = new Map
     properties: f.properties,
     geometry: { type: "Polygon", coordinates: [f.geometry.coordinates[0].map((q) => [q[0], q[1]])] },
   });
+  // PR 27: clona uma feição com o `tier` sobrescrito — a geometria
+  // é compartilhada (não é mutada); só `properties` é copiado.
+  const cloneGhost = (f, tier) => ({
+    type: "Feature",
+    properties: { ...f.properties, tier },
+    geometry: f.geometry,
+  });
 
   let drawTimer = 0,
     drawPreview = null;
@@ -145,9 +163,25 @@ export function createDrawings({ state, geo, runtime = {}, poleRuntime = new Map
     // cidade volta sem recalcular as peças.
     const list =
       typeof hooks.visibleDrawings === "function" ? hooks.visibleDrawings() : state.drawings;
+    // PR 27 (item 5, causa 1): o pai do interior ativo, se houver
+    // (`hooks.interiorParent`, ligado no `main.js` — o mesmo hook
+    // que os pins usam). Sem ele, nada muda.
+    const interiorParent = typeof hooks.interiorParent === "function" ? hooks.interiorParent() : null;
+    const interiorParentId = interiorParent ? interiorParent.id : null;
     for (const d of list) {
       if (isVehicle(d)) continue; // veículos vão por refreshCars
       const feats = cachedFeatures(d);
+      if (interiorParentId && d.id === interiorParentId && !d.alpha) {
+        // Pai opaco dentro do interior: TODAS as peças (formas,
+        // props e sway — um pai pode até ser árvore, `canEnter`
+        // só exclui veículos) vão para o balde fantasma, clonadas
+        // com o tier do interior. O cache não é tocado: ao sair,
+        // o próximo refresh roteia o pai para o balde opaco de
+        // novo, sozinho. Pai que já é fantasma cai no ramo de
+        // baixo, com o tier que o mestre escolheu.
+        for (const f of feats) ghost.push(cloneGhost(f, INTERIOR_PARENT_GHOST_TIER));
+        continue;
+      }
       if (d.alpha > 0 && d.type !== "pole") ghost.push(...feats);
       else if (PROP_TYPES.includes(d.type))
         for (const f of feats) (f.properties.sway ? sway : props).push(f.properties.sway ? cloneSway(f) : f);

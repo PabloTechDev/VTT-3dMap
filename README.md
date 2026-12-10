@@ -7,16 +7,17 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 26 — Tokens voltam a se mover (regressão crítica).**
-> O `vehicles.groupMoveBy` lia `hooks.moveTokenToCell` /
-> `hooks.pushHistory`, que o `main.js` nunca fornecia — só o
-> `tests/fakes.mjs` ligava. Com o snap ligado (o padrão), o
-> clique-para-mover e o WASD eram no-ops silenciosos desde o PR 3
-> + PR 7. Três delegações para `boxes.tokens` no `main.js`
-> restauram o movimento; 5 testes novos no nível do app provam a
-> fiação (4 falhavam sem a correção). A transparência/oclusão
-> (item 5) e a logo (item 6) viram os PRs 27 e 28.
-> Ver `docs/PR26.md`, `docs/PR25.md` e `docs/PR1.md` a `docs/PR24.md`.
+> **Estado atual: PR 27 — Transparência/oclusão (item 5).**
+> Dentro de um interior, o pai ativo agora é renderizado como
+> fantasma (80% transparente) para o telhado não esconder os
+> itens de dentro, e o piso do interior desceu para baixo das
+> camadas 3D — antes, um `fill` quase opaco listado depois do 3D
+> cobria pai + filhos como uma "capa invisível". Fora do interior
+> nada muda: a casa continua opaca na cidade, e para ver dentro
+> entra-se nela. O PR 26 (já mergeado) restaurou o movimento dos
+> tokens, regressão crítica anterior. A logo fica para o PR 28.
+> Ver `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md` e
+> `docs/PR1.md` a `docs/PR24.md`.
 
 ## Estrutura
 
@@ -39,7 +40,7 @@ src/
     geojson.js            # máscara, moldura, grade, névoa, cellPolygon (predicado `visible`, PR 22)
     fog.js                # createFog(): névoa de guerra (na visão do jogador, desenha o FOV atual, PR 22)
     wind.js               # luz do mapa, vento (seção 9) — rótulos do estilo base não voltam dentro do interior (PR 23)
-    map.js                # createMapApp(): initMap, chão, prédios (seção 10)
+    map.js                # createMapApp(): initMap, chão, prédios (seção 10) — piso do interior abaixo de drawings-3d (PR 27)
     vision-fog.js         # createVisionFog(): névoa de visão (seção 12d) + FOV dinâmico por horário (PR 19) + `isCellVisibleToPlayers` (PR 22)
     index.js              # barrel do mapa
   camera/
@@ -76,7 +77,7 @@ styles/
       tent.js             # Tenda — prova da arquitetura (PR 14)
       loja.js sobrado.js quiosque.js ponto-de-onibus.js
       caixa-dagua.js      # 5 estruturas novas com geometria própria (PR 20)
-    specs.js              # exports antigos derivados do registro (compat.)
+    specs.js              # exports antigos derivados do registro (compat.) + INTERIOR_PARENT_GHOST_TIER (PR 27)
     objects.js            # sanitizeObject, geometria, objectParts/Features
                           # (chama, palmeira e matos refeitos no PR 20)
                           # (`children` do interior validado aqui, PR 21)
@@ -84,7 +85,7 @@ styles/
     interiors.js          # entrar/sair, filhos, isolamento, piso, FOV (PR 21) + câmera dos jogadores no interior (PR 23)
                           # + filhos acoplados ao pai: `syncAfterMove`, `syncChildrenAbsolute`, `scaleChildrenFromSnapshot` (PR 25)
     poles.js              # luz dos postes, flicker (createPoles) — a `fog-source` agora é escrita via `refreshFog` (PR 22)
-    drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild
+    drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild (pai ativo vira fantasma dentro do interior, PR 27)
     vehicles.js           # carros, passageiros, WASD, fumaça, seleção
     tokens.js             # tokens: marcadores, movimento, alcance, diálogo
     pins.js               # pins editáveis: marcadores, lista, placing (visibilidade pelo FOV atual, PR 22; só dentro da pegada do pai lá dentro, PR 23)
@@ -127,6 +128,7 @@ tests/
   models.test.mjs         # 15 testes Node, sem dependências (PR 20)
   interiors.test.mjs      # 31 testes Node, sem dependências (PR 21)
   interiors-relative.test.mjs  # 31 testes Node, sem dependências (PR 25)
+  interior-occlusion.test.mjs  # 10 testes Node, sem dependências (PR 27)
   token-move-wiring.test.mjs   # 5 testes no nível do app: fiação do movimento (PR 26)
   pr23.test.mjs           # 17 testes Node, sem dependências (PR 23)
   history-undo.test.mjs   # 21 testes Node, sem dependências (PR 24)
@@ -163,6 +165,7 @@ docs/
   PR24.md                 # idem, com o diagnóstico do history/redo (só tokens), o snapshot de desenhos, o Ctrl+Z e o que entra/não entra no histórico (PR 24)
   PR25.md                 # idem, com as coordenadas locais dos filhos, a migração na leitura e a investigação da transparência/oclusão (item 5) com a causa raiz (PR 25)
   PR26.md                 # idem, com o diagnóstico da regressão dos tokens (fiação faltando desde o PR 3 + PR 7) e a correção (PR 26)
+  PR27.md                 # idem, com o pai fantasma dentro do interior e o piso abaixo do 3D, as decisões e a verificação fail-before (PR 27)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
 ```
@@ -170,12 +173,12 @@ docs/
 ## Como rodar os testes
 
 ```sh
-node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/interiors-relative.test.mjs tests/token-move-wiring.test.mjs tests/pr23.test.mjs tests/history-undo.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
+node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/interiors-relative.test.mjs tests/interior-occlusion.test.mjs tests/token-move-wiring.test.mjs tests/pr23.test.mjs tests/history-undo.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs
 ```
 
-673 testes (668 dos PRs 1–25 + 5 novos do PR 26), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
+683 testes (673 dos PRs 1–26 + 10 novos do PR 27), sem dependências, sem build. Requer Node 18+ (ES Modules e `node:test`).
 
-Os testes do PR 26 importam os módulos dos PRs 1 a 25
+Os testes do PR 27 importam os módulos dos PRs 1 a 26
 (`src/config`, `src/core/*`, `src/map/*`, `src/entities/*`,
 `src/ui/*`, `src/camera/*`, `src/phone/*`, `src/online/*`,
 `src/main.js`, `src/portal/*`), que já estão na `main`. Para
