@@ -461,6 +461,11 @@ test("varredura de hooks: todo hook obrigatório lido em src/ tem provedor no ma
     // PR 31 — Frente 3 (portal): a saída dos ocupantes pelo
     // clique fora passa por `hooks.exitPortal` (`vehicles.js`).
     "exitPortal",
+    // PR 40 — movimentação individual: token/chip do jogador,
+    // reconciliação otimista, piloto local e lista da sala.
+    "isMyToken", "onTokenPointerDown", "onChipPointerDown",
+    "onTokenDragEnd", "reconcileLocalMove", "isLocallyDriving",
+    "listRoomPlayers",
   ];
   const { app } = makeAppCtx();
   for (const name of REQUIRED_FUNCTIONS) {

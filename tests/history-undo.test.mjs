@@ -597,9 +597,12 @@ test("e2e: na aba dos jogadores não há bindEvents — Ctrl+Z não existe lá",
   const { app, win } = makeAppCtx({ search: "?view=players&local=1" });
   assert.equal(app.env.playersMode, true);
   app.bootstrapPlayers();
-  // O único keydown da aba é o da câmera (`playersKeys`); o
-  // `handleKeyDown` do mestre (Ctrl+Z) nunca é ligado.
-  assert.deepEqual(win.listeners.keydown, [app.camera.playersKeys]);
+  // Os keydowns da aba são o da câmera (`playersKeys`) e o da
+  // movimentação do personagem (PR 40, WASD/setas — ignora
+  // modificadores); o `handleKeyDown` do mestre (Ctrl+Z)
+  // nunca é ligado.
+  assert.equal(win.listeners.keydown.length, 2);
+  assert.ok(win.listeners.keydown.includes(app.camera.playersKeys));
   assert.doesNotThrow(() =>
     win.fire("keydown", { key: "z", ctrlKey: true, preventDefault() {} }),
   );

@@ -1122,7 +1122,12 @@ export function createBuild({
     win.addEventListener("keyup", (e) => {
       if (e.key === " ") state.spaceHeld = false;
       const dk = driveKeysSet();
-      if (dk) dk.delete(e.key.toLowerCase());
+      if (dk) {
+        // PR 40: driveKeys guarda a tecla normalizada (seta vira WASD).
+        dk.delete(e.key.toLowerCase());
+        const norm = { arrowup: "w", arrowdown: "s", arrowleft: "a", arrowright: "d" }[e.key.toLowerCase()];
+        if (norm) dk.delete(norm);
+      }
     });
     win.addEventListener("blur", () => {
       state.spaceHeld = false;

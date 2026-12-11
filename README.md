@@ -7,15 +7,18 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 39 — Gazeta do mestre (notícia do
-> dia).** Nova seção "Gazeta do mestre" no painel: o mestre
-> cria a notícia do dia (título + conteúdo), ela aparece
-> destacada no topo da Gazeta Bizarra dos jogadores, acima
-> da edição automática de 1–2 notícias (PR 38), e pode ser
-> editada/substituída ou excluída quando ele quiser. Sem nó
-> novo no Firebase (`chats/gazeta_{uidDoMestre}/atual`, regra
-> atual) e sem passo no console; notícia forjada por jogador
-> não vira manchete. Ver `docs/PR39.md`, `docs/PR38.md`,
+> **Estado atual: PR 40 — movimentação individual dos
+> personagens.** O mestre vincula um token a cada jogador da
+> sala (um por jogador, revincular substitui, persiste na
+> campanha); o jogador anda só com o dele (WASD/setas,
+> joystick virtual, arrastar/clicar, respeitando grid e
+> visão), o primeiro a entrar no veículo pilota, passageiro
+> que tenta andar sai, e dirigir é relativo ao veículo
+> (W frente, A esquerda) para jogador e mestre. Intenções em
+> `chats/move_{uid}/intent`, validadas pelo mestre, sem nó
+> novo nem passo no Firebase. Post-semente do Marcelinho
+> removido do InstaGrão. Ver `docs/PR40.md`, `docs/PR39.md`,
+> `docs/PR38.md`,
 > `docs/PR37.md`, `docs/PR36.md`, `docs/PR35.md`,
 > `docs/PR34.md`, `docs/PR33.md`, `docs/PR32.md`,
 > `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`,
@@ -101,11 +104,12 @@ styles/
                           # + modo de edição (`editing`, `isParentLocked`, Esc em 2 níveis, PR 29)
     poles.js              # luz dos postes, flicker (createPoles) — a `fog-source` agora é escrita via `refreshFog` (PR 22; lâmpada soma `zOffset`, PR 29)
     drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild (pai ativo vira fantasma dentro do interior, PR 27; `objSig` inclui `zOffset`, PR 29)
-    vehicles.js           # carros, passageiros, WASD, fumaça, seleção
+    vehicles.js           # carros, passageiros, WASD relativo ao veículo (PR 40), fumaça, seleção
                           # (`refreshCars`/`syncTokenMarkers` ligados no
                           #  `main.js` no PR 28 — sem eles, `cars-source`
                           #  ficava vazia e o token duplicava ao embarcar)
-    tokens.js             # tokens: marcadores, movimento, alcance, diálogo
+    tokens.js             # tokens: marcadores, movimento, alcance, diálogo (+ vínculo com jogador, PR 40)
+    player-move.js        # movimentação do jogador: vínculo, intenções, piloto/passageiro, joystick (PR 40)
     pins.js               # pins editáveis: marcadores, lista, placing (visibilidade pelo FOV atual, PR 22; só dentro da pegada do pai lá dentro, PR 23)
     index.js              # barrel das entidades
   ui/

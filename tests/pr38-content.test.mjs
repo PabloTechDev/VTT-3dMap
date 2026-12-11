@@ -7,7 +7,7 @@
  * - Gazeta Bizarra: só 1 ou 2 notícias por dia, edição
  *   determinística por data (mesma para a mesa inteira) e
  *   virada automática no dia seguinte.
- * - Sementes do InstaGrão: entra o NPC Marcelinho Mete Bala
+ * - Sementes do InstaGrão: (PR 40: o post do Marcelinho saiu)
  *   (roqueiro; o Stand dele, ligado à música, é a ÚNICA
  *   referência a Stand permitida nas sementes), sai a
  *   publicação-semente da Mãe (o contato falso "Mãe" do
@@ -105,11 +105,11 @@ test("PR38 gazeta: mesma edição o dia todo e para a mesa; vira no dia seguinte
 
 const semente = (authorName) => FEED_SEEDS.find((s) => s.authorName === authorName);
 
-test("PR38 sementes: Marcelinho Mete Bala divulga música nova (Stand dele, musical)", () => {
-  const marcelinho = semente("Marcelinho Mete Bala");
-  assert.ok(marcelinho, "post-semente do Marcelinho ausente");
-  assert.match(marcelinho.text, /música nova/i);
-  assert.match(marcelinho.text, /Stand/, "a referência ao Stand do Marcelinho é permitida");
+test("PR40 sementes: post do Marcelinho Mete Bala removido (o mestre cria o dele)", () => {
+  assert.equal(semente("Marcelinho Mete Bala"), undefined);
+  assert.ok(!FEED_SEEDS.some((s) => s.id === "seed:marcelinho"));
+  const posts = aggregateFeed({});
+  assert.ok(!posts.some((p) => p.authorName === "Marcelinho Mete Bala"));
 });
 
 test("PR38 sementes: publicação da Mãe removida do feed; contato do LilZap preservado", () => {
@@ -121,7 +121,7 @@ test("PR38 sementes: publicação da Mãe removida do feed; contato do LilZap pr
   assert.ok(mae.msgs.length > 0);
   // E a agregação do feed (sementes padrão) reflete isso.
   const posts = aggregateFeed({});
-  assert.ok(posts.some((p) => p.seed && p.authorName === "Marcelinho Mete Bala"));
+  assert.ok(posts.some((p) => p.seed && p.authorName === "Delivery do Seu Zé"));
   assert.ok(!posts.some((p) => p.seed && p.authorName === "Mãe"));
 });
 
@@ -140,7 +140,7 @@ test("PR38 sementes: Tio do Pavê engraçado e bizarro, sem Stand; nada de 'ora 
   assert.doesNotMatch(tio.text, /stand/i);
   for (const seed of FEED_SEEDS) {
     assert.doesNotMatch(seed.text, /ora ora ora/i, seed.id);
-    // Fora o Marcelinho, nenhuma semente menciona Stand.
-    if (seed.authorName !== "Marcelinho Mete Bala") assert.doesNotMatch(seed.text, /stand/i, seed.id);
+    // Nenhuma semente menciona Stand (PR 40: Marcelinho saiu).
+    assert.doesNotMatch(seed.text, /stand/i, seed.id);
   }
 });

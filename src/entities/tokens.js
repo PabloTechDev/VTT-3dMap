@@ -76,10 +76,13 @@ import { circlePolygon as circlePolygonTrees } from "../map/trees.js";
 import { getObject as getObjectFromState } from "./objects.js";
 import { isVehicle } from "./specs.js";
 import { createHistory } from "../core/history.js";
+import { assignTokenOwner } from "./player-move.js";
 
 /** Assinatura de um token (para não recriar o marcador à toa). */
 export function tokenSignature(t) {
-  return [t.name, t.stand, t.color, t.size, t.image].join("|");
+  // PR 40: ownerUid entra na assinatura — vincular/desvincular
+  // recria o marcador com a classe `mine` certa no jogador.
+  return [t.name, t.stand, t.color, t.size, t.image, t.ownerUid || ""].join("|");
 }
 
 /** Token selecionado (ou `null`). Pura. */
@@ -364,6 +367,16 @@ export function createTokens({
     figure.appendChild(fogEl);
     el.append(label, figure, base);
 
+    // PR 40: o próprio token do jogador é arrastável na visão
+    // dele (pointer events delegados ao player-move no main.js);
+    // os demais continuam sem gesto de movimento.
+    if (typeof hooks.isMyToken === "function" && hooks.isMyToken(token.id)) {
+      el.classList.add("mine");
+      el.title = `${token.name} · seu personagem — arraste para andar`;
+    }
+    el.addEventListener("pointerdown", (e) => {
+      if (typeof hooks.onTokenPointerDown === "function") hooks.onTokenPointerDown(token.id, e);
+    });
     // MapLibre mantém marcadores HTML virados para a tela (billboard) por padrão.
     el.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -402,7 +415,10 @@ export function createTokens({
         const el = createTokenElement(token);
         const marker = createMarker(el, {
           anchor: "bottom",
-          draggable: !state.snapToGrid,
+          // PR 40: na visão do jogador só o token dele arrasta
+          // pelo marcador (snap desligado); com snap, o arrasto
+          // é por pointer events no elemento (player-move).
+          draggable: !state.snapToGrid && (state.viewMode !== "player" || (typeof hooks.isMyToken === "function" && hooks.isMyToken(token.id))),
         });
         if (!marker) continue;
         marker.setLngLat(target);
@@ -417,6 +433,13 @@ export function createTokens({
         marker.on("dragend", () => {
           if (state.snapToGrid) return;
           const p = marker.getLngLat();
+          // PR 40: arrasto do jogador vira intenção para o
+          // mestre validar — nunca escreve o estado direto.
+          if (state.viewMode === "player" && typeof hooks.onTokenDragEnd === "function") {
+            if (hooks.onTokenDragEnd(token.id, { lng: p.lng, lat: p.lat })) return;
+            marker.setLngLat(tokenPos(token));
+            return;
+          }
           token.freeCoords = geo.clampLngLat(p.lng, p.lat);
           const cell = geo.lngLatToCell(p.lng, p.lat);
           if (cell) {
@@ -437,7 +460,8 @@ export function createTokens({
         entry.marker.setLngLat(target);
       }
       entry.el.classList.toggle("selected", isTokenSelected(token.id));
-      entry.marker.setDraggable(!state.snapToGrid);
+      entry.el.classList.toggle("mine", typeof hooks.isMyToken === "function" && hooks.isMyToken(token.id));
+      entry.marker.setDraggable(!state.snapToGrid && (state.viewMode !== "player" || (typeof hooks.isMyToken === "function" && hooks.isMyToken(token.id))));
     }
 
     updateTokenVisibility();
@@ -675,6 +699,31 @@ export function createTokens({
     setVal("tk-range", token ? token.range : 50);
     setVal("tk-vision", token ? token.vision : 3);
     setChecked("tk-initiative", token ? token.initiative !== false : true);
+    // PR 40: jogadores da sala para vincular (hooks.listRoomPlayers,
+    // ligado no main.js a partir do cloud.players). O dono atual
+    // aparece mesmo offline/fora da sala — vínculo não some sozinho.
+    const ownerSel = getEl("tk-owner");
+    if (ownerSel && doc) {
+      const players = typeof hooks.listRoomPlayers === "function" ? hooks.listRoomPlayers() : [];
+      ownerSel.innerHTML = "";
+      const addOpt = (value, label) => {
+        const o = doc.createElement("option");
+        o.value = value;
+        o.textContent = label;
+        ownerSel.appendChild(o);
+      };
+      addOpt("", "Ninguém (só o mestre move)");
+      const seen = new Set();
+      for (const p of players) {
+        if (!p || !p.uid || seen.has(p.uid)) continue;
+        seen.add(p.uid);
+        addOpt(p.uid, `${p.name || "Jogador"}${p.online ? "" : " (offline)"}`);
+      }
+      if (token && token.ownerUid && !seen.has(token.ownerUid)) {
+        addOpt(token.ownerUid, "Jogador vinculado (fora da sala agora)");
+      }
+      ownerSel.value = token && token.ownerUid ? token.ownerUid : "";
+    }
     setVal("tk-url", token && /^https?:/i.test(token.image) ? token.image : "");
     setVal("tk-file", "");
     setTokenPreview(runtime.tokenDraft.image);
@@ -734,6 +783,9 @@ export function createTokens({
       state.selectedTokenId = token.id;
     }
 
+    // PR 40: vínculo token↔jogador (um por jogador; revincular
+    // substitui o anterior na hora). Viaja no save/broadcast.
+    assignTokenOwner(state, token.id, val("tk-owner") || null);
     if (token.type === "player" && token.vision > 0)
       applyFog(token.col, token.row, effVis(token), 1);
     const dlg = getEl("dlg-token");

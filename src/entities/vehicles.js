@@ -59,6 +59,7 @@ import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
 import { tokenPosition, effVision } from "../core/geo.js";
 import { applyFogCircle as applyFogCirclePure } from "../map/fog.js";
 import { VEHICLE_SPEC, isVehicle } from "./specs.js";
+import { relativeDriveVector, vehicleDriver } from "./player-move.js";
 import {
   getObject, fcOf, objectFeatures, vehicleBeams, tickFire, localToLngLat as localToLngLatFn,
 } from "./objects.js";
@@ -66,9 +67,14 @@ import {
 export const SMOKE_LIFE = 1700; // ms
 export const SMOKE_MAX = 40; // total na cena, para não pesar
 export const SPIRAL = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [-2, 0], [0, 2], [0, -2]];
+// PR 40: as teclas de direção continuam as mesmas, mas o
+// significado mudou — W/S/A/D são RELATIVOS ao veículo
+// (frente/ré/esquerda/direita dele), não ao mapa. O vetor sai
+// de `relativeDriveVector` (player-move.js); aqui fica só o
+// conjunto de teclas aceitas (setas valem como WASD).
 export const DRIVE_KEYS = {
-  w: [0, 1], arrowup: [0, 1], s: [0, -1], arrowdown: [0, -1],
-  a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0],
+  w: "w", arrowup: "w", s: "s", arrowdown: "s",
+  a: "a", arrowleft: "a", d: "d", arrowright: "d",
 };
 
 export const mixHex = (a, b, t) => {
@@ -106,7 +112,7 @@ export function emitSmoke(obj, now, puffs, mode = "rear", randomFn = Math.random
 
 /** Assinatura de um badge de passageiros (para não recriar o DOM à toa). */
 export function carBadgeSig(pass, isTokenSelected, photo) {
-  return pass.map((t) => `${t.id}:${t.color}:${t.name}:${isTokenSelected(t.id) ? 1 : 0}:${photo && validImage(t.image) ? t.image.length : 0}`).join("|");
+  return pass.map((t) => `${t.id}:${t.color}:${t.name}:${t.ownerUid || ""}:${isTokenSelected(t.id) ? 1 : 0}:${photo && validImage(t.image) ? t.image.length : 0}`).join("|");
 }
 
 export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map(), fog = null, poles = null, hooks = {} } = {}) {
@@ -144,6 +150,12 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
   let driveRAF = 0, driveLast = 0, driveRender = 0, driveEmit = 0, driveCell = "", driveDirty = false;
   let smokeHad = false;
   let faultyWarn = 0;
+  // PR 40: sessões de direção dos pilotos (jogadores), por
+  // veículo — { keys:Set, source:uid, lastSeen }. A direção do
+  // mestre continua no `driveKeys` de sempre (veículo
+  // selecionado) e vence a do piloto no mesmo veículo.
+  const remoteDrive = new Map();
+  let boardCounter = Date.now();
   let boxSel = null;
   const fire = { had: false };
 
@@ -356,11 +368,11 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
   }
 
   // ---------- entrar e sair do carro ----------
-  function boardCar(tokens, car) {
+  function boardCar(tokens, car, opts = {}) {
     const spec = VEHICLE_SPEC[car.type];
     const free = spec.cap - carPassengers(car).length;
     if (free <= 0) {
-      notify(`${spec.label}: lotação máxima de ${spec.cap}.`, "warn");
+      if (!opts.quiet) notify(`${spec.label}: lotação máxima de ${spec.cap}.`, "warn");
       return;
     }
     const going = tokens.filter((t) => !t.inCar).slice(0, free);
@@ -370,20 +382,37 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
       t.freeCoords = null;
       t.col = cell.col;
       t.row = cell.row;
+      // PR 40: ordem de entrada — o primeiro jogador vinculado
+      // a entrar é o piloto (`vehicleDriver`, player-move.js).
+      t.boardedAt = ++boardCounter;
     });
-    state.selectedTokenId = null;
-    state.selectedTokenIds = [];
+    if (!opts.keepSelection) {
+      state.selectedTokenId = null;
+      state.selectedTokenIds = [];
+      if (typeof hooks.selectObject === "function") hooks.selectObject(car.id);
+    }
     if (typeof hooks.syncTokenMarkers === "function") hooks.syncTokenMarkers();
     syncCarBadges();
-    if (typeof hooks.selectObject === "function") hooks.selectObject(car.id);
     persistState();
     drawMinimap();
-    const msg = `${going.length} ${spec.em} · WASD conduz · selecione um passageiro e clique fora para sair.`;
-    setStatus(msg);
-    notify(msg, "ok");
+    if (!opts.quiet) {
+      const msg = `${going.length} ${spec.em} · WASD conduz · selecione um passageiro e clique fora para sair.`;
+      setStatus(msg);
+      notify(msg, "ok");
+    }
   }
 
-  function exitCar(tokens, cell, lngLat) {
+  function exitCar(tokens, cell, lngLat, opts = {}) {
+    // PR 40: se o piloto sai, a sessão de direção dele morre
+    // junto — o controle passa para o próximo ocupante
+    // vinculado (ou fica livre) sem o carro andar sozinho.
+    for (const t of tokens) {
+      if (t.inCar) {
+        const car = getObjectHere(t.inCar);
+        const driver = vehicleDriver(state, car);
+        if (driver && driver.id === t.id) remoteDrive.delete(t.inCar);
+      }
+    }
     const used = new Set();
     tokens.forEach((t, i) => {
       let c = geo.clampCell(cell.col, cell.row);
@@ -398,6 +427,7 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
         }
       }
       t.inCar = null;
+      t.boardedAt = null;
       t.col = c.col;
       t.row = c.row;
       t.freeCoords = state.snapToGrid ? null : i === 0 ? geo.clampLngLat(lngLat.lng, lngLat.lat) : geo.cellToCenter(c.col, c.row);
@@ -410,7 +440,9 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     syncCarBadges();
     persistState();
     drawMinimap();
-    notify(tokens.length > 1 ? `${tokens.length} saíram do veículo.` : `${tokens[0].name} saiu do veículo.`, "ok");
+    if (!opts.quiet) {
+      notify(tokens.length > 1 ? `${tokens.length} saíram do veículo.` : `${tokens[0].name} saiu do veículo.`, "ok");
+    }
   }
 
   function releasePassengers(car) {
@@ -448,20 +480,34 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
         const createBadgeMarker = hooks.createBadgeMarker || null;
         let marker = null;
         let el = null;
-        if (createBadgeMarker && typeof document !== "undefined") {
-          el = document.createElement("div");
-          el.className = "car-badge";
-          marker = createBadgeMarker(car, el);
-        } else if (typeof document !== "undefined" && typeof maplibregl !== "undefined") {
-          el = document.createElement("div");
-          el.className = "car-badge";
+        // PR 40: os gestos da fichinha valem nos dois caminhos
+        // de criação — clique seleciona (mestre) e arrastar a
+        // PRÓPRIA fichinha para fora sai do veículo (jogador,
+        // via `hooks.onChipPointerDown` ligado no main.js).
+        const bindBadgeEl = (el) => {
           el.addEventListener("mousedown", (ev) => ev.stopPropagation());
+          el.addEventListener("pointerdown", (ev) => {
+            const chip = ev.target && typeof ev.target.closest === "function" ? ev.target.closest("[data-tk]") : null;
+            if (chip && typeof hooks.onChipPointerDown === "function") {
+              if (hooks.onChipPointerDown(chip.dataset.tk, ev)) ev.stopPropagation();
+            }
+          });
           el.addEventListener("click", (ev) => {
             ev.stopPropagation();
             runtime.lastMarkerClickTime = nowFn();
             const chip = ev.target.closest("[data-tk]");
             if (chip && typeof hooks.selectToken === "function") hooks.selectToken(chip.dataset.tk, ev.shiftKey || ev.ctrlKey || ev.metaKey);
           });
+        };
+        if (createBadgeMarker && typeof document !== "undefined") {
+          el = document.createElement("div");
+          el.className = "car-badge";
+          bindBadgeEl(el);
+          marker = createBadgeMarker(car, el);
+        } else if (typeof document !== "undefined" && typeof maplibregl !== "undefined") {
+          el = document.createElement("div");
+          el.className = "car-badge";
+          bindBadgeEl(el);
           marker = new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -16] })
             .setLngLat([car.cx, car.cy])
             .addTo(map);
@@ -476,7 +522,8 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
           b.el.innerHTML = pass
             .map((t) => {
               const img = photo && validImage(t.image);
-              return `<button type="button" class="cb-chip${img ? " has-img" : ""}${isTokenSelected(t.id) ? " selected" : ""}" data-tk="${escapeHTML(t.id)}" style="--c:${t.color}" title="${escapeHTML(t.name)}: clique para selecionar, depois clique fora do veículo para sair">${img ? "" : escapeHTML(initials(t.name))}</button>`;
+              const mine = typeof hooks.isMyToken === "function" && hooks.isMyToken(t.id);
+              return `<button type="button" class="cb-chip${img ? " has-img" : ""}${isTokenSelected(t.id) ? " selected" : ""}${mine ? " mine" : ""}" data-tk="${escapeHTML(t.id)}" style="--c:${t.color}" title="${escapeHTML(t.name)}${mine ? ": arraste para fora do veículo para sair" : ": clique para selecionar, depois clique fora do veículo para sair"}">${img ? "" : escapeHTML(initials(t.name))}</button>`;
             })
             .join("");
           if (photo)
@@ -495,10 +542,29 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
       }
   }
 
-  // ---------- dirigir com WASD ----------
+  // ---------- dirigir (PR 40: direção relativa ao veículo) ----------
+  // W avança para onde a frente aponta, S recua, A desloca
+  // para a esquerda do veículo, D para a direita — para o
+  // piloto (jogador) e para o mestre. Antes o WASD era
+  // relativo ao mapa e o veículo virava em direção à tecla;
+  // agora a orientação não muda ao dirigir, o veículo desliza
+  // na direção pedida em relação a ela (`relativeDriveVector`).
+  // Sessões: a do mestre é o `driveKeys` de sempre sobre o
+  // veículo selecionado; as dos pilotos vivem em `remoteDrive`
+  // (uma por veículo, com expiração sem heartbeat). No mesmo
+  // veículo, o mestre vence o piloto.
+  const REMOTE_DRIVE_TTL_MS = 1500;
+
+  function ensureDriveLoop() {
+    if (!driveRAF) {
+      driveLast = nowFn();
+      driveRAF = raf(driveLoop);
+    }
+  }
+
   function driveKey(e) {
-    const k = e.key.toLowerCase();
-    if (!DRIVE_KEYS[k] || !selectedCar()) return false;
+    const k = DRIVE_KEYS[e.key.toLowerCase()];
+    if (!k || !selectedCar()) return false;
     if (typeof e.preventDefault === "function") e.preventDefault();
     const veh = selectedCar();
     if (veh.faulty) {
@@ -509,13 +575,36 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
       }
       return true;
     }
+    // O mestre assume: a sessão do piloto deste veículo morre.
+    remoteDrive.delete(veh.id);
     driveKeys.add(k);
-    if (!driveRAF) {
-      driveLast = nowFn();
-      driveRAF = raf(driveLoop);
-    }
+    ensureDriveLoop();
     return true;
   }
+
+  /**
+   * Sessão de direção de um piloto (intenção validada em
+   * player-move.js, ou direção otimista no aparelho dele).
+   * `keys` vazio encerra. Devolve false se o mestre está
+   * dirigindo este veículo agora.
+   */
+  function setDriveKeys(carId, keys, opts = {}) {
+    const clean = [...new Set((keys || []).filter((k) => ["w", "a", "s", "d"].includes(k)))];
+    if (!clean.length) {
+      remoteDrive.delete(carId);
+      return true;
+    }
+    const gmCar = driveKeys.size ? selectedCar() : null;
+    if (gmCar && gmCar.id === carId) return false;
+    remoteDrive.set(carId, { keys: new Set(clean), source: opts.source || null, lastSeen: nowFn() });
+    ensureDriveLoop();
+    return true;
+  }
+
+  function clearDriveSession(carId) {
+    remoteDrive.delete(carId);
+  }
+
   function stopDrive() {
     if (driveRAF) caf(driveRAF);
     driveRAF = 0;
@@ -531,75 +620,84 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
       persistState();
     }
   }
+
+  function driveOneCar(car, keys, dt, now) {
+    const spec = VEHICLE_SPEC[car.type];
+    const [dx, dy] = relativeDriveVector(car.rot, keys);
+    if (!dx && !dy) return false;
+    const dist = spec.speed * dt;
+    const [lng, lat] = geo.clampLngLat(
+      car.cx + (dx * dist) / METERS_PER_DEG_LON,
+      car.cy + (dy * dist) / METERS_PER_DEG_LAT,
+    );
+    car.cx = lng;
+    car.cy = lat;
+    driveDirty = true;
+    if (now - driveEmit > 150) {
+      driveEmit = now;
+      emitSmoke(car, now, puffs, "rear", randomFn);
+    }
+    const cell = geo.lngLatToCell(lng, lat);
+    const key = `${car.id}:${cell ? `${cell.col},${cell.row}` : ""}`;
+    if (key !== driveCell) {
+      driveCell = key;
+      let fogChanged = false;
+      for (const t of carPassengers(car)) {
+        if (cell) {
+          t.col = cell.col;
+          t.row = cell.row;
+        }
+        if (t.type === "player" && t.vision > 0 && applyFog(t.col, t.row, effVision(t, state.lightPreset), 1)) fogChanged = true;
+      }
+      if (fogChanged) refreshFog();
+      updatePoleLighting();
+      drawMinimap();
+      if (typeof hooks.broadcastStateSoon === "function") hooks.broadcastStateSoon();
+    }
+    return true;
+  }
+
   /**
-   * Um frame da direção. Devolve `true` se deve continuar (há
-   * teclas e carro válido) e `false` se deve parar. `driveLoop()`
-   * só agenda o próximo frame — os testes chamam `driveStep()`
+   * Um frame da direção (mestre + pilotos). Devolve `true` se
+   * deve continuar e `false` se deve parar. `driveLoop()` só
+   * agenda o próximo frame — os testes chamam `driveStep()`
    * direto, com relógio falso.
    */
   function driveStep(now) {
-    const car = selectedCar();
-    if (!car || !driveKeys.size || car.faulty) {
+    const dt = clamp((now - driveLast) / 1000, 0, 0.05);
+    driveLast = now;
+    const active = [];
+    const gmCar = driveKeys.size ? selectedCar() : null;
+    if (gmCar && !gmCar.faulty) active.push({ car: gmCar, keys: driveKeys });
+    for (const [carId, session] of [...remoteDrive]) {
+      if (now - session.lastSeen > REMOTE_DRIVE_TTL_MS) {
+        remoteDrive.delete(carId); // piloto sumiu sem soltar: não anda sozinho
+        continue;
+      }
+      if (gmCar && gmCar.id === carId) continue; // mestre vence
+      const car = getObjectHere(carId);
+      if (!isVehicle(car) || car.faulty || !session.keys.size) {
+        remoteDrive.delete(carId);
+        continue;
+      }
+      active.push({ car, keys: session.keys });
+    }
+    if (!active.length) {
       stopDrive();
       return false;
     }
-    const spec = VEHICLE_SPEC[car.type];
-    const dt = clamp((now - driveLast) / 1000, 0, 0.05);
-    driveLast = now;
-    let dx = 0, dy = 0;
-    for (const k of driveKeys) {
-      const v = DRIVE_KEYS[k];
-      if (v) {
-        dx += v[0];
-        dy += v[1];
-      }
-    }
-    if (dx || dy) {
-      const target = Math.atan2(dy, dx);
-      const diff = Math.atan2(Math.sin(target - car.rot), Math.cos(target - car.rot));
-      const step = spec.turn * dt;
-      const dist = spec.speed * dt * Math.max(0, Math.cos(diff));
-      car.rot += clamp(diff, -step, step);
-      car.rot = Math.atan2(Math.sin(car.rot), Math.cos(car.rot));
-      const [lng, lat] = geo.clampLngLat(
-        car.cx + (Math.cos(car.rot) * dist) / METERS_PER_DEG_LON,
-        car.cy + (Math.sin(car.rot) * dist) / METERS_PER_DEG_LAT,
-      );
-      car.cx = lng;
-      car.cy = lat;
-      driveDirty = true;
-      if (dist > 0 && now - driveEmit > 150) {
-        driveEmit = now;
-        emitSmoke(car, now, puffs, "rear", randomFn);
-      }
-      const cell = geo.lngLatToCell(lng, lat);
-      const key = cell ? `${cell.col},${cell.row}` : "";
-      if (key !== driveCell) {
-        driveCell = key;
-        const pass = carPassengers(car);
-        let fogChanged = false;
-        for (const t of pass) {
-          if (cell) {
-            t.col = cell.col;
-            t.row = cell.row;
-          }
-          if (t.type === "player" && t.vision > 0 && applyFog(t.col, t.row, effVision(t, state.lightPreset), 1)) fogChanged = true;
-        }
-        if (fogChanged) refreshFog();
-        updatePoleLighting();
-        drawMinimap();
-        if (typeof hooks.broadcastStateSoon === "function") hooks.broadcastStateSoon(); // névoa e luz dos postes para a aba dos jogadores
-      }
-    }
+    for (const { car, keys } of active) driveOneCar(car, keys, dt, now);
     if (now - driveRender > 33) {
       driveRender = now;
-      if (typeof hooks.sendCars === "function") hooks.sendCars(car);
+      for (const { car } of active) {
+        if (typeof hooks.sendCars === "function") hooks.sendCars(car);
+        const b = carBadges.get(car.id);
+        if (b) b.marker.setLngLat([car.cx, car.cy]);
+      }
       if (typeof hooks.drawVisionFogSoon === "function") hooks.drawVisionFogSoon();
       refreshCars();
       if (typeof hooks.refreshSelectionOutline === "function") hooks.refreshSelectionOutline();
       if (typeof hooks.positionWheel === "function") hooks.positionWheel();
-      const b = carBadges.get(car.id);
-      if (b) b.marker.setLngLat([car.cx, car.cy]);
     }
     return true;
   }
@@ -621,9 +719,11 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     if (zoom >= 15.5 && map && typeof map.getBounds === "function") {
       const b = map.getBounds();
       const driving = driveKeys.size ? selectedCar() : null;
+      const drivingIds = new Set(remoteDrive.keys());
+      if (driving) drivingIds.add(driving.id);
       for (const car of state.drawings) {
         const veh = isVehicle(car);
-        if ((!veh && car.type !== "campfire") || car === driving) continue;
+        if ((!veh && car.type !== "campfire") || drivingIds.has(car.id)) continue;
         if (veh && VEHICLE_SPEC[car.type].smoke === false) continue;
         const every = car.type === "campfire" ? 260 : car.faulty ? 320 : 1100;
         if (now - (lastPuff.get(car.id) || 0) < every) continue;
@@ -682,6 +782,8 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     onCarClicked,
     syncCarBadges,
     driveKey,
+    setDriveKeys,
+    clearDriveSession,
     stopDrive,
     driveStep,
     driveLoop,
@@ -690,6 +792,7 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     // Introspecção para testes (não faz parte da API do mapa).
     _debug: {
       get driveKeys() { return driveKeys; },
+      get remoteDrive() { return remoteDrive; },
       get carBadges() { return carBadges; },
       get lastPuff() { return lastPuff; },
       get puffs() { return puffs; },

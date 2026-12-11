@@ -139,6 +139,7 @@ import { createInteriors, canEnter as canEnterInterior } from "./entities/interi
 import { createVehicles } from "./entities/vehicles.js";
 import { createPortal } from "./entities/portal.js";
 import { createTokens } from "./entities/tokens.js";
+import { createPlayerMove } from "./entities/player-move.js";
 import { createPins } from "./entities/pins.js";
 import { createGizmo } from "./ui/gizmo.js";
 import { createBuild } from "./ui/build.js";
@@ -394,6 +395,34 @@ export function createApp(ctx = {}) {
     exitPortal: (tokens, cell, lngLat) => {
       if (boxes.portal) return boxes.portal.exitPortal(tokens, cell, lngLat);
     },
+    // PR 40 — movimentação individual: quem é o token do
+    // jogador desta aba, arrastar token/fichinha, reconciliação
+    // otimista e jogadores da sala para o diálogo de token.
+    isMyToken: (id) => (boxes.movement ? boxes.movement.isMyToken(id) : false),
+    onTokenPointerDown: (id, e) => (boxes.movement ? boxes.movement.beginDrag(id, e, false) : false),
+    onChipPointerDown: (id, e) => (boxes.movement ? boxes.movement.beginDrag(id, e, true) : false),
+    onTokenDragEnd: (id, lngLat) => {
+      if (!boxes.movement || !boxes.movement.isMyToken(id)) return false;
+      const cell = geo.lngLatToCell(lngLat.lng, lngLat.lat);
+      if (!cell) return false;
+      const t = boxes.movement.myToken();
+      return boxes.movement.sendIntent(t && (t.inCar || t.inPortal) ? "exit" : "drag", {
+        col: cell.col, row: cell.row, lng: lngLat.lng, lat: lngLat.lat,
+      });
+    },
+    reconcileLocalMove: (payload) => {
+      if (boxes.movement) boxes.movement.reconcilePayload(payload);
+    },
+    isLocallyDriving: (carId) => (boxes.movement ? boxes.movement.isLocallyDriving(carId) : false),
+    listRoomPlayers: () => {
+      const c = boxes.cloud;
+      if (!c || !c.players) return [];
+      return Object.entries(c.players).map(([uid, p]) => ({
+        uid,
+        name: (p && p.name) || "Jogador",
+        online: !!(p && p.online),
+      }));
+    },
     persistState: () => {
       if (boxes.store) boxes.store.persistState();
     },
@@ -608,6 +637,13 @@ export function createApp(ctx = {}) {
   const pins = createPins({ state, geo, region, runtime, hooks });
   boxes.pins = pins;
 
+  // PR 40: movimentação individual dos personagens. Lê
+  // vehicles/tokens/cloud de `boxes` na hora da chamada (o
+  // cloud só nasce no fim); o sync e o cloud leem
+  // `deps.movement` do mesmo jeito.
+  const movement = createPlayerMove({ state, geo, runtime, env, hooks, deps: boxes });
+  boxes.movement = movement;
+
   const gizmo = createGizmo({ state, geo, runtime, drawings, poles, store, hooks });
   boxes.gizmo = gizmo;
 
@@ -704,6 +740,7 @@ export function createApp(ctx = {}) {
     setIntervalFn(vehicles.tickSmoke, 100);
     setIntervalFn(portal.tickPortal, 100);
     mapApp.initMap();
+    movement.bindPlayerControls(); // PR 40 — WASD/setas/joystick/arrastar do próprio token
     hooks.initPhone(); // 12c — celular real desde o PR 8
     if (env.playersOnline) hooks.cloudPlayerBoot(); // 12e — cloud real desde o PR 10
     else if (runtime.syncChan) {
@@ -767,6 +804,7 @@ export function createApp(ctx = {}) {
     vehicles,
     portal,
     tokens,
+    movement,
     pins,
     gizmo,
     build,
