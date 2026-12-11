@@ -114,7 +114,7 @@ test("setObjHover: escreve na fonte, vermelho no erase, limpa com null", () => {
   const src = map.sources.get("obj-hover-source");
   assert.ok(src.sets >= 1);
   assert.equal(src.data.type, "FeatureCollection");
-  assert.equal(map.paint["obj-hover-line"]["line-color"], "#a78bfa");
+  assert.equal(map.paint["obj-hover-line"]["line-color"], "#000000");
   assert.equal(gizmo._debug.hoverKey, "a|select");
   gizmo.setObjHover(state.drawings[0], "select"); // mesma chave: não reescreve
   assert.equal(src.sets, 1);

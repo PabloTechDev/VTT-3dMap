@@ -183,7 +183,9 @@ test("bootstrapPlayers: modo jogador, sem gravar o save, com hello e chase", () 
   assert.equal(app.state.viewMode, "player");
   assert.equal(doc.body.classList.contains("players-only"), true);
   assert.equal(doc.body.classList.contains("sb-open"), false);
-  assert.equal(doc.title, "JoJo VTT — Visão dos jogadores");
+  // PR 34: tema aplicado no boot do jogador (escuro por padrão).
+  assert.equal(doc.body.classList.contains("dark-mode"), true);
+  assert.equal(doc.title, "Xandre — Visão dos jogadores");
   assert.deepEqual(intervals.map((i) => i.ms), [120, 70, 100, 100, 20000]); // vento, postes, fumaça, portal + relógio do celular (PR 8)
   assert.ok(app.runtime.map);
   // Celular real (12c, PR 8): o initPhone de verdade rodou —
@@ -254,7 +256,7 @@ test("bootstrap delega para bootstrapPlayers quando é a aba dos jogadores", () 
   const { app, doc } = makeAppCtx({ search: "?view=players&local=1" });
   app.bootstrap();
   assert.equal(app.state.viewMode, "player");
-  assert.equal(doc.title, "JoJo VTT — Visão dos jogadores");
+  assert.equal(doc.title, "Xandre — Visão dos jogadores");
 });
 
 // ---------------------------------------------------------------------------

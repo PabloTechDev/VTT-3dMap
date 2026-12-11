@@ -684,9 +684,16 @@ export function createApp(ctx = {}) {
     if (doc) {
       doc.body.classList.remove("sb-open");
       doc.body.classList.add("players-only");
-      doc.title = "JoJo VTT — Visão dos jogadores";
+      doc.title = "Xandre — Visão dos jogadores";
     }
     store.loadInitialState();
+    // PR 34: a sala dos jogadores segue o mesmo tema da
+    // interface (dark-mode / "Interface clara") — sem isto a
+    // tela de entrada nascia sempre escura, ignorando o ajuste.
+    // O sb-open que applySidebarUI religa pelo estado sai de
+    // novo: aqui não há sidebar (nem scrim do drawer no mobile).
+    chrome.applySidebarUI();
+    if (doc && doc.body) doc.body.classList.remove("sb-open");
     state.viewMode = "player";
     state.selectedTokenId = null;
     state.selectedTokenIds = [];

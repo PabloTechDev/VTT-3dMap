@@ -163,18 +163,18 @@ test("applyLayersUI: sincroniza os checkboxes e a visibilidade das camadas no ma
   assert.equal(ctx.map.layout["grid-lines"].visibility, "none");
 });
 
-test("applySidebarUI: alterna sb-open e sidebar-light no body", () => {
+test("applySidebarUI: alterna sb-open e dark-mode no body (PR 34)", () => {
   const ctx = makeCtx();
   ctx.state.sidebarOpen = true;
   ctx.state.lightSidebar = true;
   ctx.chrome.applySidebarUI();
   assert.equal(ctx.doc.body.classList.contains("sb-open"), true);
-  assert.equal(ctx.doc.body.classList.contains("sidebar-light"), true);
+  assert.equal(ctx.doc.body.classList.contains("dark-mode"), false);
   ctx.state.sidebarOpen = false;
   ctx.state.lightSidebar = false;
   ctx.chrome.applySidebarUI();
   assert.equal(ctx.doc.body.classList.contains("sb-open"), false);
-  assert.equal(ctx.doc.body.classList.contains("sidebar-light"), false);
+  assert.equal(ctx.doc.body.classList.contains("dark-mode"), true);
 });
 
 // ---------------------------------------------------------------------------

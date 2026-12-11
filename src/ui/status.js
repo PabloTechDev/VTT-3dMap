@@ -10,7 +10,12 @@
  * PR 15 (Frente B): `applySidebarUI` marca `js-map-ready` no body —
  * o CSS usa a marca para não deixar a sidebar cobrir o mapa no
  * primeiro paint do celular (ver o bloco PR 15 no `mapa3d.css`).
- * Nada mais muda: o toggle e o estado continuam os mesmos.
+ *
+ * PR 34: o tema da interface usa a MESMA classe do portal,
+ * `body.dark-mode` (valores em `styles/tokens.css`). O mapa
+ * nasce escuro (HTML) e o ajuste existente `state.lightSidebar`
+ * ("Interface clara") remove a classe, clareando todo o cromo —
+ * antes ele só clareava a sidebar, com paleta própria.
  *
  * A factory chama-se `createChrome` (é o "cromo" da janela: linha
  * de status, ferramentas, modo de visão, camadas e sidebar) e
@@ -243,7 +248,7 @@ export function createChrome({
     if (body.classList && typeof body.classList.add === "function")
       body.classList.add("js-map-ready");
     body.classList.toggle("sb-open", state.sidebarOpen);
-    body.classList.toggle("sidebar-light", state.lightSidebar);
+    body.classList.toggle("dark-mode", !state.lightSidebar);
   }
 
   return {

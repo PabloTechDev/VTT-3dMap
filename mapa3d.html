@@ -4,19 +4,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>JoJo VTT — Fontes do Ipiranga</title>
+  <title>Xandre — Fontes do Ipiranga</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Oswald:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
 
+  <!-- PR 34: tokens compartilhados com o portal (fonte única de
+       verdade da identidade preto e branco) antes do CSS do mapa. -->
+  <link rel="stylesheet" href="styles/tokens.css" />
   <link rel="stylesheet" href="mapa3d.css" />
 </head>
 
-<body class="sb-open">
+<body class="sb-open dark-mode">
 
   <!-- Ícones (sprite SVG) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -375,7 +378,7 @@
   <aside id="sidebar" aria-label="Painel do mestre">
     <div class="sb-head">
       <div>
-        <h1 class="sb-title">JoJo VTT<small>ゴゴゴ</small></h1>
+        <h1 class="brand-logo sb-brand"><img src="assets/logo.svg" alt="Xandre" draggable="false"></h1>
         <p class="sb-sub">Fontes do Ipiranga · grid de 15 m</p>
         <a class="sb-back" href="index.html">← Voltar ao painel</a>
       </div>
@@ -632,7 +635,7 @@
         <div class="acc-body">
           <button id="btn-toggle-tracker" class="btn btn-block" type="button">Abrir rastreador de iniciativa</button>
           <div class="row"><button id="btn-undo" class="btn" type="button">Desfazer</button><button id="btn-redo" class="btn" type="button">Refazer</button></div>
-          <label class="check"><span>Sidebar clara</span><input id="chk-light-sidebar" type="checkbox" /></label>
+          <label class="check"><span>Interface clara</span><input id="chk-light-sidebar" type="checkbox" /></label>
           <p class="hint">Histórico guarda as últimas 20 ações — movimentos de tokens e estruturas (criar, mover, apagar, girar, redimensionar). Ctrl+Z desfaz, Ctrl+Shift+Z refaz.</p>
         </div>
       </details>
@@ -962,6 +965,9 @@
     </form>
   </dialog>
 
+  <!-- PR 34: selo da marca na sala dos jogadores (só ?view=players) -->
+  <div id="player-brand" class="brand-logo" aria-hidden="true"><img src="assets/logo.svg" alt="Xandre" draggable="false"></div>
+
   <!-- Celular dos jogadores (só aparece em ?view=players) -->
   <button id="phone-fab" type="button" hidden aria-label="Abrir celular" title="Celular (P)"><svg class="ic"><use href="#i-phone" /></svg></button>
   <div id="phone" hidden aria-label="Celular">
@@ -986,11 +992,13 @@
   <!-- Tela de entrada dos jogadores online (só aparece em ?view=players com Firebase configurado) -->
   <div id="join-screen" hidden>
     <div id="join-auth-card" class="join-card" hidden>
+      <span class="brand-logo join-logo"><img src="assets/logo.svg" alt="Xandre" draggable="false"></span>
       <h2>Entrar na conta</h2>
       <p class="join-sub">A conta guarda o seu personagem, o número de telefone e os contatos em cada mesa. Você entra uma vez e o navegador lembra.</p>
       <div id="join-auth"></div>
     </div>
     <form id="join-form" class="join-card" autocomplete="off" hidden>
+      <span class="brand-logo join-logo"><img src="assets/logo.svg" alt="Xandre" draggable="false"></span>
       <a class="sb-back" href="index.html">← Voltar ao painel</a>
       <h2>Entrar na mesa</h2>
       <p class="join-sub">Conta: <b id="join-who"></b> · <button type="button" id="join-logout" class="auth-link">Trocar de conta</button></p>

@@ -225,9 +225,9 @@ test("drawMinimap: fundo, névoa 6 em 6, tokens e moldura da câmera", () => {
   minimap.drawMinimap();
   const ops = canvas.ctx.ops;
   const fills = ops.filter((o) => o.op === "fillRect");
-  assert.ok(fills.some((f) => f.style === "#110b1c" && f.w === 100 && f.h === 100));
+  assert.ok(fills.some((f) => f.style === "#1a1a1a" && f.w === 100 && f.h === 100));
   // Só a célula (6,6) — amostrada — desenha o quadrado de névoa.
-  const fogFills = fills.filter((f) => f.style === "#382b53");
+  const fogFills = fills.filter((f) => f.style === "#4b5563");
   assert.equal(fogFills.length, 1);
   assert.ok(Math.abs(fogFills[0].w - (7 / geo.cols) * 100) < 1e-9);
   const arcs = ops.filter((o) => o.op === "arc");
@@ -236,10 +236,10 @@ test("drawMinimap: fundo, névoa 6 em 6, tokens e moldura da câmera", () => {
   const tokenFills = ops.filter((o) => o.op === "fill");
   assert.ok(tokenFills.some((f) => f.style === "#ff0000"));
   assert.ok(tokenFills.some((f) => f.style === "#0000ff"));
-  // Moldura da câmera: strokeRect dourado.
+  // Moldura da câmera: strokeRect na cor de destaque do tema (PR 34).
   const frames = ops.filter((o) => o.op === "strokeRect");
   assert.equal(frames.length, 1);
-  assert.equal(frames[0].style, "#d9ab3a");
+  assert.equal(frames[0].style, "#ffffff");
 });
 
 test("drawMinimap: sem canvas, não faz nada", () => {
@@ -308,14 +308,14 @@ test("handleMouseMove: régua — com measureStart mostra quadros e metros", () 
   assert.equal(src.data.features[0].geometry.coordinates.length, 2);
 });
 
-test("handleMouseMove: pincel de névoa — revelar pinta de ciano e mostra o raio", () => {
+test("handleMouseMove: pincel de névoa — revelar pinta de branco e mostra o raio", () => {
   const ctx = makeCtx();
   const { state, hover, doc, map } = ctx;
   state.activeTool = "reveal";
   state.brushRadius = 2;
   hover.handleMouseMove(mapEvent({ point: { x: 100, y: 100 }, lngLat: { lng: -46.62, lat: -23.6575 }, originalEvent: { clientX: 100, clientY: 100 } }));
-  assert.equal(map.paint["hover-cell-fill"]["fill-color"], "#22d3ee");
-  assert.equal(map.paint["hover-cell-outline"]["line-color"], "#22d3ee");
+  assert.equal(map.paint["hover-cell-fill"]["fill-color"], "#ffffff");
+  assert.equal(map.paint["hover-cell-outline"]["line-color"], "#ffffff");
   const tip = doc.getElementById("measure-tooltip");
   assert.ok(tip.textContent.includes("Revelar"));
   assert.ok(tip.textContent.includes("raio 2 quad. (30 m)"));
@@ -323,7 +323,7 @@ test("handleMouseMove: pincel de névoa — revelar pinta de ciano e mostra o ra
   assert.ok(src.data.features.length > 1);
   state.activeTool = "hide";
   hover.handleMouseMove(mapEvent({ point: { x: 100, y: 100 }, lngLat: { lng: -46.62, lat: -23.6575 }, originalEvent: { clientX: 100, clientY: 100 } }));
-  assert.equal(map.paint["hover-cell-fill"]["fill-color"], "#a78bfa");
+  assert.equal(map.paint["hover-cell-fill"]["fill-color"], "#000000");
   assert.ok(doc.getElementById("measure-tooltip").textContent.includes("Cobrir"));
 });
 
@@ -338,10 +338,10 @@ test("handleMouseMove: token livre mostra distância e alcance; na grade mostra 
   hover.handleMouseMove(mapEvent({ point: { x: 100, y: 100 }, lngLat: { lng: -46.62, lat: -23.6575 }, originalEvent: { clientX: 100, clientY: 100 } }));
   const tip = doc.getElementById("measure-tooltip");
   assert.ok(tip.textContent.includes(" m"));
-  // Na grade: célula dourada e "N quad. · M m".
+  // Na grade: célula preta e "N quad. · M m" (PR 34).
   state.snapToGrid = true;
   hover.handleMouseMove(mapEvent({ point: { x: 100, y: 100 }, lngLat: { lng: -46.62, lat: -23.6575 }, originalEvent: { clientX: 100, clientY: 100 } }));
-  assert.equal(map.paint["hover-cell-fill"]["fill-color"], "#d9ab3a");
+  assert.equal(map.paint["hover-cell-fill"]["fill-color"], "#000000");
   assert.ok(tip.textContent.includes("quad."));
   assert.ok(tip.textContent.includes(" m"));
   // Na própria célula do token: sem linha e tooltip escondido.

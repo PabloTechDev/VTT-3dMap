@@ -7,15 +7,15 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 33 — Persistência das campanhas por conta.**
-> O estado da campanha já subia para `rooms/{código}/state`,
-> mas ninguém o restaurava para o mestre: abrir num navegador
-> novo transmitia o estado local vazio por cima da nuvem e
-> apagava a campanha. Agora o resume restaura da nuvem antes
-> de transmitir (nuvem é a fonte da verdade; edição local
-> mais nova no save da campanha vence; falha de restauração
-> pausa o envio em vez de sobrescrever). Sem caminho nem
-> regra nova no Firebase. Ver `docs/PR33.md`, `docs/PR32.md`,
+> **Estado atual: PR 34 — Padronização visual preto e branco
+> do editor e das salas + logo.** O cromo do mapa consome
+> `styles/tokens.css` (mesma fonte do portal), o tema usa
+> `body.dark-mode` com o ajuste existente "Interface clara",
+> overlays sobre o terreno viraram preto/branco de alto
+> contraste e a logo do Xandre entrou no topo do painel, nos
+> cartões de entrada e como selo na sala dos jogadores.
+> Interior do celular fica para a frente 4. Ver
+> `docs/PR34.md`, `docs/PR33.md`, `docs/PR32.md`,
 > `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`, `docs/PR28.md`,
 > `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md`, `docs/PR24.md`,
 > `docs/PR23.md`, `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md`

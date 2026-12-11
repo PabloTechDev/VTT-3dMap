@@ -243,7 +243,7 @@ export function createGizmo({
     const src = m && typeof m.getSource === "function" ? m.getSource("obj-hover-source") : null;
     if (!src) return;
     if (d) {
-      m.setPaintProperty("obj-hover-line", "line-color", mode === "erase" ? "#ef4444" : "#a78bfa");
+      m.setPaintProperty("obj-hover-line", "line-color", mode === "erase" ? "#ef4444" : "#000000");
       src.setData(lineFC(outlineRing(d)));
     } else src.setData(EMPTY_FC);
   }
