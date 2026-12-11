@@ -88,7 +88,7 @@
  * Spotifai; a logo do Xandre entra na tela inicial como
  * marca do aparelho (e no queixo da moldura, no HTML); e
  * quatro aplicativos locais de `extras.js` (Gazeta Bizarra,
- * Horóscopo do Stand, Clima Bizarro, Relógio) entram na
+ * Horóscopo Bizarro, Clima Bizarro, Relógio) entram na
  * grade. Ícones dos apps em tons de cinza (identidade P&B).
  * Nada disso lê ou grava os dados existentes do celular.
  *
@@ -148,8 +148,12 @@ export const PHONE_CONTACTS = [
 ];
 
 /**
- * PR 36 — posts-semente do InstaGrão: os NPCs dos contatos
- * falsos postando memes de Diadema/JoJo. Conteúdo estático,
+ * PR 36 — posts-semente do InstaGrão: NPCs postando memes de
+ * Diadema. PR 38 (feedback do Pablo): sai a publicação da Mãe
+ * (o contato falso "Mãe" do LilZap fica), entra o roqueiro
+ * Marcelinho Mete Bala divulgando música nova — a referência
+ * ao Stand dele, ligado à música, é a única permitida nas
+ * sementes; as demais não mencionam Stand. Conteúdo estático,
  * renderizado nos dois modos (online e local) sem gravar nada
  * no Firebase — mesmo padrão das conversas falsas. Os tempos
  * são relativos à abertura do app para as sementes nascerem
@@ -158,9 +162,9 @@ export const PHONE_CONTACTS = [
  * (`feedLocal`), porque não há nó de NPC para escrever.
  */
 export const FEED_SEEDS = [
-  { id: "seed:mae", authorName: "Mãe", t: Date.now() - 2 * 60 * 60 * 1000, text: "Filho, vi um rapaz fazendo uma pose MUITO estranha no ponto de ônibus aqui em Diadema. É amigo seu? 👵📸" },
-  { id: "seed:ze", authorName: "Delivery do Seu Zé", t: Date.now() - 5 * 60 * 60 * 1000, text: "Promoção do dia: pastel de vento com suco de tamarindo que parece limão 🥟 Quem pedir pelo InstaGrão ganha um \u201cora ora ora\u201d de brinde!" },
-  { id: "seed:tio", authorName: "Tio do Pavê", t: Date.now() - 9 * 60 * 60 * 1000, text: "BOM DIA 🌞🙏 Se o seu Stand não acordou cedo, quem acordou foi você. Repasse pra 10 pessoas ou o pavê murcha 🍮" },
+  { id: "seed:marcelinho", authorName: "Marcelinho Mete Bala", t: Date.now() - 3 * 60 * 60 * 1000, text: "🎸🔊 SAIU MINHA MÚSICA NOVA! Gravei o solo com o meu Stand — ele segura o ritmo, dobra a guitarra e ainda afina tudo sozinho. Corre ouvir e me fala: é hit ou é hit? 🎶🔥" },
+  { id: "seed:ze", authorName: "Delivery do Seu Zé", t: Date.now() - 5 * 60 * 60 * 1000, text: "Promoção bizarra da semana 🥟✨ Pastel de vento + suco de tamarindo com gosto de limão + uma pitada do nosso tempero misterioso (ninguém sabe o que é, nem eu). Quem pedir pelo Instagram da casa, o InstaGrão, ganha a pitada por conta da casa! 📲" },
+  { id: "seed:tio", authorName: "Tio do Pavê", t: Date.now() - 9 * 60 * 60 * 1000, text: "BOM DIA 🌞🙏🕊️ Acordei, o pavê acordou, e a sombra do vizinho chegou em casa antes dele de novo 😱 Repasse pra 10 pessoas ou a geladeira faz barulho misterioso de madrugada 🍮✨" },
 ];
 
 /** PR 36 — papéis de parede dos Ajustes (preto e branco, sóbrios). */
@@ -177,6 +181,8 @@ export const FEED_TEXT_MAX = 500;
 export const FEED_COMMENT_MAX = 200;
 /** Teto da imagem de um post (dataURL já reduzida p/ 520px). */
 export const FEED_IMG_MAX = 600000;
+/** Teto do nome da persona num post do mestre (PR 38). */
+export const FEED_AUTHOR_MAX = 40;
 /** Teto de registros locais do feed guardados no aparelho. */
 export const FEED_LOCAL_MAX = 300;
 
@@ -227,9 +233,14 @@ export function sanitizeFeedLocal(raw) {
  * onde ele está, não o campo `from` — ninguém curte "em nome"
  * de outro escrevendo no próprio nó. Autor: agenda quando o
  * contato é conhecido, senão nome do jogador, senão o número.
+ * PR 38: o mestre publica como persona (NPC/personagem) no
+ * PRÓPRIO nó, com `authorName` no registro — mas a persona só
+ * é aceita quando o dono do nó é o mestre conhecido
+ * (`masterUid`, vindo de `meta/master`); jogador que escreve
+ * `authorName` no próprio nó é ignorado (não forja NPC).
  * Pura, para testar sem Firebase nem DOM.
  */
-export function aggregateFeed({ entriesByUid = {}, players = {}, contacts = {}, myUid = "", localEntries = [], seeds = FEED_SEEDS } = {}) {
+export function aggregateFeed({ entriesByUid = {}, players = {}, contacts = {}, myUid = "", masterUid = "", localEntries = [], seeds = FEED_SEEDS } = {}) {
   const fmt = (d) => {
     d = String(d || "").replace(/\D/g, "");
     return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d;
@@ -259,7 +270,22 @@ export function aggregateFeed({ entriesByUid = {}, players = {}, contacts = {}, 
     if (!e || typeof e !== "object" || !feedTimeOk(e.t)) return;
     if (e.kind === "post" && typeof e.text === "string") {
       const id = local ? (typeof e.id === "string" && e.id ? e.id : "") : `${actorUid}/${key}`;
-      addPost(id, actorUid, nameFor(actorUid), e.t, e.text, e.img, local ? { local: true } : {});
+      // PR 38: persona só no nó do mestre conhecido. Sem
+      // `masterUid` (ou dono diferente), `authorName` é
+      // ignorado e vale a identidade do dono do nó.
+      const persona =
+        !local && masterUid && actorUid === masterUid && typeof e.authorName === "string"
+          ? e.authorName.replace(/\s+/g, " ").trim().slice(0, FEED_AUTHOR_MAX)
+          : "";
+      addPost(
+        id,
+        actorUid,
+        persona || nameFor(actorUid),
+        e.t,
+        e.text,
+        e.img,
+        local ? { local: true } : persona ? { persona: true } : {},
+      );
     } else if (e.kind === "like" && typeof e.post === "string" && e.post && typeof e.on === "boolean") {
       if (!likes.has(e.post)) likes.set(e.post, new Map());
       const byUser = likes.get(e.post);
@@ -880,6 +906,9 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       players: (c && c.players) || {},
       contacts: phone.data.contacts,
       myUid: cloudUid(),
+      // PR 38: uid do mestre (meta/master) — só o nó dele
+      // pode assinar post como persona.
+      masterUid: (c && c.masterUid) || "",
       localEntries: phone.data.feedLocal,
     });
   }
@@ -913,7 +942,7 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
           : "";
         return `<article class="ph-post" data-post-id="${escapeHTML(post.id)}">
           <div class="ph-post-head"><span class="ph-av">${escapeHTML(initials(post.authorName))}</span>
-            <span class="ph-cinfo"><b>${escapeHTML(post.authorName)}</b><small>${escapeHTML(feedTime(post.t))}${post.seed ? " · NPC" : ""}${post.local && isOnline() ? " · só neste aparelho" : ""}</small></span></div>
+            <span class="ph-cinfo"><b>${escapeHTML(post.authorName)}</b><small>${escapeHTML(feedTime(post.t))}${post.seed || post.persona ? " · NPC" : ""}${post.local && isOnline() ? " · só neste aparelho" : ""}</small></span></div>
           ${post.img ? `<img class="ph-post-img" src="${post.img}" alt="Foto do post de ${escapeHTML(post.authorName)}" />` : ""}
           ${post.text ? `<p class="ph-post-text">${escapeHTML(post.text)}</p>` : ""}
           <div class="ph-post-actions">
@@ -1191,7 +1220,7 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
           : st === "declined"
             ? '<div class="ph-banner danger">A pessoa recusou o seu contato. Você não pode mais mandar mensagem.</div>'
             : "";
-      v.innerHTML = `<div class="ph-page ph-chat"><h4>${escapeHTML(fake ? fake.name : cc.name)}${st === "accepted" ? '<button type="button" class="ph-callbtn" data-act="call" aria-label="Ligar">📞</button>' : ""}</h4>${banner}
+      v.innerHTML = `<div class="ph-page ph-chat"><h4>${escapeHTML(fake ? fake.name : cc.name)}${st === "accepted" || st === "pending" ? '<button type="button" class="ph-callbtn" data-act="call" aria-label="Ligar">📞</button>' : ""}</h4>${banner}
         <div class="ph-msgs" id="ph-msgs">${msgs.map(([d, t]) => `<div class="ph-msg ${d === "out" ? "out" : "in"}">${escapeHTML(t)}</div>`).join("")}</div>
         <form class="ph-compose" id="ph-compose"><input id="ph-msg-input" type="text" maxlength="200" placeholder="${st === "declined" ? "Conversa bloqueada" : "Mensagem"}" autocomplete="off" ${st === "declined" ? "disabled" : ""} /><button type="submit" class="ph-send" aria-label="Enviar" ${st === "declined" ? "disabled" : ""}>➤</button></form></div>`;
       getEl("ph-msg-input").value = keep;
@@ -1784,7 +1813,14 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       }, PHONE_FAKE_NOPE_MS);
       return;
     }
-    if (c && contactStatus(c) === "accepted") cloudCallStart(c.uid, c.name);
+    // PR 38: `pending` pode ser só status local velho de quem
+    // solicitou (aceite já gravado no Firebase) — delega ao
+    // cloud, que reconcilia a partir de `requests` e só liga
+    // com aceite comprovado (avisando se ainda não aceitou).
+    // Sem isto, a reconciliação "ao ligar" nunca era alcançada
+    // pela interface: botão oculto + no-op silencioso aqui.
+    if (c && contactStatus(c) === "declined") return notify("A pessoa recusou o seu contato.", "warn");
+    if (c) cloudCallStart(c.uid, c.name);
   }
 
   function initPhone() {

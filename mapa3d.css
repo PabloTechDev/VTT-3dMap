@@ -2221,6 +2221,114 @@ body.players-only #phone-fab:not([hidden]) {
   font-size: 12px;
 }
 
+/* PR 38 — publicações do mestre no InstaGrão. Identidade
+   preto e branco (tokens), alvos de toque de 44px e fonte
+   de 16px nos campos (sem zoom no iOS). */
+.gm-feed,
+.gm-feed-form,
+.gm-feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gm-feed-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.gm-feed-label input,
+.gm-feed-label textarea {
+  min-height: 44px;
+  padding: 9px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 400;
+}
+.gm-feed-label textarea {
+  resize: vertical;
+}
+.gm-feed-label input:focus,
+.gm-feed-label textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.gm-feed-btn {
+  min-height: 44px;
+}
+.gm-feed-preview {
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.gm-feed-err {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+.gm-feed-ok {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.gm-feed-title {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.gm-feed-post {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.gm-feed-thumb {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.gm-feed-post-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gm-feed-post-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.gm-feed-post-head small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.gm-feed-post-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 #join-screen {
   position: fixed;
   inset: 0;

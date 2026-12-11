@@ -346,7 +346,8 @@ test("feed online: cloudJoin escuta players + chats/feed_{uid} de cada jogador e
   assert.equal(real[0].comments[0].text, "era de queijo?");
   assert.equal(real[1].likes, 1);
   // Sementes de NPC aparecem também online, sem gravar nada.
-  assert.ok(posts.some((p) => p.seed && p.authorName === "Mãe"));
+  assert.ok(posts.some((p) => p.seed && p.authorName === "Marcelinho Mete Bala")); // PR 38: sai a Mãe, entra o Marcelinho
+  assert.ok(!posts.some((p) => p.seed && p.authorName === "Mãe"));
   assert.ok(posts.some((p) => p.seed && p.authorName === "Tio do Pavê"));
   assert.ok(posts.some((p) => p.seed && p.authorName === "Delivery do Seu Zé"));
 });
@@ -407,16 +408,16 @@ test("feed online: curtir/comentar grava no MEU nó; último like vale; toggle d
 
 test("feed online: curtir/comentar post-semente não escreve no Firebase (fica no aparelho)", async () => {
   const { phone, firebase, timer } = await makeOnlineCtx();
-  const seed = phone.feedPosts().find((p) => p.seed && p.authorName === "Mãe");
+  const seed = phone.feedPosts().find((p) => p.seed && p.authorName === "Marcelinho Mete Bala"); // PR 38: semente da Mãe removida
   await phone.feedToggleLike(seed.id);
-  await phone.feedComment(seed.id, "já almocei, mãe ❤️");
+  await phone.feedComment(seed.id, "é hit! 🎸");
   timer.run(400); // debounce do save online
   await flush();
   assert.equal(firebase._db.read("rooms/ABC123/chats/feed_uid-me"), undefined);
   const after = phone.feedPosts().find((p) => p.id === seed.id);
   assert.equal(after.likes, 1);
   assert.equal(after.likedByMe, true);
-  assert.equal(after.comments.at(-1).text, "já almocei, mãe ❤️");
+  assert.equal(after.comments.at(-1).text, "é hit! 🎸");
   // Persistiu no phoneData (round-trip dos campos novos).
   const pd = firebase._db.read("rooms/ABC123/phoneData/uid-me");
   assert.ok(Array.isArray(pd.feedLocal) && pd.feedLocal.length >= 2);
@@ -491,7 +492,7 @@ test("feed local: tela mostra sementes + convite quando ninguém da mesa postou"
   phone.phone.open = true;
   phone.phoneGo("insta");
   const html = doc.getElementById("ph-view").innerHTML;
-  assert.match(html, /Mãe/);
+  assert.match(html, /Marcelinho Mete Bala/); // PR 38: sem publicação-semente da Mãe
   assert.match(html, /Tio do Pavê/);
   assert.match(html, /primeiro|ninguém|ainda/i);
   assert.match(html, /data-act="feed-new"/);
@@ -742,7 +743,7 @@ test("app montado: jogador publica/curte pelo celular real e grava no chats/feed
   let html = doc.getElementById("ph-view").innerHTML;
   assert.match(html, /Josuke/);
   assert.match(html, /pastel/);
-  assert.match(html, /Mãe/);
+  assert.match(html, /Marcelinho Mete Bala/); // PR 38: sem publicação-semente da Mãe
 
   // Publicar pelo compositor (delegação de submit do initPhone).
   app.phone.phoneGo("insta-new", null);

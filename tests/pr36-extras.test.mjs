@@ -5,7 +5,7 @@
  * interior preto e branco + aplicativos extras temáticos)
  *
  * Cobre: conteúdo determinístico por data (Gazeta Bizarra,
- * Horóscopo do Stand, Clima Bizarro), cronômetro do Relógio,
+ * Horóscopo Bizarro, Clima Bizarro), cronômetro do Relógio,
  * registro dos apps em PHONE_APPS (Mapinha sem `soon`, ícones
  * em tons de cinza), Mapinha com host persistente e mapa
  * preguiçoso criado uma vez só (MapLibre falso), estado vazio
@@ -60,14 +60,14 @@ test("gazeta: mesma data → mesma edição; outro dia → edição diferente", 
   const a = gazetaDoDia(DIA);
   const b = gazetaDoDia(DIA_TARDE); // a hora não muda a edição
   assert.deepEqual(a, b);
-  assert.equal(a.manchetes.length, 4);
+  assert.ok(a.manchetes.length === 1 || a.manchetes.length === 2, "PR 38: 1 ou 2 notícias por dia");
   for (const m of a.manchetes) {
     assert.ok(m.titulo.length > 10, "manchete vazia");
     assert.ok(m.resumo.length > 10, "resumo vazio");
     assert.ok(m.editoria, "sem editoria");
   }
   // Sem manchete repetida na mesma edição.
-  assert.equal(new Set(a.manchetes.map((m) => m.titulo)).size, 4);
+  assert.equal(new Set(a.manchetes.map((m) => m.titulo)).size, a.manchetes.length);
   // Ao longo de um mês a gazeta muda (não é conteúdo fixo).
   const edicoes = new Set();
   for (let d = 1; d <= 28; d++)
@@ -82,7 +82,7 @@ test("horóscopo: 12 signos, previsão semeada por data+signo", () => {
   const a = horoscopoDoDia("leao", DIA);
   assert.deepEqual(a, horoscopoDoDia("leao", DIA_TARDE));
   assert.ok(a.previsao.length > 20);
-  assert.ok(a.stand.length > 3);
+  assert.ok(a.pressagio.length > 3);
   assert.ok(a.numero >= 1 && a.numero <= 99);
   assert.ok(a.energia >= 1 && a.energia <= 5);
   // Signos diferentes no mesmo dia não recebem tudo igual.
@@ -108,7 +108,7 @@ test("clima: previsão fictícia de Diadema semeada por data, coerente", () => {
 test("renders dos extras: HTML com conteúdo de verdade (sem tela vazia)", () => {
   assert.match(renderGazeta(DIA), /Gazeta Bizarra/);
   assert.match(renderGazeta(DIA), /ph-news/);
-  assert.match(renderHoroscopo("leao", DIA), /Horóscopo do Stand/);
+  assert.match(renderHoroscopo("leao", DIA), /Horóscopo Bizarro/);
   assert.match(renderHoroscopo("leao", DIA), /data-signo="aries"/);
   assert.match(renderClima(DIA), /Clima Bizarro/);
   assert.match(renderClima(DIA), /Diadema/);
@@ -323,7 +323,7 @@ test("extras: telas abrem pelo phoneGo e a home mostra a logo-marca", () => {
   assert.match(home, /class="ph-brand"><img src="assets\/logo\.svg" alt="Xandre" draggable="false"/);
   for (const [view, titulo] of [
     ["gazeta", /Gazeta Bizarra/],
-    ["horoscopo", /Horóscopo do Stand/],
+    ["horoscopo", /Horóscopo Bizarro/],
     ["clima", /Clima Bizarro/],
     ["relogio", /Relógio/],
   ]) {

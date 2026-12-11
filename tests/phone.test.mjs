@@ -692,17 +692,23 @@ test("phoneCallStart falso: toca, vira 'não atende' em 3500 ms e limpa em 2500 
   assert.equal(phone.phone.call, null);
 });
 
-test("phoneCallStart real: contato aceito usa o cloud; sem aceite não liga", () => {
+test("phoneCallStart real: aceito e pending usam o cloud (pending reconcilia lá); recusado não liga", () => {
+  // PR 38: `pending` local pode ser status velho de quem
+  // solicitou — o celular delega e o cloud reconcilia a
+  // partir de `requests`, ligando só com aceite comprovado.
   const started = [];
   const cloud = { number: "1", uid: "me", callStart: (uid, name) => started.push([uid, name]) };
   const { phone } = makePhone({ env: { playersMode: true, playersOnline: true }, cloud });
   phone.phone.data.contacts = { "11999990000": { name: "Fulano", uid: "u1", status: "pending" } };
   phone.phone.arg = "11999990000";
   phone.phoneCallStart();
-  assert.deepEqual(started, []);
+  assert.deepEqual(started, [["u1", "Fulano"]]);
+  phone.phone.data.contacts["11999990000"].status = "declined";
+  phone.phoneCallStart();
+  assert.deepEqual(started, [["u1", "Fulano"]], "recusado não delega nem liga");
   phone.phone.data.contacts["11999990000"].status = "accepted";
   phone.phoneCallStart();
-  assert.deepEqual(started, [["u1", "Fulano"]]);
+  assert.deepEqual(started, [["u1", "Fulano"], ["u1", "Fulano"]]);
 });
 
 // ---------------------------------------------------------------------------
