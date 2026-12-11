@@ -7,20 +7,25 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 35 — Correção do sistema de chamadas
-> dos celulares.** Quem recebe agora toca de verdade: o
-> primeiro gesto na página pré-carrega o ringtone (mudo) e
-> libera o mesmo elemento de áudio para o toque assíncrono da
-> chamada recebida, com vibração quando o aparelho suporta;
-> se o navegador ainda bloquear, o próximo gesto tenta de
-> novo. Segunda ligação simultânea responde "ocupado", quem
-> ligou vê o estado e para de tocar, e o receptor ganhou o
-> mesmo timeout de 45 s de quem liga. Sem nó novo no Firebase
-> e sem tocar em contatos/históricos. Ver `docs/PR35.md`,
+> **Estado atual: PR 36 — Expansão dos aplicativos dos
+> celulares dos jogadores.** O celular vira parte do RPG:
+> grupos no LilZap (com a agenda de cada um — desconhecido
+> aparece pelo número e pode ser salvo com nome
+> personalizado), InstaGrão (feed com posts, fotos, curtidas
+> e comentários + memes dos NPCs), galeria com importação do
+> aparelho real, Ajustes (brilho, papel de parede, Sobre),
+> Mapinha (mapa navegável dentro do celular, mesma fonte
+> gratuita do mapa principal), logo do Xandre como marca do
+> aparelho, interior redesenhado em preto e branco e 4 apps
+> extras (Gazeta Bizarra, Horóscopo do Stand, Clima Bizarro,
+> Relógio). Sem nó novo no Firebase e sem tocar em
+> contatos/históricos — a preservação dos dados antigos foi
+> corrigida e testada. Ver `docs/PR36.md`, `docs/PR35.md`,
 > `docs/PR34.md`, `docs/PR33.md`, `docs/PR32.md`,
-> `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`, `docs/PR28.md`,
-> `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md`, `docs/PR24.md`,
-> `docs/PR23.md`, `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md`
+> `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`,
+> `docs/PR28.md`, `docs/PR27.md`, `docs/PR26.md`,
+> `docs/PR25.md`, `docs/PR24.md`, `docs/PR23.md`,
+> `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md`
 > e `docs/PR1.md` a `docs/PR19.md`.
 
 ## Estrutura
@@ -52,10 +57,11 @@ src/
     sync.js               # sync mestre ↔ jogadores (seção 12b) + sessão de interior derivada do `playerCam` (PR 23)
     index.js              # barrel da câmera
   phone/
-    phone.js              # celular do jogador: LilZap, câmera, Spotifai, ligações (seção 12c)
+    phone.js              # celular do jogador: LilZap (1:1 + grupos), InstaGrão, galeria, Mapinha, Ajustes, câmera, Spotifai, ligações (seção 12c + PR 36)
+    extras.js             # apps fictícios: Gazeta Bizarra, Horóscopo do Stand, Clima Bizarro, Relógio (PR 36)
     index.js              # barrel do celular
   online/
-    cloud.js              # online/Firebase: conta, sala, persistência (PR 33), chat, ligações WebRTC/ocupado/timeout (PR 35)
+    cloud.js              # online/Firebase: conta, sala, persistência (PR 33), chat, grupos/feed sem nó novo (PR 36), ligações WebRTC/ocupado/timeout (PR 35)
     plans.js              # seam de planos: canUse(feature, plan), liberado por enquanto
     index.js              # barrel do online
   main.js                 # createApp(ctx): wiring + bootstrap (seção 13)
@@ -152,6 +158,9 @@ tests/
   vehicle-chase-sync.test.mjs # 5 testes no nível do app: câmera acompanhando o veículo (PR 29)
   pr29-structures.test.mjs # 5 testes Node, sem dependências: 4 estruturas novas (PR 29)
   pr33-persistence.test.mjs # 12 testes: persistência da campanha por conta (PR 33)
+  pr36-groups.test.mjs    # 13 testes: grupos do LilZap + preservação dos dados (PR 36)
+  pr36-feed.test.mjs      # 22 testes: InstaGrão, galeria com importação, Ajustes (PR 36)
+  pr36-extras.test.mjs    # 16 testes: Mapinha, logo-marca, apps extras (PR 36)
   pr23.test.mjs           # 17 testes Node, sem dependências (PR 23)
   history-undo.test.mjs   # 21 testes Node, sem dependências (PR 24)
   mobile.test.mjs         # 18 testes Node estáticos de mobile/desktop (PR 15)
@@ -189,6 +198,7 @@ docs/
   PR26.md                 # idem, com o diagnóstico da regressão dos tokens (fiação faltando desde o PR 3 + PR 7) e a correção (PR 26)
   PR27.md                 # idem, com o pai fantasma dentro do interior e o piso abaixo do 3D, as decisões e a verificação fail-before (PR 27)
   PR28.md                 # idem, com o diagnóstico da logo sumindo (height: 100% numa linha de grid automática → img 500×500 recortado numa faixa transparente), a correção (altura em px + aspect-ratio do viewBox + sem arraste) e a prova de render; mais o diagnóstico da sincronização de veículos/tokens (hooks `refreshCars`/`syncTokenMarkers` faltando no `main.js`) e os matos refeitos como pontinhas verticais (PR 28)
+  PR36.md                 # idem, com os aplicativos dos celulares (grupos, InstaGrão, galeria, Ajustes, Mapinha, extras), onde os dados vivem sem nó novo no Firebase, a preservação dos dados antigos e o roteiro de validação manual (PR 36)
   PR29.md                 # idem, com o modo de edição de interiores (pai travado, Esc em 2 níveis), o eixo Z (`zOffset`, alça ⇕), a câmera acompanhando o veículo (hooks `sendCars`/`broadcastStateSoon` faltando no `main.js`), as 4 estruturas novas e a varredura permanente de hooks (PR 29)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
@@ -200,8 +210,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-814 testes (811 pass + 3 skipped pré-existentes; base PR 1–32
-com 802 + 12 novos da PR 33), sem dependências, sem build.
+883 testes (880 pass + 3 skipped pré-existentes; base PR 1–35
+com 831 + 52 novos da PR 36), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`

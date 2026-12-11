@@ -15,9 +15,13 @@
    sidebar, com valores roxos próprios.
    O terreno 3D e as cores de conteúdo (estruturas, tokens,
    pins, portal, névoa) não mudam: quem muda é a interface.
-   O interior do celular mantém o desenho atual — os
-   aplicativos são redesenhados na frente 4; aqui só a moldura
-   (botão flutuante e botões de canto) entra na identidade.
+   PR 36 (frente 4): o interior do celular entra na mesma
+   identidade preto e branco — papel de parede, botões,
+   bolhas, notas e ícones em tons de cinza, com a logo como
+   marca do aparelho. O aparelho é escuro por natureza: a
+   paleta interna fixa os valores escuros dos tokens (ver
+   `--ph-*` em `#phone`), então a "Interface clara" clareia
+   o cromo sem inverter a tela do celular.
    ========================================================================== */
 
 :root {
@@ -1493,6 +1497,17 @@ body.players-only #phone-fab:not([hidden]) {
 #phone {
   --ph-h: 470px;
   --ph-w: calc(var(--ph-h) * 0.5);
+  /* PR 36: paleta interna do aparelho — os valores escuros
+     de styles/tokens.css fixados aqui, para a "Interface
+     clara" não inverter a tela (o celular é escuro). */
+  --ph-bg: #0a0a0a;
+  --ph-bg-2: #171717;
+  --ph-surface: #1f1f1f;
+  --ph-surface-2: #2a2a2a;
+  --ph-line: #404040;
+  --ph-text: #fafafa;
+  --ph-muted: #a3a3a3;
+  --ph-faint: #737373;
   position: fixed;
   right: max(18px, env(safe-area-inset-right));
   bottom: max(18px, env(safe-area-inset-bottom));
@@ -1516,13 +1531,15 @@ body.players-only #phone-fab:not([hidden]) {
 }
 .ph-body {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
   font-size: calc(var(--ph-h) / 40);
   padding: 0.55em;
   border-radius: 2.8em;
-  background: #0a0a10;
-  border: 0.3em solid #2a2a36;
+  background: #0a0a0a;
+  border: 0.3em solid #262626;
   box-shadow:
     0 10px 40px #000c,
     inset 0 0 0 1px #ffffff12;
@@ -1579,11 +1596,16 @@ body.players-only #phone-fab:not([hidden]) {
   position: relative;
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  height: 100%;
   overflow: hidden;
   border-radius: 2.3em;
-  background: linear-gradient(160deg, #3b1f6e 0%, #1a1038 55%, #0f2a3a 100%);
+  /* Papel de parede P&B (PR 36): grafite com um respiro de
+     luz no topo, sem sair do preto/cinza/branco. */
+  background:
+    radial-gradient(120% 60% at 50% 0%, #333333 0%, transparent 60%),
+    linear-gradient(165deg, #262626 0%, #0a0a0a 55%, #171717 100%);
 }
 .ph-screen[data-view="cam"] {
   background: transparent;
@@ -1649,7 +1671,7 @@ body.players-only #phone-fab:not([hidden]) {
   font-size: 0.85em;
   text-align: center;
   text-transform: capitalize;
-  color: #e9defa;
+  color: var(--ph-muted);
 }
 .ph-grid {
   display: grid;
@@ -1674,6 +1696,7 @@ body.players-only #phone-fab:not([hidden]) {
   width: 3em;
   height: 3em;
   border-radius: 0.85em;
+  border: 1px solid #ffffff2a;
   font-size: 1.15em;
   box-shadow: 0 2px 6px #0006;
 }
@@ -1703,7 +1726,7 @@ body.players-only #phone-fab:not([hidden]) {
 .ph-empty {
   margin: 1em 0;
   font-size: 0.8em;
-  color: #cbbfe2;
+  color: var(--ph-muted);
   text-align: center;
   line-height: 1.5;
 }
@@ -1830,21 +1853,27 @@ body.players-only #phone-fab:not([hidden]) {
 }
 .ph-btn {
   flex: 1;
-  padding: 0.55em 0;
+  min-height: 44px;
+  padding: 0.55em 0.4em;
   text-align: center;
   font-family: inherit;
   font-size: 0.8em;
-  font-weight: 600;
-  color: #fff;
+  font-weight: 700;
+  color: #0a0a0a;
   text-decoration: none;
-  border: 0;
+  border: 1px solid #ffffff;
   border-radius: 0.6em;
-  /* Interior do celular: mantém a cor atual até a frente 4
-     redesenhar os aplicativos (a variável antiga saiu na PR 34). */
-  background: #5b3a9c;
+  /* PR 36: botão primário branco sobre o aparelho escuro
+     (fim do roxo; o destaque da marca é preto/branco). */
+  background: #ffffff;
   cursor: pointer;
 }
+.ph-btn:hover {
+  background: #d4d4d4;
+}
 .ph-btn.danger {
+  color: #fff;
+  border-color: var(--danger);
   background: var(--danger);
 }
 
@@ -1861,14 +1890,14 @@ body.players-only #phone-fab:not([hidden]) {
   padding: 0.5em 0.4em;
   text-align: left;
   font-family: inherit;
-  color: #fff;
-  background: #ffffff10;
-  border: 0;
+  color: var(--ph-text);
+  background: #ffffff0d;
+  border: 1px solid #ffffff14;
   border-radius: 0.7em;
   cursor: pointer;
 }
 .ph-contact:hover {
-  background: #ffffff22;
+  background: #ffffff1a;
 }
 .ph-av {
   display: grid;
@@ -1877,7 +1906,8 @@ body.players-only #phone-fab:not([hidden]) {
   width: 2.4em;
   height: 2.4em;
   border-radius: 50%;
-  background: linear-gradient(135deg, #22c55e, #15803d);
+  background: linear-gradient(135deg, #525252, #262626);
+  border: 1px solid #ffffff2a;
   font-weight: 700;
 }
 .ph-cinfo {
@@ -1890,7 +1920,7 @@ body.players-only #phone-fab:not([hidden]) {
 }
 .ph-cinfo small {
   font-size: 0.7em;
-  color: #cbbfe2;
+  color: var(--ph-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1919,11 +1949,16 @@ body.players-only #phone-fab:not([hidden]) {
 }
 .ph-msg.in {
   align-self: flex-start;
-  background: #ffffff1f;
+  color: var(--ph-text);
+  background: var(--ph-surface-2);
+  border: 1px solid #ffffff1f;
+  border-bottom-left-radius: 0.25em;
 }
 .ph-msg.out {
   align-self: flex-end;
-  background: #15803d;
+  color: #0a0a0a;
+  background: #ffffff;
+  border-bottom-right-radius: 0.25em;
 }
 .ph-compose {
   display: flex;
@@ -1933,21 +1968,25 @@ body.players-only #phone-fab:not([hidden]) {
 .ph-compose input {
   flex: 1;
   min-width: 0;
+  min-height: 44px;
   padding: 0.5em 0.8em;
   font-family: inherit;
   font-size: 0.8em;
-  color: #fff;
-  background: #ffffff1a;
-  border: 1px solid #ffffff33;
+  color: var(--ph-text);
+  background: var(--ph-bg-2);
+  border: 1px solid var(--ph-line);
   border-radius: 1.4em;
   outline: none;
+}
+.ph-compose input:focus {
+  border-color: #ffffff;
 }
 .ph-send {
   width: 2.3em;
   height: 2.3em;
   padding: 0;
-  color: #fff;
-  background: #15803d;
+  color: #0a0a0a;
+  background: #ffffff;
   border: 0;
   border-radius: 50%;
   cursor: pointer;
@@ -1959,8 +1998,8 @@ body.players-only #phone-fab:not([hidden]) {
   padding: 0.7em;
   font-family: inherit;
   font-size: 0.8em;
-  color: #2b2208;
-  background: #fde68a;
+  color: #171717;
+  background: #fafafa;
   border: 0;
   border-radius: 0.6em;
   resize: none;
@@ -2132,13 +2171,13 @@ body.players-only #phone-fab:not([hidden]) {
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  background: #ef4444;
+  background: var(--danger);
   border: 2px solid var(--panel);
 }
 .ph-num {
   font-size: 0.6em;
   font-weight: 500;
-  color: #cbbfe2;
+  color: var(--ph-muted);
   margin-left: 0.4em;
 }
 .ph-form {
@@ -2147,14 +2186,18 @@ body.players-only #phone-fab:not([hidden]) {
   gap: 0.5em;
 }
 .ph-form input {
+  min-height: 44px;
   padding: 0.55em 0.8em;
   font-family: inherit;
   font-size: 0.8em;
-  color: #fff;
-  background: #ffffff1a;
-  border: 1px solid #ffffff33;
+  color: var(--ph-text);
+  background: var(--ph-bg-2);
+  border: 1px solid var(--ph-line);
   border-radius: 0.7em;
   outline: none;
+}
+.ph-form input:focus {
+  border-color: #ffffff;
 }
 .ph-callbtn {
   float: right;
@@ -2162,7 +2205,7 @@ body.players-only #phone-fab:not([hidden]) {
   width: 1.8em;
   height: 1.8em;
   font-size: 0.9em;
-  background: #15803d;
+  background: var(--ok);
   border: 0;
   border-radius: 50%;
   cursor: pointer;
@@ -2182,7 +2225,7 @@ body.players-only #phone-fab:not([hidden]) {
 .ph-call p {
   margin: 0 0 1em;
   font-size: 0.85em;
-  color: #cbbfe2;
+  color: var(--ph-muted);
 }
 .ph-av.big {
   width: 5em;
@@ -2190,7 +2233,9 @@ body.players-only #phone-fab:not([hidden]) {
   font-size: 1.3em;
 }
 .ph-btn.ok {
-  background: #15803d;
+  color: #fff;
+  border-color: var(--ok);
+  background: var(--ok);
 }
 .ph-dead {
   display: flex;
@@ -2199,7 +2244,7 @@ body.players-only #phone-fab:not([hidden]) {
   justify-content: center;
   height: 100%;
   background: #000;
-  color: #777;
+  color: var(--ph-faint);
   text-align: center;
 }
 .ph-dead-ico {
@@ -2243,7 +2288,7 @@ body.players-only #phone-fab:not([hidden]) {
     opacity: 1;
   }
   8% {
-    filter: hue-rotate(90deg) contrast(1.6);
+    filter: contrast(1.8) grayscale(1);
     transform: translateX(0.3em);
   }
   10% {
@@ -2269,7 +2314,7 @@ body.players-only #phone-fab:not([hidden]) {
     opacity: 1;
   }
   80% {
-    filter: saturate(3) hue-rotate(-60deg);
+    filter: contrast(2.2) grayscale(1);
     transform: translateY(-0.2em);
   }
   82% {
@@ -2308,6 +2353,246 @@ body.players-only #phone-fab:not([hidden]) {
 }
 .ph-ytc .ph-btn {
   font-size: 0.75em;
+}
+
+/* PR 36: marca do aparelho (logo), Mapinha e aplicativos
+   extras. A logo é tinta preta sobre o aparelho escuro,
+   então inverte sempre aqui dentro — independente do tema
+   da interface (lição da PR 28: altura em px definida +
+   aspect-ratio do viewBox, nunca height:100%). */
+.ph-brand {
+  display: flex;
+  justify-content: center;
+  margin-top: 1.4em;
+  line-height: 0;
+  pointer-events: none;
+}
+.ph-brand img {
+  display: block;
+  width: auto;
+  height: 26px;
+  aspect-ratio: 375 / 212;
+  object-fit: contain;
+  filter: invert(1);
+  opacity: 0.92;
+  -webkit-user-drag: none;
+  user-drag: none;
+  user-select: none;
+}
+.ph-chin {
+  display: flex;
+  justify-content: center;
+  padding: 0.35em 0 0.05em;
+  line-height: 0;
+  pointer-events: none;
+}
+.ph-chin img {
+  display: block;
+  width: auto;
+  height: 14px;
+  aspect-ratio: 375 / 212;
+  object-fit: contain;
+  filter: invert(1);
+  opacity: 0.75;
+  -webkit-user-drag: none;
+  user-drag: none;
+  user-select: none;
+}
+
+/* Mapinha: host persistente sobre o slot, como o do
+   Spotifai. touch-action: none para o arrastar do mapa não
+   brigar com o scroll da .ph-view no celular real. */
+#ph-map-host {
+  position: absolute;
+  z-index: 4;
+  overflow: hidden;
+  border-radius: 0.6em;
+  background: var(--ph-bg-2);
+  touch-action: none;
+}
+#ph-map-host.is-away {
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+#ph-map {
+  width: 100%;
+  height: 100%;
+}
+.ph-maps {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+}
+.ph-map-slot {
+  flex: 1;
+  min-height: 12em;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--ph-line);
+  border-radius: 0.6em;
+  background: var(--ph-bg-2);
+  touch-action: none;
+}
+.ph-map-bar {
+  align-items: stretch;
+}
+.ph-map-btn {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 1.15em;
+  line-height: 1;
+}
+.ph-map-recenter {
+  flex: 2;
+  font-size: 0.85em;
+}
+.ph-map-attrib {
+  margin: 0.5em 0 0;
+  font-size: 0.62em;
+  text-align: center;
+  color: var(--ph-faint);
+}
+
+/* Aplicativos extras (Gazeta, Horóscopo, Clima, Relógio) */
+.ph-extra-sub {
+  margin: -0.4em 0 0.8em;
+  font-size: 0.72em;
+  text-transform: capitalize;
+  color: var(--ph-muted);
+}
+.ph-news,
+.ph-extra-card {
+  margin-bottom: 0.6em;
+  padding: 0.7em 0.8em;
+  border: 1px solid #ffffff14;
+  border-radius: 0.8em;
+  background: var(--ph-surface);
+}
+.ph-news-tag {
+  font-size: 0.62em;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ph-muted);
+}
+.ph-news h5,
+.ph-extra-card h5 {
+  margin: 0.3em 0 0.4em;
+  font-size: 0.88em;
+  line-height: 1.35;
+}
+.ph-news p,
+.ph-extra-card p {
+  margin: 0 0 0.4em;
+  font-size: 0.78em;
+  line-height: 1.5;
+  color: #d4d4d4;
+}
+.ph-extra-nums {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5em;
+  margin: 0.6em 0;
+  padding: 0.6em 0.8em;
+  border: 1px solid #ffffff14;
+  border-radius: 0.8em;
+  background: var(--ph-surface);
+  font-size: 0.78em;
+  color: var(--ph-muted);
+}
+.ph-extra-nums b {
+  color: var(--ph-text);
+}
+.ph-signos {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.4em;
+  margin-bottom: 0.7em;
+}
+.ph-signo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1em;
+  min-height: 44px;
+  padding: 0.35em 0.1em;
+  font-family: inherit;
+  color: var(--ph-text);
+  background: var(--ph-surface);
+  border: 1px solid #ffffff1a;
+  border-radius: 0.7em;
+  cursor: pointer;
+}
+.ph-signo small {
+  font-size: 0.58em;
+  white-space: nowrap;
+}
+.ph-signo.is-on {
+  color: #0a0a0a;
+  background: #ffffff;
+  border-color: #ffffff;
+  font-weight: 700;
+}
+.ph-clima-top {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  margin-bottom: 0.6em;
+}
+.ph-clima-ico {
+  font-size: 2.2em;
+  line-height: 1;
+}
+.ph-clima-temp {
+  font-size: 2.6em;
+  font-weight: 800;
+  line-height: 1;
+}
+.ph-clima-cond {
+  font-size: 0.8em;
+  line-height: 1.4;
+}
+.ph-clima-cond small {
+  color: var(--ph-muted);
+}
+.ph-clima-horas {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.6em;
+  padding: 0.6em 0.5em;
+  border: 1px solid #ffffff14;
+  border-radius: 0.8em;
+  background: var(--ph-surface);
+}
+.ph-clima-horas span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15em;
+  font-size: 0.78em;
+}
+.ph-clima-horas small {
+  color: var(--ph-muted);
+}
+.ph-sw-time {
+  margin: 0.5em 0 0.7em;
+  font-size: 3em;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+.ph-compose input::placeholder,
+.ph-form input::placeholder,
+.ph-req-name::placeholder {
+  color: var(--ph-faint);
 }
 
 /* ==========================================================================
@@ -2427,7 +2712,7 @@ body.players-only #phone-fab:not([hidden]) {
   line-height: 1.5em;
   text-align: center;
   color: #fff;
-  background: #ef4444;
+  background: var(--danger);
   border-radius: 1em;
   box-shadow: 0 0 0 2px #0008;
 }
@@ -2441,7 +2726,7 @@ body.players-only #phone-fab:not([hidden]) {
   font-size: 0.78em;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #ffffffb0;
+  color: var(--ph-muted);
 }
 .ph-req {
   display: flex;
@@ -2457,7 +2742,7 @@ body.players-only #phone-fab:not([hidden]) {
   font-weight: 700;
 }
 .ph-req small {
-  color: #ffffffa0;
+  color: var(--ph-muted);
 }
 .ph-req-msgs {
   display: flex;
@@ -2465,12 +2750,13 @@ body.players-only #phone-fab:not([hidden]) {
   gap: 0.3em;
 }
 .ph-req-name {
+  min-height: 44px;
   padding: 0.5em 0.7em;
   font-family: inherit;
   font-size: 0.8em;
-  color: #fff;
-  background: #ffffff1a;
-  border: 1px solid #ffffff33;
+  color: var(--ph-text);
+  background: var(--ph-bg-2);
+  border: 1px solid var(--ph-line);
   border-radius: 0.7em;
   outline: none;
 }
@@ -2479,16 +2765,368 @@ body.players-only #phone-fab:not([hidden]) {
   padding: 0.5em 0.7em;
   font-size: 0.72em;
   line-height: 1.35;
-  color: #fde68a;
-  background: #facc1522;
-  border: 1px solid #facc1544;
+  color: var(--ph-text);
+  background: var(--ph-surface-2);
+  border: 1px solid var(--ph-line);
+  border-left: 3px solid #ffffff;
   border-radius: 0.7em;
 }
 .ph-banner.danger {
-  color: #fecaca;
-  background: #ef444422;
-  border-color: #ef444455;
+  color: #ffffff;
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  border-left-color: var(--danger);
 }
+
+/* ==========================================================================
+   PR 36 — Celular: grupos do LilZap (classes novas, prefixo ph-)
+   Alvos de toque ~44px, sem overflow horizontal.
+   ========================================================================== */
+.ph-new-group-btn {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0.5em;
+}
+.ph-group-item {
+  min-height: 44px;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.ph-group-av {
+  background: linear-gradient(135deg, #525252, #171717);
+}
+.ph-group-hint {
+  margin: 0.2em 0 0;
+  text-align: left;
+}
+.ph-group-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+  max-height: 16em;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.ph-group-check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  min-height: 44px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0.4em;
+  border-radius: 0.7em;
+  background: var(--ph-bg-2);
+  cursor: pointer;
+}
+.ph-group-check {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--ph-text);
+}
+.ph-group-members {
+  margin: -0.4em 0 0.6em;
+  font-size: 0.7em;
+  color: var(--ph-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ph-group-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15em;
+}
+.ph-group-msg.out {
+  align-items: flex-end;
+}
+.ph-group-sender {
+  font-size: 0.85em;
+  font-weight: 700;
+  color: #d4d4d4;
+  overflow-wrap: anywhere;
+}
+button.ph-group-sender.is-unknown {
+  min-height: 44px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0.4em 0.6em;
+  margin: -0.2em -0.4em 0;
+  font-family: inherit;
+  color: var(--ph-text);
+  background: #ffffff14;
+  border: 1px solid var(--ph-line);
+  border-radius: 0.7em;
+  cursor: pointer;
+  text-align: left;
+}
+.ph-group-text {
+  overflow-wrap: anywhere;
+}
+/* ==========================================================================
+   PR 36 — InstaGrão, galeria com importação e Ajustes
+   (classes novas; as existentes não mudam aqui)
+   ========================================================================== */
+/* Papel de parede da tela inicial (preto/branco sóbrio). Só na
+   home e nunca na câmera, que precisa continuar transparente
+   para enquadrar o mapa. */
+.ph-screen[data-wallpaper="preto"][data-view="home"] {
+  background: linear-gradient(160deg, #161616 0%, #000 100%);
+}
+.ph-screen[data-wallpaper="grafite"][data-view="home"] {
+  background: linear-gradient(160deg, #3d3d3d 0%, #141414 100%);
+}
+.ph-screen[data-wallpaper="branco"][data-view="home"] {
+  background: linear-gradient(160deg, #ffffff 0%, #e8e8e4 100%);
+}
+.ph-screen[data-wallpaper="branco"][data-view="home"] .ph-status,
+.ph-screen[data-wallpaper="branco"][data-view="home"] .ph-date,
+.ph-screen[data-wallpaper="branco"][data-view="home"] .ph-app,
+.ph-screen[data-wallpaper="branco"][data-view="home"] .ph-nav button {
+  color: #111;
+  text-shadow: none;
+}
+.ph-screen[data-wallpaper="branco"][data-view="home"] .ph-homebtn {
+  border-color: #111;
+}
+
+/* InstaGrão */
+.ph-feed-new {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 0.7em;
+}
+.ph-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7em;
+}
+.ph-post {
+  padding: 0.7em;
+  background: rgba(128, 128, 128, 0.14);
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 0.9em;
+  overflow: hidden;
+}
+.ph-post-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  min-width: 0;
+}
+.ph-post-img {
+  display: block;
+  width: 100%;
+  max-height: 16em;
+  margin-top: 0.6em;
+  border-radius: 0.6em;
+  object-fit: cover;
+  background: #0006;
+}
+.ph-post-text {
+  margin: 0.6em 0 0;
+  font-size: 0.85em;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ph-post-actions {
+  display: flex;
+  gap: 0.5em;
+  margin-top: 0.6em;
+}
+.ph-like {
+  flex: 1;
+  min-height: 44px;
+  padding: 0.4em 0.6em;
+  font-family: inherit;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: inherit;
+  background: rgba(128, 128, 128, 0.14);
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 0.7em;
+  cursor: pointer;
+}
+.ph-like.is-liked {
+  background: rgba(128, 128, 128, 0.28);
+  border-color: rgba(128, 128, 128, 0.7);
+}
+.ph-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35em;
+  margin-top: 0.6em;
+}
+.ph-comment {
+  margin: 0;
+  font-size: 0.8em;
+  line-height: 1.4;
+  word-break: break-word;
+}
+.ph-comment-form {
+  display: flex;
+  gap: 0.4em;
+  margin-top: 0.3em;
+}
+.ph-comment-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.5em 0.8em;
+  font-family: inherit;
+  font-size: 0.85em;
+  color: inherit;
+  background: rgba(128, 128, 128, 0.16);
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  border-radius: 1.4em;
+  outline: none;
+  box-sizing: border-box;
+}
+.ph-post-input {
+  width: 100%;
+  min-height: 5.5em;
+  box-sizing: border-box;
+  padding: 0.7em;
+  font-family: inherit;
+  font-size: 0.9em;
+  color: inherit;
+  background: rgba(128, 128, 128, 0.16);
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  border-radius: 0.7em;
+  resize: vertical;
+  outline: none;
+}
+.ph-pick {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4em;
+}
+.ph-pick-btn {
+  min-height: 44px;
+  padding: 0.3em;
+  overflow: hidden;
+  font-family: inherit;
+  font-size: 0.72em;
+  color: inherit;
+  background: rgba(128, 128, 128, 0.14);
+  border: 2px solid transparent;
+  border-radius: 0.6em;
+  cursor: pointer;
+}
+.ph-pick-btn img {
+  display: block;
+  width: 100%;
+  height: 3.2em;
+  border-radius: 0.4em;
+  object-fit: cover;
+}
+.ph-pick-btn.is-sel {
+  border-color: currentColor;
+}
+
+/* Galeria: importar do aparelho */
+.ph-import-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.ph-import {
+  position: relative;
+  display: block;
+  min-height: 44px;
+  margin-bottom: 0.7em;
+  line-height: 44px;
+  cursor: pointer;
+}
+
+/* Ajustes / Sobre */
+.ph-set-label {
+  margin: 1em 0 0.35em;
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+.ph-set-value {
+  margin: 0;
+  font-size: 0.95em;
+  font-weight: 600;
+  word-break: break-word;
+}
+.ph-slider {
+  width: 100%;
+  min-height: 44px;
+  accent-color: currentColor;
+  cursor: pointer;
+}
+.ph-wall-opts {
+  display: flex;
+  gap: 0.5em;
+}
+.ph-wall-opt {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4em;
+  min-height: 44px;
+  padding: 0.6em 0.3em;
+  font-family: inherit;
+  font-size: 0.78em;
+  font-weight: 600;
+  color: inherit;
+  background: rgba(128, 128, 128, 0.14);
+  border: 2px solid transparent;
+  border-radius: 0.8em;
+  cursor: pointer;
+}
+.ph-wall-opt.is-sel {
+  border-color: currentColor;
+}
+.ph-wall-swatch {
+  width: 2.2em;
+  height: 3.4em;
+  border: 1px solid #ffffff55;
+  border-radius: 0.5em;
+}
+.ph-wall-swatch.is-preto {
+  background: linear-gradient(160deg, #161616, #000);
+}
+.ph-wall-swatch.is-grafite {
+  background: linear-gradient(160deg, #3d3d3d, #141414);
+}
+.ph-wall-swatch.is-branco {
+  background: linear-gradient(160deg, #ffffff, #e8e8e4);
+}
+.ph-about {
+  text-align: center;
+}
+.ph-about .ph-set-value {
+  margin-top: 0.8em;
+}
+/* Logo: tinta preta sobre fundo escuro — altura em px explícita
+   + aspect-ratio do viewBox + invert(1) (lição da PR 28). */
+.ph-about-logo {
+  display: block;
+  width: auto;
+  height: 52px;
+  aspect-ratio: 375 / 212;
+  object-fit: contain;
+  margin: 1.2em auto 0;
+  filter: invert(1);
+  -webkit-user-drag: none;
+  user-drag: none;
+  user-select: none;
+}
+
 .join-card[hidden],
 .auth-host[hidden],
 .account-row[hidden] {

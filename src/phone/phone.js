@@ -51,30 +51,86 @@
  * a ligação estiver tocando. Quem recebe também vibra, quando
  * o aparelho suporta.
  *
+ * PR 36 — grupos do LilZap + preservação dos dados: grupo é
+ * uma conversa em `chats/g_{uids ordenados}` (sem nó novo no
+ * Firebase; ver `cloud.js`), com metadados em
+ * `phone.data.groups[gid]` e convite pelo `inbox`. Membros
+ * são fixos na criação (o gid os codifica): adicionar ou
+ * remover membro fica para depois. Quem mandou aparece pelo
+ * nome que EU salvei na minha agenda; desconhecido aparece
+ * pelo número, tocável para salvar com nome personalizado
+ * (vale só para mim, pelo fluxo de pedido existente).
+ * `phoneFill` também passou a preservar `groups`, `settings`
+ * e qualquer campo desconhecido de topo — antes, campo novo
+ * era descartado no load e apagado no save online, o que
+ * violaria a regra de nunca prejudicar dados existentes.
+ *
+ * PR 36 — InstaGrão, galeria com importação e Ajustes: o feed
+ * online não cria nó novo no Firebase; cada jogador publica,
+ * curte e comenta no próprio `chats/feed_{uid}` (ver
+ * `src/online/cloud.js`), e o app agrega os nós de todos os
+ * jogadores da sala. Posts-semente de NPCs são conteúdo
+ * estático (nada é gravado), como as conversas falsas. Offline,
+ * meus posts/curtidas/comentários vivem em `phone.data.feedLocal`
+ * e os ajustes em `phone.data.settings`, persistidos pelo
+ * `phoneSave()` de sempre (local ou `phoneData/{uid}`).
+ *
  * Tempos originais, sem arredondar: debounce do save online
  * 400 ms, `phonePlaceMusic` 300 ms após abrir, rerender da foto
  * 250 ms, ligação falsa "não atende" 3.500 ms + limpar 2.500 ms,
  * tick da ligação 1.000 ms, relógio 20.000 ms.
+ *
+ * PR 36 (frente 4, implementador 3) — Mapinha + marca do
+ * aparelho + aplicativos extras: o Mapinha sai do `soon` e
+ * vira um segundo mapa MapLibre/OpenFreeMap (a mesma fonte
+ * gratuita do mapa principal, sem chave nova), preguiçoso e
+ * persistente no `#ph-map-host`, no mesmo padrão do host do
+ * Spotifai; a logo do Xandre entra na tela inicial como
+ * marca do aparelho (e no queixo da moldura, no HTML); e
+ * quatro aplicativos locais de `extras.js` (Gazeta Bizarra,
+ * Horóscopo do Stand, Clima Bizarro, Relógio) entram na
+ * grade. Ícones dos apps em tons de cinza (identidade P&B).
+ * Nada disso lê ou grava os dados existentes do celular.
  */
 
 "use strict";
 
 import { $, ic, escapeHTML, initials } from "../core/utils.js";
+import {
+  createStopwatch,
+  formatStopwatch,
+  renderGazeta,
+  renderHoroscopo,
+  renderClima,
+  renderRelogio,
+} from "./extras.js";
 
 /** Chave do localStorage do celular (nunca o save do mapa). */
 export const PHONE_KEY = "jojo_vtt_phone_v1";
 /** Toque de ligação (o arquivo já existe no repo, em `audio/`). */
 export const RINGTONE_SRC = "audio/ringtone.mp4";
+// PR 36: ícones em tons de cinza distinguíveis entre si
+// (identidade preto e branco; o emoji continua dando a cor
+// de cada app). Mapinha sai do `soon` e os extras entram.
 export const PHONE_APPS = [
-  { id: "cam", name: "Câmera", ico: "📷", bg: "linear-gradient(135deg,#5b6472,#2b303a)" },
-  { id: "gallery", name: "Galeria", ico: "🖼️", bg: "linear-gradient(135deg,#f59e0b,#ef4444)" },
-  { id: "zap", name: "LilZap", ico: "💬", bg: "linear-gradient(135deg,#22c55e,#15803d)" },
-  { id: "insta", name: "InstaGrão", ico: "📸", bg: "linear-gradient(135deg,#a855f7,#ec4899)", soon: true },
-  { id: "maps", name: "Mapinha", ico: "🗺️", bg: "linear-gradient(135deg,#38bdf8,#2563eb)", soon: true },
-  { id: "notes", name: "Anotaê", ico: "📝", bg: "linear-gradient(135deg,#facc15,#ca8a04)" },
-  { id: "music", name: "Spotifai", ico: "🎧", bg: "linear-gradient(135deg,#34d399,#0f766e)" },
-  { id: "set", name: "Ajustes", ico: "⚙️", bg: "linear-gradient(135deg,#94a3b8,#475569)", soon: true },
+  { id: "cam", name: "Câmera", ico: "📷", bg: "linear-gradient(135deg,#737373,#262626)" },
+  { id: "gallery", name: "Galeria", ico: "🖼️", bg: "linear-gradient(135deg,#f5f5f5,#a3a3a3)" },
+  { id: "zap", name: "LilZap", ico: "💬", bg: "linear-gradient(135deg,#404040,#0a0a0a)" },
+  { id: "insta", name: "InstaGrão", ico: "📸", bg: "linear-gradient(135deg,#d4d4d4,#737373)" },
+  { id: "maps", name: "Mapinha", ico: "🗺️", bg: "linear-gradient(135deg,#e5e5e5,#525252)" },
+  { id: "notes", name: "Anotaê", ico: "📝", bg: "linear-gradient(135deg,#fafafa,#d4d4d4)" },
+  { id: "music", name: "Spotifai", ico: "🎧", bg: "linear-gradient(135deg,#262626,#000000)" },
+  { id: "set", name: "Ajustes", ico: "⚙️", bg: "linear-gradient(45deg,#a3a3a3,#404040)" },
+  { id: "gazeta", name: "Gazeta", ico: "🗞️", bg: "linear-gradient(135deg,#ffffff,#e5e5e5)" },
+  { id: "horoscopo", name: "Horóscopo", ico: "🔮", bg: "linear-gradient(45deg,#171717,#525252)" },
+  { id: "clima", name: "Clima", ico: "🌦️", bg: "linear-gradient(45deg,#e5e5e5,#a3a3a3)" },
+  { id: "relogio", name: "Relógio", ico: "⏱️", bg: "linear-gradient(135deg,#525252,#171717)" },
 ];
+/** Estilo do Mapinha: o mesmo OpenFreeMap gratuito do mapa principal. */
+export const PHONE_MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
+/** Centro padrão do Mapinha (Diadema, o INITIAL_VIEW da região). */
+export const PHONE_MAP_CENTER = [-46.62, -23.6575];
+export const PHONE_MAP_ZOOM = 14;
 export const PHONE_CONTACTS = [
   { id: "mae", name: "Mãe", last: "Filho, já almoçou?", msgs: [["in", "Filho, já almoçou?"], ["in", "Leva casaco, tá frio 🧥"]] },
   { id: "firma", name: "Grupo da Firma 🏢", last: "Reunião amanhã às 8h (obrigatória)", msgs: [["in", "Pessoal, reunião amanhã às 8h"], ["in", "Reunião amanhã às 8h (obrigatória)"]] },
@@ -82,6 +138,152 @@ export const PHONE_CONTACTS = [
   { id: "zé", name: "Delivery do Seu Zé", last: "Seu pedido saiu pra entrega!", msgs: [["in", "Seu pedido saiu pra entrega!"], ["in", "Se não atender o interfone eu deixo com o porteiro"]] },
   { id: "ex", name: "Não Atender", last: "Visualizado", msgs: [["out", "oi"], ["out", "sei que você viu"]] },
 ];
+
+/**
+ * PR 36 — posts-semente do InstaGrão: os NPCs dos contatos
+ * falsos postando memes de Diadema/JoJo. Conteúdo estático,
+ * renderizado nos dois modos (online e local) sem gravar nada
+ * no Firebase — mesmo padrão das conversas falsas. Os tempos
+ * são relativos à abertura do app para as sementes nascerem
+ * logo abaixo dos posts novos da mesa, sem fingir data fixa.
+ * Curtir/comentar uma semente fica só neste aparelho
+ * (`feedLocal`), porque não há nó de NPC para escrever.
+ */
+export const FEED_SEEDS = [
+  { id: "seed:mae", authorName: "Mãe", t: Date.now() - 2 * 60 * 60 * 1000, text: "Filho, vi um rapaz fazendo uma pose MUITO estranha no ponto de ônibus aqui em Diadema. É amigo seu? 👵📸" },
+  { id: "seed:ze", authorName: "Delivery do Seu Zé", t: Date.now() - 5 * 60 * 60 * 1000, text: "Promoção do dia: pastel de vento com suco de tamarindo que parece limão 🥟 Quem pedir pelo InstaGrão ganha um \u201cora ora ora\u201d de brinde!" },
+  { id: "seed:tio", authorName: "Tio do Pavê", t: Date.now() - 9 * 60 * 60 * 1000, text: "BOM DIA 🌞🙏 Se o seu Stand não acordou cedo, quem acordou foi você. Repasse pra 10 pessoas ou o pavê murcha 🍮" },
+];
+
+/** PR 36 — papéis de parede dos Ajustes (preto e branco, sóbrios). */
+export const PHONE_WALLPAPERS = [
+  { id: "preto", name: "Preto" },
+  { id: "grafite", name: "Grafite" },
+  { id: "branco", name: "Branco" },
+];
+
+/** Piso do brilho da tela: abaixo disso o celular fica ilegível. */
+export const PHONE_MIN_BRIGHTNESS = 0.4;
+/** Teto do texto de um post/comentário do InstaGrão. */
+export const FEED_TEXT_MAX = 500;
+export const FEED_COMMENT_MAX = 200;
+/** Teto da imagem de um post (dataURL já reduzida p/ 520px). */
+export const FEED_IMG_MAX = 600000;
+/** Teto de registros locais do feed guardados no aparelho. */
+export const FEED_LOCAL_MAX = 300;
+
+const feedImgOk = (img) => typeof img === "string" && img.startsWith("data:image/") && img.length <= FEED_IMG_MAX;
+const feedTimeOk = (t) => typeof t === "number" && Number.isFinite(t) && t > 0;
+
+/** Ajustes saneados: brilho com piso, papel de parede conhecido. */
+export function sanitizePhoneSettings(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const b = Number(r.brightness);
+  // Chaves desconhecidas são preservadas: outro ajuste futuro
+  // não pode ser apagado pelo saneamento destes dois.
+  return {
+    ...r,
+    brightness: Number.isFinite(b) ? Math.min(1, Math.max(PHONE_MIN_BRIGHTNESS, b)) : 1,
+    wallpaper: PHONE_WALLPAPERS.some((w) => w.id === r.wallpaper) ? r.wallpaper : "preto",
+  };
+}
+
+/**
+ * Registros locais do feed saneados (posts/curtidas/comentários
+ * deste aparelho). Entrada inválida é descartada, nunca quebra
+ * o resto — mesma postura do `phoneFill` com a galeria.
+ */
+export function sanitizeFeedLocal(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const e of raw) {
+    if (!e || typeof e !== "object" || !feedTimeOk(e.t)) continue;
+    if (e.kind === "post" && typeof e.id === "string" && e.id && typeof e.text === "string") {
+      const post = { id: e.id.slice(0, 80), kind: "post", from: "local", t: e.t, text: e.text.slice(0, FEED_TEXT_MAX) };
+      if (feedImgOk(e.img)) post.img = e.img;
+      if (post.text || post.img) out.push(post);
+    } else if (e.kind === "like" && typeof e.post === "string" && e.post && typeof e.on === "boolean") {
+      out.push({ kind: "like", from: "local", t: e.t, post: e.post.slice(0, 160), on: e.on });
+    } else if (e.kind === "comment" && typeof e.post === "string" && e.post && typeof e.text === "string" && e.text.trim()) {
+      out.push({ kind: "comment", from: "local", t: e.t, post: e.post.slice(0, 160), text: e.text.slice(0, FEED_COMMENT_MAX) });
+    }
+  }
+  return out.slice(-FEED_LOCAL_MAX);
+}
+
+/**
+ * PR 36 — agrega o feed: posts de todos os jogadores (cada um
+ * no seu `chats/feed_{uid}`), registros locais e sementes,
+ * com curtidas (vale o ÚLTIMO like/unlike de cada usuário por
+ * post) e comentários. Quem assina um registro é o DONO do nó
+ * onde ele está, não o campo `from` — ninguém curte "em nome"
+ * de outro escrevendo no próprio nó. Autor: agenda quando o
+ * contato é conhecido, senão nome do jogador, senão o número.
+ * Pura, para testar sem Firebase nem DOM.
+ */
+export function aggregateFeed({ entriesByUid = {}, players = {}, contacts = {}, myUid = "", localEntries = [], seeds = FEED_SEEDS } = {}) {
+  const fmt = (d) => {
+    d = String(d || "").replace(/\D/g, "");
+    return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d;
+  };
+  const nameFor = (uid) => {
+    if (!uid || uid === "local" || (myUid && uid === myUid)) return "Você";
+    const known = Object.values(contacts || {}).find((c) => c && c.uid === uid);
+    if (known && known.name) return String(known.name).slice(0, 30);
+    const p = (players || {})[uid];
+    if (p && p.name) return String(p.name).slice(0, 30);
+    if (p && p.number) return fmt(p.number);
+    return "Jogador";
+  };
+  const posts = new Map();
+  const likes = new Map(); // postId -> Map(uid -> {on, t})
+  const comments = new Map(); // postId -> [{...}]
+  const addPost = (id, authorUid, authorName, t, text, img, flags = {}) => {
+    if (!id || posts.has(id)) return;
+    const post = { id, authorUid, authorName, t, text: String(text || "").slice(0, FEED_TEXT_MAX), likes: 0, likedByMe: false, comments: [], ...flags };
+    if (feedImgOk(img)) post.img = img;
+    if (post.text || post.img) posts.set(id, post);
+  };
+  for (const seed of seeds || []) {
+    if (seed && seed.id) addPost(seed.id, "", seed.authorName || "NPC", seed.t, seed.text, null, { seed: true });
+  }
+  const addEntry = (actorUid, key, e, local) => {
+    if (!e || typeof e !== "object" || !feedTimeOk(e.t)) return;
+    if (e.kind === "post" && typeof e.text === "string") {
+      const id = local ? (typeof e.id === "string" && e.id ? e.id : "") : `${actorUid}/${key}`;
+      addPost(id, actorUid, nameFor(actorUid), e.t, e.text, e.img, local ? { local: true } : {});
+    } else if (e.kind === "like" && typeof e.post === "string" && e.post && typeof e.on === "boolean") {
+      if (!likes.has(e.post)) likes.set(e.post, new Map());
+      const byUser = likes.get(e.post);
+      const prev = byUser.get(actorUid);
+      if (!prev || e.t >= prev.t) byUser.set(actorUid, { on: e.on, t: e.t });
+    } else if (e.kind === "comment" && typeof e.post === "string" && e.post && typeof e.text === "string" && e.text.trim()) {
+      if (!comments.has(e.post)) comments.set(e.post, []);
+      comments.get(e.post).push({
+        id: local ? `local-comment-${e.t}-${comments.get(e.post).length}` : `${actorUid}/${key}`,
+        authorUid: actorUid,
+        authorName: nameFor(actorUid),
+        t: e.t,
+        text: e.text.slice(0, FEED_COMMENT_MAX),
+      });
+    }
+  };
+  for (const [uid, entries] of Object.entries(entriesByUid || {})) {
+    if (!entries || typeof entries !== "object") continue;
+    for (const [key, e] of Object.entries(entries)) addEntry(uid, key, e, false);
+  }
+  for (const e of sanitizeFeedLocal(localEntries)) addEntry(myUid || "local", e.id || "", e, true);
+  const me = myUid || "local";
+  for (const post of posts.values()) {
+    const byUser = likes.get(post.id);
+    if (byUser) {
+      post.likes = [...byUser.values()].filter((l) => l.on).length;
+      post.likedByMe = !!(byUser.get(me) && byUser.get(me).on);
+    }
+    post.comments = (comments.get(post.id) || []).sort((a, b) => a.t - b.t);
+  }
+  return [...posts.values()].sort((a, b) => b.t - a.t || String(a.id).localeCompare(String(b.id)));
+}
 
 /** Debounce do save online (original: 400 ms). */
 export const PHONE_CLOUD_SAVE_MS = 400;
@@ -97,6 +299,8 @@ export const PHONE_FAKE_CLEAR_MS = 2500;
 export const PHONE_CALL_TICK_MS = 1000;
 /** Intervalo do relógio do celular (original: 20000 ms). */
 export const PHONE_CLOCK_MS = 20000;
+/** Tick do cronômetro do Relógio (PR 36: décimos de segundo). */
+export const PHONE_SW_TICK_MS = 100;
 
 /** Storage em memória (fallback para Node/testes; o navegador usa o localStorage real). */
 function memoryStorage() {
@@ -177,6 +381,16 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     return c && typeof c.uid === "string" ? c.uid : "";
   };
   const getMap = () => hooks.map || runtime.map || null;
+  // PR 36 (Mapinha): o MapLibre chega por `hooks.mapLib`
+  // (ligado no main.js desde o PR 11) ou pelo global do CDN.
+  // Sem nenhum dos dois (Node/testes), a tela mostra o
+  // estado vazio em vez de lançar.
+  const getMapLib = () =>
+    hooks.mapLib || (win && win.maplibregl) || null;
+  // Relógio monotônico do app para o cronômetro (o
+  // `hooks.now` do main.js é performance.now; sem ele,
+  // Date.now basta para um cronômetro de sessão).
+  const nowFn = () => (typeof hooks.now === "function" ? hooks.now() : Date.now());
   const tokenMarkers = () => runtime.tokenMarkers || new Map();
 
   // --- adaptadores do cloud (12e): no-op / null sem Firebase --------
@@ -208,6 +422,21 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     const c = getCloud();
     if (c && typeof c.sendChat === "function") c.sendChat(uid, text);
   };
+  // PR 36 — grupos do LilZap (adaptadores, no-op sem cloud):
+  // criar devolve `{ gid, name, members, createdBy, t }` (ou
+  // null offline); escutar/enviar usam o gid da conversa.
+  const cloudCreateGroup = async (name, members) => {
+    const c = getCloud();
+    return c && typeof c.createGroup === "function" ? c.createGroup(name, members) : null;
+  };
+  const cloudListenGroup = (gid) => {
+    const c = getCloud();
+    if (c && typeof c.listenGroup === "function") c.listenGroup(gid);
+  };
+  const cloudSendGroupChat = (gid, text) => {
+    const c = getCloud();
+    if (c && typeof c.sendGroupChat === "function") c.sendGroupChat(gid, text);
+  };
   const cloudCallStart = (uid, name) => {
     const c = getCloud();
     if (c && typeof c.callStart === "function") c.callStart(uid, name);
@@ -220,16 +449,60 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     const c = getCloud();
     if (c && typeof c.callEnd === "function") c.callEnd(status);
   };
+  // PR 36 — InstaGrão: o cloud escuta `players` + o
+  // `chats/feed_{uid}` de cada jogador e publica/curte/comenta
+  // sempre no MEU nó. Sem cloud (local), o feed usa só
+  // `phone.data.feedLocal` + sementes.
+  const cloudListenFeed = () => {
+    const c = getCloud();
+    if (c && typeof c.listenFeed === "function") c.listenFeed();
+  };
+  const cloudFeedPublish = (entry) => {
+    const c = getCloud();
+    return c && typeof c.feedPublish === "function" ? c.feedPublish(entry) : null;
+  };
+  const cloudFeedLike = (postId, on) => {
+    const c = getCloud();
+    return c && typeof c.feedLike === "function" ? c.feedLike(postId, on) : null;
+  };
+  const cloudFeedComment = (postId, text) => {
+    const c = getCloud();
+    return c && typeof c.feedComment === "function" ? c.feedComment(postId, text) : null;
+  };
+  // `FileReader`/`Image` resolvidos na hora do uso (como o
+  // `Audio` da PR 35): no navegador vêm da janela; nos testes,
+  // de `hooks`. Sem eles, importar foto avisa em vez de lançar.
+  const fileReaderCtor = () =>
+    hooks.FileReader || (win && win.FileReader) || (typeof FileReader !== "undefined" ? FileReader : null);
+  const imageCtor = () =>
+    hooks.Image || (win && win.Image) || (typeof Image !== "undefined" ? Image : null);
 
   const phone = {
     open: false,
     max: false,
     view: "home",
     arg: null,
-    data: { gallery: [], chats: {}, notes: "", contacts: {}, number: "" },
+    data: {
+      gallery: [], chats: {}, notes: "", contacts: {}, number: "",
+      // PR 36: grupos do LilZap, ajustes e registros locais do
+      // InstaGrão. Saves antigos não têm os campos — os padrões
+      // valem e nada do que já existia é apagado (ver
+      // `phoneFill`).
+      groups: {},
+      settings: { brightness: 1, wallpaper: "preto" },
+      feedLocal: [],
+    },
+    feedOpenComments: {},
+    commentDrafts: {},
+    postDraft: "",
     health: { battery: 100, broken: false },
     call: null,
     cloudChats: {},
+    // PR 36: mensagens dos grupos por gid e rascunho da tela
+    // "Novo grupo" (nome + contatos marcados), para o
+    // rerender não perder a seleção.
+    groupChats: {},
+    groupDraft: { name: "", selected: {} },
     requests: {},
     reqNames: {},
   };
@@ -255,13 +528,65 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       phoneSave();
     }
   }
+  // PR 36 — metadados de grupo vindos do save/convite: só
+  // entradas bem-formadas entram, mas campos extras dentro do
+  // grupo são preservados (nunca descartar dado em silêncio).
+  function sanitizeGroups(rawGroups) {
+    const out = {};
+    if (!rawGroups || typeof rawGroups !== "object" || Array.isArray(rawGroups)) return out;
+    for (const [gid, g] of Object.entries(rawGroups)) {
+      if (gid === "__proto__" || gid === "constructor" || gid === "prototype") continue;
+      if (!g || typeof g !== "object" || Array.isArray(g)) continue;
+      const seen = new Set();
+      const members = (Array.isArray(g.members) ? g.members : [])
+        .filter((m) => m && typeof m === "object" && typeof m.uid === "string" && m.uid && !seen.has(m.uid) && seen.add(m.uid))
+        .map((m) => ({ ...m, uid: m.uid, number: typeof m.number === "string" ? m.number : "" }));
+      out[gid] = {
+        ...g,
+        name: typeof g.name === "string" && g.name.trim() ? g.name.slice(0, 60) : "Grupo",
+        members,
+        createdBy: typeof g.createdBy === "string" ? g.createdBy : "",
+        t: Number.isFinite(Number(g.t)) ? Number(g.t) : 0,
+      };
+    }
+    return out;
+  }
   function phoneFill(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) raw = {};
     const d = phone.data;
+    // PR 36 — preservação: campo desconhecido de topo (de um
+    // app futuro, por exemplo) sobrevive ao round-trip em vez
+    // de ser descartado aqui e apagado no próximo save. O que
+    // já estava na memória e não veio no raw também fica: um
+    // save online antigo não apaga dado local mais novo.
+    const known = new Set(["gallery", "chats", "notes", "contacts", "number", "groups", "settings", "feedLocal"]);
+    for (const [k, v] of Object.entries(raw)) {
+      if (known.has(k)) continue;
+      // `__proto__` como dado, nunca como protótipo do objeto.
+      if (k === "__proto__")
+        Object.defineProperty(d, k, { value: v, enumerable: true, writable: true, configurable: true });
+      else d[k] = v;
+    }
     d.gallery = Array.isArray(raw.gallery) ? raw.gallery.filter((x) => typeof x === "string" && x.startsWith("data:image/")).slice(0, 12) : [];
     d.chats = raw.chats && typeof raw.chats === "object" ? raw.chats : {};
     d.notes = typeof raw.notes === "string" ? raw.notes.slice(0, 4000) : "";
     d.contacts = raw.contacts && typeof raw.contacts === "object" ? raw.contacts : {};
+    // groups/settings: lê do raw quando bem-formados; ausentes
+    // ou inválidos NÃO zeram o que já existe (save antigo).
+    if (raw.groups && typeof raw.groups === "object" && !Array.isArray(raw.groups)) d.groups = sanitizeGroups(raw.groups);
+    else if (!d.groups || typeof d.groups !== "object") d.groups = {};
+    if (raw.settings && typeof raw.settings === "object" && !Array.isArray(raw.settings)) d.settings = raw.settings;
+    else if (!d.settings || typeof d.settings !== "object") d.settings = {};
     if (!isOnline() && typeof raw.number === "string") d.number = raw.number;
+    // PR 36: save antigo (sem os campos) NÃO apaga ajustes nem
+    // posts locais que já estão neste aparelho; campo presente
+    // e bem-formado é saneado (brilho com piso, só registros
+    // válidos, chaves desconhecidas de `settings` preservadas).
+    // Tipo inválido também não zera o que existe na memória.
+    if (raw.settings && typeof raw.settings === "object" && !Array.isArray(raw.settings))
+      d.settings = sanitizePhoneSettings(raw.settings);
+    if (Array.isArray(raw.feedLocal)) d.feedLocal = sanitizeFeedLocal(raw.feedLocal);
+    phoneApplySettings();
   }
   let phoneSaveTimer = 0;
   function phoneSave() {
@@ -279,6 +604,34 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         phone.data.gallery.pop(); // espaço cheio: descarta a foto mais antiga
       }
     }
+  }
+
+  // PR 36 — Ajustes: brilho (`filter` na tela, com piso para
+  // não ficar ilegível) e papel de parede da tela inicial.
+  // Reaplicado a cada render e ao carregar (`phoneFill`), para
+  // sobreviver a reload e à troca de aparelho (online).
+  function phoneApplySettings() {
+    if (!doc) return;
+    const scr = getEl("ph-screen");
+    if (!scr) return;
+    const settings = sanitizePhoneSettings(phone.data.settings);
+    phone.data.settings = settings;
+    scr.style.filter = `brightness(${settings.brightness})`;
+    scr.dataset.wallpaper = settings.wallpaper;
+  }
+  function phoneSetBrightness(value) {
+    const settings = sanitizePhoneSettings({ ...phone.data.settings, brightness: Number(value) });
+    phone.data.settings = settings;
+    phoneApplySettings();
+    return settings.brightness;
+  }
+  function phoneSetWallpaper(id) {
+    const settings = sanitizePhoneSettings({ ...phone.data.settings, wallpaper: id });
+    phone.data.settings = settings;
+    phoneApplySettings();
+    phoneSave();
+    if (phone.open) phoneRender();
+    return settings.wallpaper;
   }
 
   function phoneToggle() {
@@ -300,7 +653,12 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     getEl("ph-expand").title = phone.max ? "Reduzir celular" : "Ampliar celular";
     getEl("ph-expand").innerHTML = ic(phone.max ? "shrink" : "expand");
     if (phone.open) phoneRender();
-    setTimeoutFn(phonePlaceMusic, PHONE_MUSIC_PLACE_MS);
+    // Após a transição de abrir/ampliar (300 ms), os hosts
+    // persistentes (vídeo e Mapinha) são reposicionados.
+    setTimeoutFn(() => {
+      phonePlaceMusic();
+      phonePlaceMap();
+    }, PHONE_MUSIC_PLACE_MS);
   }
   function phoneGo(view, arg = null) {
     phone.view = view;
@@ -406,12 +764,323 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     host.style.height = `${b.height}px`;
   }
 
+  // ---------- PR 36: grupos do LilZap (telas e agenda própria) ----------
+  function groupMeta(gid) {
+    const g = (phone.data.groups || {})[gid];
+    return g && typeof g === "object" ? g : null;
+  }
+  /**
+   * Nome de quem mandou, na MINHA agenda: contato salvo mostra
+   * o nome que eu dei (mesmo pendente); desconhecido mostra o
+   * número dos metadados do grupo, tocável para salvar.
+   */
+  function phoneGroupSender(gid, uid) {
+    if (uid && uid === cloudUid()) return { label: "Você", known: true, number: cloudNumber() };
+    const known = uid ? contactByUid(uid) : null;
+    if (known) return { label: known[1].name || fmtNumber(known[0]), known: true, number: known[0] };
+    const meta = groupMeta(gid);
+    const member = meta && (meta.members || []).find((m) => m && m.uid === uid);
+    const number = member && typeof member.number === "string" ? member.number : "";
+    return { label: number ? fmtNumber(number) : "Participante", known: false, number };
+  }
+  function lastGroupMsg(gid) {
+    const a = phone.groupChats[gid];
+    return a && a.length ? a[a.length - 1] : null;
+  }
+  function groupListHTML() {
+    const groups = Object.entries(phone.data.groups || {})
+      .filter(([, g]) => g && typeof g === "object")
+      .sort(([ga, a], [gb, b]) => ((lastGroupMsg(gb) || {}).t || b.t || 0) - ((lastGroupMsg(ga) || {}).t || a.t || 0));
+    return groups
+      .map(([gid, g]) => {
+        const last = lastGroupMsg(gid);
+        const sub = last
+          ? `${phoneGroupSender(gid, last.from).label}: ${last.text}`
+          : `${(g.members || []).length} participantes`;
+        return `<button type="button" class="ph-contact ph-group-item" data-act="open-group" data-group="${escapeHTML(gid)}"><span class="ph-av ph-group-av">${escapeHTML(initials(g.name))}</span><span class="ph-cinfo"><b>${escapeHTML(g.name)}</b><small>${escapeHTML(sub)}</small></span></button>`;
+      })
+      .join("");
+  }
+  function renderNewGroup(v) {
+    const eligible = Object.entries(phone.data.contacts || {}).filter(
+      ([, c]) => c && c.uid && contactStatus(c) === "accepted",
+    );
+    const draft = phone.groupDraft;
+    v.innerHTML = `<div class="ph-page"><h4>Novo grupo</h4>
+      <form id="ph-group-form" class="ph-form" autocomplete="off">
+        <input id="ph-group-name" type="text" maxlength="60" placeholder="Nome do grupo" value="${escapeHTML(draft.name || "")}" />
+        <p class="ph-empty ph-group-hint">Escolha quem entra no grupo:</p>
+        <div class="ph-group-picks">${
+          eligible.length
+            ? eligible
+                .map(
+                  ([n, c]) => `<label class="ph-group-check-row"><input type="checkbox" class="ph-group-check" data-uid="${escapeHTML(c.uid)}" data-number="${escapeHTML(n)}" ${draft.selected[c.uid] ? "checked" : ""} /><span class="ph-av">${escapeHTML(initials(c.name))}</span><span class="ph-cinfo"><b>${escapeHTML(c.name)}</b><small>${escapeHTML(fmtNumber(n))}</small></span></label>`,
+                )
+                .join("")
+            : '<p class="ph-empty">Nenhum contato aceito ainda. Adicione contatos para criar um grupo.</p>'
+        }</div>
+        <p class="ph-empty" id="ph-group-err"></p>
+        <button type="submit" class="ph-btn">Criar grupo</button>
+        <p class="ph-empty">Quem entra é definido na criação do grupo.</p>
+      </form></div>`;
+  }
+  function renderGroupChat(v) {
+    const gid = phone.arg;
+    const meta = groupMeta(gid);
+    if (!meta) return phoneGo("zap");
+    const msgs = phone.groupChats[gid] || [];
+    const keep = getEl("ph-msg-input") ? getEl("ph-msg-input").value : "";
+    const membersLabel = (meta.members || []).map((m) => phoneGroupSender(gid, m.uid).label).join(", ");
+    v.innerHTML = `<div class="ph-page ph-chat"><h4>${escapeHTML(meta.name)}</h4>
+      <p class="ph-group-members">${escapeHTML(membersLabel)}</p>
+      <div class="ph-msgs" id="ph-msgs">${msgs
+        .map((m) => {
+          const mine = m.from === cloudUid();
+          const sender = mine ? null : phoneGroupSender(gid, m.from);
+          const head = mine
+            ? ""
+            : sender.known
+              ? `<span class="ph-group-sender">${escapeHTML(sender.label)}</span>`
+              : sender.number
+                ? `<button type="button" class="ph-group-sender is-unknown" data-act="save-unknown" data-number="${escapeHTML(sender.number)}" aria-label="Salvar contato ${escapeHTML(sender.label)}">${escapeHTML(sender.label)}</button>`
+                : `<span class="ph-group-sender">${escapeHTML(sender.label)}</span>`;
+          return `<div class="ph-msg ph-group-msg ${mine ? "out" : "in"}">${head}<span class="ph-group-text">${escapeHTML(m.text)}</span></div>`;
+        })
+        .join("")}</div>
+      <form class="ph-compose" id="ph-compose"><input id="ph-msg-input" type="text" maxlength="200" placeholder="Mensagem" autocomplete="off" /><button type="submit" class="ph-send" aria-label="Enviar">➤</button></form></div>`;
+    getEl("ph-msg-input").value = keep;
+    const box = getEl("ph-msgs");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  // ---------- PR 36: InstaGrão / Ajustes (telas) ----------
+  /** Feed agregado agora: jogadores da sala + locais + sementes. */
+  function feedPosts() {
+    const c = getCloud();
+    return aggregateFeed({
+      entriesByUid: (c && c.feedByUid) || {},
+      players: (c && c.players) || {},
+      contacts: phone.data.contacts,
+      myUid: cloudUid(),
+      localEntries: phone.data.feedLocal,
+    });
+  }
+  const feedTime = (t) => {
+    try {
+      return new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    } catch (_) {
+      return "";
+    }
+  };
+  function renderFeed(v) {
+    // Online, garante os listeners (idempotente no cloud); o
+    // `cloudJoin` já liga, isto cobre abrir o app antes da sala.
+    if (isOnline()) cloudListenFeed();
+    const posts = feedPosts();
+    const scroll = v.scrollTop || 0;
+    const invite = posts.some((post) => !post.seed)
+      ? ""
+      : '<p class="ph-empty">Ainda ninguém da mesa postou por aqui. Seja o primeiro a largar um meme! 📸</p>';
+    v.innerHTML = `<div class="ph-page"><h4>InstaGrão</h4>
+      <button type="button" class="ph-btn ph-feed-new" data-act="feed-new">+ Novo post</button>
+      ${invite}
+      <div class="ph-feed">${posts.map((post) => {
+        const open = !!phone.feedOpenComments[post.id];
+        const comments = open
+          ? `<div class="ph-comments">${post.comments.map((c) => `<p class="ph-comment"><b>${escapeHTML(c.authorName)}</b> ${escapeHTML(c.text)}</p>`).join("")}
+              <form class="ph-comment-form" data-post="${escapeHTML(post.id)}" autocomplete="off">
+                <input class="ph-comment-input" data-post="${escapeHTML(post.id)}" type="text" maxlength="${FEED_COMMENT_MAX}" placeholder="Comentar..." value="${escapeHTML(phone.commentDrafts[post.id] || "")}" />
+                <button type="submit" class="ph-send" aria-label="Enviar comentário">➤</button>
+              </form></div>`
+          : "";
+        return `<article class="ph-post" data-post-id="${escapeHTML(post.id)}">
+          <div class="ph-post-head"><span class="ph-av">${escapeHTML(initials(post.authorName))}</span>
+            <span class="ph-cinfo"><b>${escapeHTML(post.authorName)}</b><small>${escapeHTML(feedTime(post.t))}${post.seed ? " · NPC" : ""}${post.local && isOnline() ? " · só neste aparelho" : ""}</small></span></div>
+          ${post.img ? `<img class="ph-post-img" src="${post.img}" alt="Foto do post de ${escapeHTML(post.authorName)}" />` : ""}
+          ${post.text ? `<p class="ph-post-text">${escapeHTML(post.text)}</p>` : ""}
+          <div class="ph-post-actions">
+            <button type="button" class="ph-like${post.likedByMe ? " is-liked" : ""}" data-act="feed-like" data-post="${escapeHTML(post.id)}" aria-pressed="${post.likedByMe ? "true" : "false"}" aria-label="Curtir">${post.likedByMe ? "❤️" : "🤍"} ${post.likes}</button>
+            <button type="button" class="ph-like" data-act="feed-comments" data-post="${escapeHTML(post.id)}" aria-expanded="${open ? "true" : "false"}">💬 ${post.comments.length}</button>
+          </div>${comments}</article>`;
+      }).join("")}</div></div>`;
+    if (scroll) v.scrollTop = scroll;
+  }
+  function renderFeedComposer(v) {
+    const g = phone.data.gallery;
+    const sel = typeof phone.arg === "number" && g[phone.arg] ? phone.arg : null;
+    v.innerHTML = `<div class="ph-page"><h4>Novo post</h4>
+      <form id="ph-post-form" class="ph-form" autocomplete="off">
+        <textarea id="ph-post-text" class="ph-post-input" maxlength="${FEED_TEXT_MAX}" placeholder="Conta o meme...">${escapeHTML(phone.postDraft || "")}</textarea>
+        ${sel !== null ? `<img class="ph-post-img" src="${g[sel]}" alt="Foto escolhida" />` : ""}
+        ${g.length ? `<p class="ph-set-label">Foto da galeria (opcional)</p><div class="ph-pick">
+          <button type="button" class="ph-pick-btn${sel === null ? " is-sel" : ""}" data-act="feed-pick" data-idx="-1">Sem foto</button>
+          ${g.map((src, i) => `<button type="button" class="ph-pick-btn${sel === i ? " is-sel" : ""}" data-act="feed-pick" data-idx="${i}" aria-label="Usar foto ${i + 1}"><img src="${src}" alt="" /></button>`).join("")}
+        </div>` : '<p class="ph-empty">Sem fotos na galeria ainda — poste só o texto ou importe uma foto na Galeria.</p>'}
+        <button type="submit" class="ph-btn">Publicar no InstaGrão</button>
+        <p class="ph-empty">${isOnline() ? "Todo mundo da mesa vai ver." : "Você está offline: o post fica neste aparelho."}</p>
+      </form></div>`;
+  }
+  function renderSettings(v) {
+    const settings = sanitizePhoneSettings(phone.data.settings);
+    const pct = Math.round(settings.brightness * 100);
+    v.innerHTML = `<div class="ph-page"><h4>Ajustes</h4>
+      <p class="ph-set-label">Brilho da tela <span id="ph-brightness-val">${pct}%</span></p>
+      <input id="ph-brightness" class="ph-slider" type="range" min="${Math.round(PHONE_MIN_BRIGHTNESS * 100)}" max="100" step="1" value="${pct}" aria-label="Brilho da tela" />
+      <p class="ph-set-label">Papel de parede</p>
+      <div class="ph-wall-opts">${PHONE_WALLPAPERS.map((w) => `<button type="button" class="ph-wall-opt${settings.wallpaper === w.id ? " is-sel" : ""}" data-act="set-wallpaper" data-wallpaper="${w.id}" aria-pressed="${settings.wallpaper === w.id ? "true" : "false"}"><span class="ph-wall-swatch is-${w.id}"></span>${w.name}</button>`).join("")}</div>
+      <p class="ph-set-label">Meu número</p>
+      <p class="ph-set-value">${escapeHTML(fmtNumber(phoneNumber()) || "—")}</p>
+      <p class="ph-set-label">Aparelho</p>
+      <p class="ph-set-value">Xandre Phone 1</p>
+      <button type="button" class="ph-btn ph-feed-new" data-act="open-about">Sobre</button>
+    </div>`;
+  }
+  function renderAbout(v) {
+    // Logo: tinta preta sobre fundo escuro — altura em px
+    // explícita + aspect-ratio + invert(1) (lição da PR 28).
+    v.innerHTML = `<div class="ph-page ph-about"><h4>Sobre</h4>
+      <img class="ph-about-logo" src="assets/logo.svg" alt="Xandre" draggable="false" />
+      <p class="ph-set-value">Xandre Phone 1</p>
+      <p class="ph-empty">Meu número: ${escapeHTML(fmtNumber(phoneNumber()) || "—")}<br />InstaGrão, LilZap e companhia, direto de Diadema.<br />Criado por Pablo Vasconcelos</p>
+    </div>`;
+  }
+
+  // ---------- Mapinha (PR 36) ----------
+  // Segundo mapa MapLibre dentro do celular, reusando a
+  // fonte gratuita do mapa principal (OpenFreeMap, sem
+  // chave nova). Como o vídeo do Spotifai, ele vive num
+  // host persistente (`#ph-map-host`, fora da lista de
+  // telas) posicionado sobre o slot da tela: trocar de app
+  // só esconde o host, o mapa não é destruído nem recriado.
+  // Nasce preguiçosamente na primeira abertura.
+  let miniMap = null;
+  let miniMapSize = "";
+  const phoneMapCenter = () => {
+    const main = getMap();
+    try {
+      const c = main && typeof main.getCenter === "function" ? main.getCenter() : null;
+      if (c && Number.isFinite(c.lng) && Number.isFinite(c.lat)) return [c.lng, c.lat];
+    } catch (_) {}
+    return [...PHONE_MAP_CENTER];
+  };
+  const phoneMapZoom0 = () => {
+    const main = getMap();
+    try {
+      const z = main && typeof main.getZoom === "function" ? main.getZoom() : NaN;
+      if (Number.isFinite(z)) return Math.min(17, Math.max(12, z));
+    } catch (_) {}
+    return PHONE_MAP_ZOOM;
+  };
+  function ensurePhoneMap() {
+    if (miniMap) return miniMap;
+    const lib = getMapLib();
+    if (!lib || typeof lib.Map !== "function" || !doc) return null;
+    try {
+      miniMap = new lib.Map({
+        container: "ph-map",
+        style: PHONE_MAP_STYLE,
+        center: phoneMapCenter(),
+        zoom: phoneMapZoom0(),
+        pitch: 0,
+        bearing: 0,
+        minZoom: 10,
+        maxZoom: 19,
+        // 2D navegável: pan/zoom por mouse e toque (padrão
+        // do MapLibre), sem girar/inclinar dentro do celular.
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
+        boxZoom: false,
+        keyboard: false,
+        // A atribuição é a linha própria da tela: o controle
+        // padrão do MapLibre some na visão dos jogadores
+        // (`body.players-only .maplibregl-control-container`).
+        attributionControl: false,
+      });
+    } catch (err) {
+      warn("Não foi possível abrir o Mapinha:", err);
+      miniMap = null;
+    }
+    return miniMap;
+  }
+  /** Posiciona o host do Mapinha sobre o slot (padrão do `phonePlaceMusic`). */
+  function phonePlaceMap() {
+    const host = getEl("ph-map-host"),
+      scr = getEl("ph-screen");
+    if (!host || !scr) return;
+    const slot =
+      typeof scr.querySelector === "function" ? scr.querySelector(".ph-map-slot") : null;
+    if (phone.view !== "maps" || !slot || phoneDead() || !phone.open || !getMapLib()) {
+      host.classList.add("is-away");
+      return;
+    }
+    if (!ensurePhoneMap()) {
+      host.classList.add("is-away");
+      return;
+    }
+    host.classList.remove("is-away");
+    const a = scr.getBoundingClientRect(),
+      b = slot.getBoundingClientRect();
+    host.style.left = `${b.left - a.left}px`;
+    host.style.top = `${b.top - a.top}px`;
+    host.style.width = `${b.width}px`;
+    host.style.height = `${b.height}px`;
+    // O canvas do MapLibre precisa saber que o contêiner
+    // mudou de tamanho (abrir/ampliar/girar o aparelho).
+    const size = `${Math.round(b.width)}x${Math.round(b.height)}`;
+    if (size !== miniMapSize) {
+      miniMapSize = size;
+      if (miniMap && typeof miniMap.resize === "function") miniMap.resize();
+    }
+  }
+  function phoneMapZoom(dir) {
+    if (!miniMap) return;
+    if (dir > 0 && typeof miniMap.zoomIn === "function") miniMap.zoomIn();
+    else if (dir < 0 && typeof miniMap.zoomOut === "function") miniMap.zoomOut();
+    else if (typeof miniMap.setZoom === "function" && typeof miniMap.getZoom === "function")
+      miniMap.setZoom(miniMap.getZoom() + dir);
+  }
+  function phoneMapRecenter() {
+    if (!miniMap) return;
+    const opts = { center: phoneMapCenter(), zoom: phoneMapZoom0() };
+    if (typeof miniMap.easeTo === "function") miniMap.easeTo(opts);
+    else if (typeof miniMap.flyTo === "function") miniMap.flyTo(opts);
+    else if (typeof miniMap.jumpTo === "function") miniMap.jumpTo(opts);
+  }
+
+  // ---------- Relógio / cronômetro (PR 36) ----------
+  // Estado só de sessão (nunca gravado): continua contando
+  // ao trocar de app, como um cronômetro de verdade.
+  const stopwatch = createStopwatch(nowFn);
+  let swTick = 0;
+  function swRenderTime() {
+    if (phone.view !== "relogio") return;
+    const el = getEl("ph-sw-time");
+    if (el) el.textContent = formatStopwatch(stopwatch.elapsed());
+  }
+  function swSyncTick() {
+    clearIntervalFn(swTick);
+    swTick = 0;
+    if (stopwatch.running()) swTick = setIntervalFn(swRenderTime, PHONE_SW_TICK_MS);
+  }
+  function phoneSwToggle() {
+    stopwatch.toggle();
+    swSyncTick();
+    phoneRender();
+  }
+  function phoneSwReset() {
+    stopwatch.reset();
+    swSyncTick();
+    phoneRender();
+  }
+
   // ---------- telas ----------
   function phoneRender() {
     if (!doc) return;
     const v = getEl("ph-view");
     const scr = getEl("ph-screen");
     scr.dataset.view = phone.view;
+    phoneApplySettings(); // PR 36: brilho/papel sempre reaplicados
     getEl("ph-back").disabled = phone.view === "home" || phoneDead();
     phoneClock();
     getEl("ph-bat").textContent = `5G ${phone.health.battery}%`;
@@ -419,13 +1088,15 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     scr.classList.toggle("is-broken", !!phone.health.broken && !phoneDead());
     if (phoneDead()) {
       v.innerHTML = '<div class="ph-dead"><div class="ph-dead-ico">🪫</div><p>Sem bateria</p><small>Carregue o celular.</small></div>';
-      return phonePlaceMusic();
+      phonePlaceMusic();
+      return phonePlaceMap();
     }
     const call = phone.call;
     if (call && phone.view !== "call") phone.view = "call";
     if (phone.view === "home") {
       v.innerHTML = `<div class="ph-wall"><div class="ph-date">${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</div>
-        <div class="ph-grid">${PHONE_APPS.map((a) => `<button type="button" class="ph-app" data-app="${a.id}"><span class="ph-ico" style="background:${a.bg}">${a.ico}</span>${a.id === "zap" && isOnline() && pendingRequests().length ? `<span class="ph-badge">${pendingRequests().length}</span>` : ""}<span class="ph-name">${a.name}</span></button>`).join("")}</div></div>`;
+        <div class="ph-grid">${PHONE_APPS.map((a) => `<button type="button" class="ph-app" data-app="${a.id}"><span class="ph-ico" style="background:${a.bg}">${a.ico}</span>${a.id === "zap" && isOnline() && pendingRequests().length ? `<span class="ph-badge">${pendingRequests().length}</span>` : ""}<span class="ph-name">${a.name}</span></button>`).join("")}</div>
+        <div class="ph-brand"><img src="assets/logo.svg" alt="Xandre" draggable="false"></div></div>`;
     } else if (phone.view === "cam") {
       const last = phone.data.gallery[0];
       v.innerHTML = `<div class="ph-cam"><div class="ph-cam-top">Câmera</div>
@@ -437,15 +1108,17 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         </div></div>`;
     } else if (phone.view === "gallery") {
       const g = phone.data.gallery;
-      v.innerHTML = `<div class="ph-page"><h4>Galeria</h4>${
+      v.innerHTML = `<div class="ph-page"><h4>Galeria</h4>
+        <label class="ph-btn ph-import">Importar foto do aparelho<input id="ph-import-file" class="ph-import-input" type="file" accept="image/*" /></label>${
         g.length
           ? `<div class="ph-photos">${g.map((src, i) => `<button type="button" class="ph-photo" data-photo="${i}"><img src="${src}" alt="Foto ${i + 1}" /></button>`).join("")}</div>`
-          : '<p class="ph-empty">Nenhuma foto ainda. Abra a Câmera e tire um print da cena.</p>'
+          : '<p class="ph-empty">Nenhuma foto ainda. Abra a Câmera e tire um print da cena, ou importe uma foto do seu aparelho.</p>'
       }</div>`;
     } else if (phone.view === "photo") {
       const src = phone.data.gallery[phone.arg];
       if (!src) return phoneGo("gallery");
       v.innerHTML = `<div class="ph-page"><img class="ph-bigphoto" src="${src}" alt="Foto" />
+        <div class="ph-row"><button type="button" class="ph-btn" data-act="post-photo">Postar no InstaGrão</button></div>
         <div class="ph-row"><a class="ph-btn" href="${src}" download="foto-jojo-vtt-${Date.now()}.jpg">Baixar</a>
         <button type="button" class="ph-btn danger" data-act="del-photo">Apagar</button></div></div>`;
     } else if (phone.view === "zap") {
@@ -463,9 +1136,9 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         : "";
       const stLabel = (c) => (contactStatus(c) === "pending" ? "Aguardando aceitar · " : contactStatus(c) === "declined" ? "Recusado · " : "");
       v.innerHTML = `<div class="ph-page"><h4>LilZap <small class="ph-num">${fmtNumber(phoneNumber())}</small></h4>
-        ${isOnline() ? '<button type="button" class="ph-btn" data-act="add-contact">+ Adicionar contato</button>' : ""}
+        ${isOnline() ? '<button type="button" class="ph-btn" data-act="add-contact">+ Adicionar contato</button><button type="button" class="ph-btn ph-new-group-btn" data-act="new-group">+ Novo grupo</button>' : ""}
         ${reqHTML}
-        <div class="ph-contacts">${added
+        <div class="ph-contacts">${isOnline() ? groupListHTML() : ""}${added
           .map(([n, c]) => `<button type="button" class="ph-contact" data-contact="${n}"><span class="ph-av">${escapeHTML(initials(c.name))}</span><span class="ph-cinfo"><b>${escapeHTML(c.name)}</b><small>${escapeHTML(stLabel(c) + (lastCloudMsg(n) || fmtNumber(n)))}</small></span></button>`)
           .join("")}${PHONE_CONTACTS.map((c) => {
           const msgs = [...c.msgs, ...(phone.data.chats[c.id] || [])];
@@ -473,12 +1146,16 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
           return `<button type="button" class="ph-contact" data-contact="${c.id}"><span class="ph-av">${escapeHTML(initials(c.name))}</span><span class="ph-cinfo"><b>${escapeHTML(c.name)}</b><small>${escapeHTML(lastMsg)}</small></span></button>`;
         }).join("")}</div></div>`;
     } else if (phone.view === "addcontact") {
+      // PR 36: vindo do número desconhecido de um grupo, o
+      // número já vem preenchido e o nome é personalizado.
+      const prefill = phone.arg && typeof phone.arg === "object" ? phone.arg : {};
       v.innerHTML = `<div class="ph-page"><h4>Novo contato</h4>
         <form id="ph-add-form" class="ph-form" autocomplete="off">
           <input id="ph-add-name" type="text" maxlength="30" placeholder="Nome" />
-          <input id="ph-add-num" type="tel" maxlength="20" placeholder="Número (ex.: 11 95555-1234)" />
+          <input id="ph-add-num" type="tel" maxlength="20" placeholder="Número (ex.: 11 95555-1234)" value="${escapeHTML(prefill.number ? fmtNumber(prefill.number) : "")}" />
           <p class="ph-empty" id="ph-add-err"></p>
           <button type="submit" class="ph-btn">Enviar pedido</button>
+          ${prefill.returnGroup ? '<p class="ph-empty">Esse nome vale só para você.</p>' : ""}
           <p class="ph-empty">A pessoa recebe uma solicitação e escolhe se aceita.</p>
         </form></div>`;
     } else if (phone.view === "chat") {
@@ -502,6 +1179,10 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       getEl("ph-msg-input").value = keep;
       const box = getEl("ph-msgs");
       box.scrollTop = box.scrollHeight;
+    } else if (phone.view === "newgroup") {
+      renderNewGroup(v);
+    } else if (phone.view === "groupchat") {
+      renderGroupChat(v);
     } else if (phone.view === "call") {
       if (!call) return phoneGo("home");
       const secs = call.startedAt ? Math.floor((Date.now() - call.startedAt) / 1000) : 0;
@@ -517,6 +1198,14 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
                 : "Chamando...";
       v.innerHTML = `<div class="ph-call"><div class="ph-av big">${escapeHTML(initials(call.name))}</div><h4>${escapeHTML(call.name)}</h4><p id="ph-call-txt">${txt}</p>
         <div class="ph-row">${call.status === "ringing" && call.role === "callee" ? '<button type="button" class="ph-btn danger" data-act="call-reject">Recusar</button><button type="button" class="ph-btn ok" data-act="call-accept">Atender</button>' : '<button type="button" class="ph-btn danger" data-act="call-end">Desligar</button>'}</div></div>`;
+    } else if (phone.view === "insta") {
+      renderFeed(v);
+    } else if (phone.view === "insta-new") {
+      renderFeedComposer(v);
+    } else if (phone.view === "set") {
+      renderSettings(v);
+    } else if (phone.view === "about") {
+      renderAbout(v);
     } else if (phone.view === "notes") {
       v.innerHTML = `<div class="ph-page"><h4>Anotaê</h4><textarea id="ph-notes" class="ph-notes" maxlength="4000" placeholder="Escreva suas anotações...">${escapeHTML(phone.data.notes)}</textarea></div>`;
     } else if (phone.view === "music") {
@@ -524,11 +1213,31 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         <form id="ph-yt-form" class="ph-form" autocomplete="off"><input id="ph-yt-url" type="url" placeholder="Cole o link do YouTube" /><button type="submit" class="ph-btn">Tocar</button></form>
         <div class="ph-yt-slot">${phone.music ? "" : '<p class="ph-empty">Cole um link de música ou vídeo do YouTube.</p>'}</div>
         <div class="ph-row ph-ytc"><button type="button" class="ph-btn" data-act="yt-back">⏪ 10s</button><button type="button" class="ph-btn" data-act="yt-toggle">⏯</button><button type="button" class="ph-btn" data-act="yt-fwd">10s ⏩</button></div></div>`;
+    } else if (phone.view === "maps") {
+      // O mapa em si vive no host persistente sobre o slot
+      // (ver `phonePlaceMap`); sem MapLibre, estado vazio.
+      v.innerHTML = `<div class="ph-page ph-maps"><h4>Mapinha</h4>
+        <div class="ph-map-slot">${getMapLib() ? "" : '<p class="ph-empty">O Mapinha está indisponível: o mapa não carregou.<br />Confira a conexão e reabra o celular.</p>'}</div>
+        <div class="ph-row ph-map-bar">
+          <button type="button" class="ph-btn ph-map-btn" data-act="map-zoom-out" aria-label="Diminuir zoom">−</button>
+          <button type="button" class="ph-btn ph-map-btn" data-act="map-zoom-in" aria-label="Aumentar zoom">+</button>
+          <button type="button" class="ph-btn ph-map-btn ph-map-recenter" data-act="map-recenter">⌖ Diadema</button>
+        </div>
+        <p class="ph-map-attrib">© OpenFreeMap © OpenStreetMap contributors</p></div>`;
+    } else if (phone.view === "gazeta") {
+      v.innerHTML = renderGazeta();
+    } else if (phone.view === "horoscopo") {
+      v.innerHTML = renderHoroscopo(phone.arg || "aries");
+    } else if (phone.view === "clima") {
+      v.innerHTML = renderClima();
+    } else if (phone.view === "relogio") {
+      v.innerHTML = renderRelogio({ elapsed: stopwatch.elapsed(), running: stopwatch.running() });
     } else {
       const a = PHONE_APPS.find((x) => x.id === phone.view);
-      v.innerHTML = `<div class="ph-page ph-soon"><div class="ph-ico big" style="background:${a ? a.bg : "#444"}">${a ? a.ico : "?"}</div><h4>${a ? a.name : "App"}</h4><p class="ph-empty">Esse app ainda está sendo instalado...<br />Em breve.</p></div>`;
+      v.innerHTML = `<div class="ph-page ph-soon"><div class="ph-ico big" style="background:${a ? a.bg : "#444444"}">${a ? a.ico : "?"}</div><h4>${a ? a.name : "App"}</h4><p class="ph-empty">Esse app ainda está sendo instalado...<br />Em breve.</p></div>`;
     }
     phonePlaceMusic();
+    phonePlaceMap();
   }
   const lastCloudMsg = (n) => {
     const a = phone.cloudChats[n];
@@ -597,13 +1306,190 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     }
   }
 
+  // ---------- PR 36: InstaGrão (ações) e importação de foto ----------
+  /**
+   * Reduz uma dataURL via canvas (maior lado `maxSide`, JPEG) —
+   * o mesmo padrão da câmera: post 520px q0.6, galeria online
+   * 520px q0.6 / local 960px q0.78. Fundo branco antes de
+   * desenhar, para PNG transparente não virar preto no JPEG.
+   */
+  function compressImageDataURL(src, maxSide, quality) {
+    const ImageCtor = imageCtor();
+    if (!ImageCtor || !createCanvasEl) return Promise.reject(new Error("Este navegador não conseguiu processar a imagem."));
+    return new Promise((resolve, reject) => {
+      const img = new ImageCtor();
+      img.onerror = () => reject(new Error("Não consegui abrir essa imagem (formato não suportado pelo navegador?)."));
+      img.onload = () => {
+        try {
+          const w0 = img.naturalWidth || img.width || 0;
+          const h0 = img.naturalHeight || img.height || 0;
+          if (!w0 || !h0) return reject(new Error("Não consegui abrir essa imagem."));
+          const k = Math.min(1, maxSide / Math.max(w0, h0));
+          const out = createCanvasEl("canvas");
+          out.width = Math.max(1, Math.round(w0 * k));
+          out.height = Math.max(1, Math.round(h0 * k));
+          const g = out.getContext("2d");
+          g.fillStyle = "#fff";
+          g.fillRect(0, 0, out.width, out.height);
+          g.drawImage(img, 0, 0, out.width, out.height);
+          resolve(out.toDataURL("image/jpeg", quality));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.src = src;
+    });
+  }
+
+  /**
+   * Importa uma foto do aparelho real para a galeria: lê o
+   * arquivo, reduz no padrão da câmera e respeita o teto
+   * (online 6 / local 12, a mais antiga sai). Fotos da câmera e
+   * importadas convivem na mesma lista; apagar continua igual.
+   */
+  async function phoneImportPhoto(file) {
+    if (!file) return false;
+    try {
+      if (file.type && !String(file.type).startsWith("image/"))
+        throw new Error("Esse arquivo não é uma imagem.");
+      if (file.size && file.size > 20 * 1024 * 1024)
+        throw new Error("Essa imagem é grande demais (máx. 20 MB).");
+      const Reader = fileReaderCtor();
+      if (!Reader) throw new Error("Este navegador não conseguiu ler o arquivo.");
+      const raw = await new Promise((resolve, reject) => {
+        const reader = new Reader();
+        reader.onerror = () => reject(new Error("Falha ao ler o arquivo da foto."));
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.readAsDataURL(file);
+      });
+      if (!raw.startsWith("data:image/")) throw new Error("Esse arquivo não é uma imagem.");
+      const data = isOnline()
+        ? await compressImageDataURL(raw, 520, 0.6)
+        : await compressImageDataURL(raw, 960, 0.78);
+      const max = isOnline() ? 6 : 12;
+      phone.data.gallery.unshift(data);
+      phone.data.gallery = phone.data.gallery.slice(0, max);
+      phoneSave(); // local: o descarte por quota já existente protege o save
+      if (phone.open) phoneRender();
+      return true;
+    } catch (err) {
+      warn("Não foi possível importar a foto:", err);
+      notify(err && err.message ? err.message : "Não foi possível importar a foto.", "warn");
+      return false;
+    }
+  }
+
+  const feedLocalPush = (entry) => {
+    phone.data.feedLocal = sanitizeFeedLocal([...(phone.data.feedLocal || []), entry]);
+    phoneSave();
+  };
+  const isLocalPostId = (postId) => String(postId || "").startsWith("seed:") || String(postId || "").startsWith("local:");
+  // Publicar/curtir/comentar online é otimista (como o chat):
+  // grava no meu nó e o listener traz de volta; se o Firebase
+  // recusar, o erro real aparece em vez de sumir em silêncio.
+  const feedCloudSend = (result, what) => {
+    if (!result) {
+      notify(`Não consegui ${what}: sem conexão com a sala.`, "warn");
+      return false;
+    }
+    if (typeof result.catch === "function")
+      result.catch((err) => {
+        warn(`InstaGrão (${what}):`, err);
+        notify(`Não consegui ${what}: ${err && err.message ? err.message : "erro no Firebase."}`, "warn");
+      });
+    return true;
+  };
+
+  /**
+   * Publica no InstaGrão. `img` já deve vir reduzida (o
+   * compositor comprime p/ 520px q0.6); aqui só valida.
+   * Online grava no meu `chats/feed_{uid}`; offline fica em
+   * `feedLocal`, neste aparelho.
+   */
+  async function feedPublish(text, img) {
+    const clean = String(text || "").trim().slice(0, FEED_TEXT_MAX);
+    const image = img ? String(img) : "";
+    if (image && !feedImgOk(image)) {
+      notify("Essa foto não pôde ser postada (imagem inválida ou grande demais).", "warn");
+      return false;
+    }
+    if (!clean && !image) {
+      notify("Escreva alguma coisa ou escolha uma foto para postar.", "warn");
+      return false;
+    }
+    if (isOnline()) {
+      const entry = { text: clean };
+      if (image) entry.img = image;
+      if (!feedCloudSend(cloudFeedPublish(entry), "publicar")) return false;
+    } else {
+      const entry = { id: `local:${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, kind: "post", from: "local", t: Date.now(), text: clean };
+      if (image) entry.img = image;
+      feedLocalPush(entry);
+    }
+    phone.postDraft = "";
+    return true;
+  }
+
+  async function feedToggleLike(postId) {
+    const post = feedPosts().find((x) => x.id === postId);
+    if (!post) return false;
+    const on = !post.likedByMe;
+    if (isOnline() && !isLocalPostId(postId)) {
+      if (!feedCloudSend(cloudFeedLike(postId, on), on ? "curtir" : "descurtir")) return false;
+    } else {
+      // Semente/post local: a curtida fica neste aparelho,
+      // mesmo online (não há nó de NPC para escrever).
+      feedLocalPush({ kind: "like", from: "local", t: Date.now(), post: postId, on });
+      if (phone.open && phone.view === "insta") phoneRender();
+    }
+    return true;
+  }
+
+  async function feedComment(postId, text) {
+    const clean = String(text || "").trim().slice(0, FEED_COMMENT_MAX);
+    if (!clean) return false;
+    if (!feedPosts().some((x) => x.id === postId)) return false;
+    if (isOnline() && !isLocalPostId(postId)) {
+      if (!feedCloudSend(cloudFeedComment(postId, clean), "comentar")) return false;
+    } else {
+      feedLocalPush({ kind: "comment", from: "local", t: Date.now(), post: postId, text: clean });
+      if (phone.open && phone.view === "insta") phoneRender();
+    }
+    delete phone.commentDrafts[postId];
+    return true;
+  }
+
+  /** Publicar pelo compositor: comprime a foto escolhida antes. */
+  async function feedPublishFromComposer() {
+    const textEl = getEl("ph-post-text");
+    const text = textEl ? textEl.value : phone.postDraft;
+    const src = typeof phone.arg === "number" ? phone.data.gallery[phone.arg] : null;
+    let img = "";
+    if (src) {
+      try {
+        img = await compressImageDataURL(src, 520, 0.6);
+      } catch (err) {
+        warn("InstaGrão (foto):", err);
+        notify(err && err.message ? err.message : "Não consegui preparar essa foto.", "warn");
+        return false;
+      }
+    }
+    const ok = await feedPublish(text, img);
+    if (ok) phoneGo("insta");
+    return ok;
+  }
+
   // ---------- contatos, mensagens e ligações ----------
   async function phoneAddContact(name, numRaw) {
     const err = getEl("ph-add-err");
     const digits = String(numRaw || "").replace(/\D/g, "");
+    // PR 36: salvando o desconhecido de um grupo, volta para
+    // o grupo (já mostrando o meu nome para a pessoa).
+    const returnGroup =
+      phone.view === "addcontact" && phone.arg && typeof phone.arg === "object" ? phone.arg.returnGroup : null;
     if (digits.length < 10) return (err.textContent = "Número inválido.");
     if (digits === cloudNumber()) return (err.textContent = "Esse é o seu número.");
-    if (phone.data.contacts[digits]) return phoneGo("chat", digits); // já está nos contatos
+    if (phone.data.contacts[digits]) return returnGroup ? phoneGo("groupchat", returnGroup) : phoneGo("chat", digits); // já está nos contatos
     try {
       const uid = await cloudLookupNumber(digits);
       if (!uid) return (err.textContent = "Número não encontrado.");
@@ -612,7 +1498,7 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         // essa pessoa já tinha pedido para falar com você: adicionar de volta aceita o pedido
         phone.requests[uid].number = digits;
         phoneAcceptRequest(uid, given);
-        return phoneGo("zap");
+        return returnGroup ? phoneGo("groupchat", returnGroup) : phoneGo("zap");
       }
       const nm = given || (await cloudPlayerName(uid)) || fmtNumber(digits);
       const status = await cloudSendRequest(uid);
@@ -620,10 +1506,46 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       phoneSave();
       cloudListenChat(digits, uid);
       if (status === "pending") cloudWatchRequest(digits, uid);
-      phoneGo("chat", digits);
+      if (returnGroup) phoneGo("groupchat", returnGroup);
+      else phoneGo("chat", digits);
     } catch (e) {
       warn(e);
       err.textContent = "Falha ao enviar o pedido. Confira se as regras do Firebase foram atualizadas (guia, passo 4).";
+    }
+  }
+  /**
+   * PR 36 — cria o grupo com os contatos selecionados
+   * (`members` sem mim; o cloud inclui quem cria, escreve os
+   * convites no inbox e devolve os metadados). Sem cloud
+   * (offline/local) não há grupo real: devolve null.
+   */
+  async function phoneCreateGroup(name, members) {
+    const err = getEl("ph-group-err");
+    const fail = (msg) => {
+      if (err) err.textContent = msg;
+      return null;
+    };
+    const groupName = String(name || "").trim().slice(0, 60);
+    if (!groupName) return fail("Dê um nome ao grupo.");
+    const selected = (Array.isArray(members) ? members : []).filter(
+      (m) => m && typeof m.uid === "string" && m.uid && m.uid !== cloudUid(),
+    );
+    if (!selected.length) return fail("Escolha pelo menos um contato.");
+    if (!isOnline()) return fail("Grupos só funcionam online.");
+    try {
+      const created = await cloudCreateGroup(groupName, selected);
+      if (!created || !created.gid) return fail("Não foi possível criar o grupo.");
+      const { gid, ...meta } = created;
+      if (!phone.data.groups || typeof phone.data.groups !== "object") phone.data.groups = {};
+      phone.data.groups[gid] = meta;
+      phone.groupDraft = { name: "", selected: {} };
+      phoneSave();
+      cloudListenGroup(gid);
+      phoneGo("groupchat", gid);
+      return gid;
+    } catch (e) {
+      warn(e);
+      return fail("Falha ao criar o grupo. Tente de novo.");
     }
   }
   // Parte do estado do celular de `phoneAcceptRequest` /
@@ -655,6 +1577,11 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     if (phone.open) phoneRender();
   }
   function phoneSendMessage(text) {
+    // PR 36: na tela do grupo, o compose manda para a conversa do grupo.
+    if (phone.view === "groupchat" && groupMeta(phone.arg)) {
+      cloudSendGroupChat(phone.arg, text.slice(0, 200));
+      return;
+    }
     const fake = PHONE_CONTACTS.find((x) => x.id === phone.arg);
     if (fake) {
       (phone.data.chats[fake.id] = phone.data.chats[fake.id] || []).push(["out", text.slice(0, 200)]);
@@ -845,6 +1772,7 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     // falso, não liga nada (o `bootstrapPlayers` é quem chama).
     if (env && !env.playersMode) return;
     if (!doc) return;
+    phoneApplySettings(); // PR 36: brilho/papel salvos valem desde a abertura
     phoneApplyShell();
     // PR 35: primeiro gesto em qualquer lugar da página libera
     // o ringtone de quem recebe (ver cabeçalho). Os listeners
@@ -870,7 +1798,11 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     getEl("ph-back").addEventListener("click", () => {
       if (phone.call) return;
       if (phone.view === "photo") phoneGo("gallery");
-      else if (phone.view === "chat" || phone.view === "addcontact") phoneGo("zap");
+      else if (phone.view === "addcontact" && phone.arg && typeof phone.arg === "object" && phone.arg.returnGroup)
+        phoneGo("groupchat", phone.arg.returnGroup);
+      else if (phone.view === "insta-new") phoneGo("insta");
+      else if (phone.view === "about") phoneGo("set");
+      else if (phone.view === "chat" || phone.view === "addcontact" || phone.view === "groupchat" || phone.view === "newgroup") phoneGo("zap");
       else phoneGo("home");
     });
     getEl("ph-home").addEventListener("click", () => {
@@ -884,6 +1816,8 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       if (ct) return phoneGo("chat", ct.dataset.contact);
       const ph = e.target.closest("[data-photo]");
       if (ph) return phoneGo("photo", Number(ph.dataset.photo));
+      const sg = e.target.closest("[data-signo]");
+      if (sg) return phoneGo("horoscopo", sg.dataset.signo);
       const act = e.target.closest("[data-act]");
       if (!act) return;
       const a = act.dataset.act;
@@ -904,6 +1838,34 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       else if (a === "yt-toggle") ytCmd("toggle");
       else if (a === "yt-back") ytCmd("back");
       else if (a === "yt-fwd") ytCmd("fwd");
+      // PR 36 — grupos do LilZap (ações novas no fim da cadeia).
+      else if (a === "new-group") {
+        phone.groupDraft = { name: "", selected: {} };
+        phoneGo("newgroup");
+      } else if (a === "open-group") phoneGo("groupchat", act.dataset.group);
+      else if (a === "save-unknown")
+        phoneGo("addcontact", { number: act.dataset.number || "", returnGroup: phone.view === "groupchat" ? phone.arg : null });
+      // PR 36 — InstaGrão / galeria / ajustes
+      else if (a === "post-photo") phoneGo("insta-new", phone.arg);
+      else if (a === "feed-new") phoneGo("insta-new", null);
+      else if (a === "feed-pick") {
+        const textEl = getEl("ph-post-text");
+        if (textEl) phone.postDraft = textEl.value;
+        const idx = Number(act.dataset.idx);
+        phoneGo("insta-new", idx >= 0 ? idx : null);
+      } else if (a === "feed-like") feedToggleLike(act.dataset.post);
+      else if (a === "feed-comments") {
+        const id = act.dataset.post;
+        phone.feedOpenComments[id] = !phone.feedOpenComments[id];
+        phoneRender();
+      } else if (a === "set-wallpaper") phoneSetWallpaper(act.dataset.wallpaper);
+      else if (a === "open-about") phoneGo("about");
+      // PR 36 — Mapinha e cronômetro
+      else if (a === "map-zoom-in") phoneMapZoom(1);
+      else if (a === "map-zoom-out") phoneMapZoom(-1);
+      else if (a === "map-recenter") phoneMapRecenter();
+      else if (a === "sw-toggle") phoneSwToggle();
+      else if (a === "sw-reset") phoneSwReset();
     });
     getEl("ph-view").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -915,7 +1877,18 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         phoneSendMessage(text);
         const i2 = getEl("ph-msg-input");
         if (i2) i2.focus();
+      } else if (e.target.id === "ph-post-form") feedPublishFromComposer();
+      else if (e.target.classList && e.target.classList.contains("ph-comment-form")) {
+        const input = typeof e.target.querySelector === "function" ? e.target.querySelector("input") : null;
+        feedComment(e.target.dataset.post, input ? input.value : phone.commentDrafts[e.target.dataset.post]);
       } else if (e.target.id === "ph-add-form") phoneAddContact(getEl("ph-add-name").value, getEl("ph-add-num").value);
+      else if (e.target.id === "ph-group-form") {
+        // PR 36: seleção vem do rascunho (checkboxes), nome do input.
+        const members = Object.entries(phone.groupDraft.selected)
+          .filter(([, number]) => number)
+          .map(([uid, number]) => ({ uid, number }));
+        phoneCreateGroup(getEl("ph-group-name").value, members);
+      }
       else if (e.target.id === "ph-yt-form") {
         ytPlay(getEl("ph-yt-url").value);
         phoneRender();
@@ -927,11 +1900,57 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         if (w) phone.reqNames[w.dataset.req] = e.target.value;
         return;
       }
+      // PR 36: rascunho do novo grupo (nome + checkboxes).
+      if (e.target.id === "ph-group-name") {
+        phone.groupDraft.name = e.target.value;
+        return;
+      }
+      if (e.target.classList && e.target.classList.contains("ph-group-check")) {
+        const uid = e.target.dataset && e.target.dataset.uid;
+        if (uid) {
+          if (e.target.checked) phone.groupDraft.selected[uid] = (e.target.dataset && e.target.dataset.number) || "";
+          else delete phone.groupDraft.selected[uid];
+        }
+        return;
+      }
+      // PR 36: arrastar o brilho aplica na hora; o save vai no
+      // `change` (soltar), para não regravar a galeria inteira
+      // a cada pixel do slider.
+      if (e.target.id === "ph-brightness") {
+        const b = phoneSetBrightness(Number(e.target.value) / 100);
+        const label = getEl("ph-brightness-val");
+        if (label) label.textContent = `${Math.round(b * 100)}%`;
+        return;
+      }
+      if (e.target.id === "ph-post-text") {
+        phone.postDraft = e.target.value;
+        return;
+      }
+      if (e.target.classList && e.target.classList.contains("ph-comment-input")) {
+        phone.commentDrafts[e.target.dataset.post] = e.target.value;
+        return;
+      }
       if (e.target.id !== "ph-notes") return;
       phone.data.notes = e.target.value;
       phoneSave();
     });
-    if (win) win.addEventListener("resize", phonePlaceMusic);
+    // PR 36: importar foto da galeria e confirmar o brilho.
+    getEl("ph-view").addEventListener("change", (e) => {
+      if (phoneDead()) return;
+      if (e.target.id === "ph-import-file") {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = ""; // permite importar o mesmo arquivo de novo
+        if (file) phoneImportPhoto(file);
+      } else if (e.target.id === "ph-brightness") {
+        phoneSetBrightness(Number(e.target.value) / 100);
+        phoneSave();
+      }
+    });
+    if (win)
+      win.addEventListener("resize", () => {
+        phonePlaceMusic();
+        phonePlaceMap();
+      });
     setIntervalFn(phoneClock, PHONE_CLOCK_MS);
   }
 
@@ -960,14 +1979,36 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     phoneMusicNow,
     ytCmd,
     phonePlaceMusic,
+    phonePlaceMap,
+    phoneMapZoom,
+    phoneMapRecenter,
+    phoneSwToggle,
+    phoneSwReset,
+    getMiniMap: () => miniMap,
+    getStopwatch: () => stopwatch,
     phoneRender,
     lastCloudMsg,
     captureScene,
     phoneShoot,
     phoneAddContact,
+    // PR 36 — grupos do LilZap.
+    phoneCreateGroup,
+    phoneGroupSender,
+    lastGroupMsg,
     phoneAcceptRequest,
     phoneDeclineRequest,
     phoneSendMessage,
+    // PR 36 — InstaGrão, importação e ajustes
+    feedPosts,
+    feedPublish,
+    feedToggleLike,
+    feedComment,
+    feedPublishFromComposer,
+    phoneImportPhoto,
+    compressImageDataURL,
+    phoneApplySettings,
+    phoneSetBrightness,
+    phoneSetWallpaper,
     ringStart,
     ringStop,
     ringUnlock,
@@ -989,6 +2030,10 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     PHONE_FAKE_CLEAR_MS,
     PHONE_CALL_TICK_MS,
     PHONE_CLOCK_MS,
+    PHONE_SW_TICK_MS,
+    PHONE_MAP_STYLE,
+    PHONE_MAP_CENTER,
+    PHONE_MAP_ZOOM,
   };
 }
 

@@ -21,6 +21,16 @@
  * celular (frente 4 — aplicativos redesenhados lá), as cores
  * de conteúdo (estruturas, tokens, pins, portal, névoa) e o
  * terreno 3D, que mantém as cores.
+ *
+ * Atualização da PR 36 (frente 4): o interior do celular foi
+ * redesenhado em preto e branco — a exceção do `.ph-btn`
+ * roxo saiu e a varredura abaixo agora bane também as cores
+ * antigas do interior (papel de parede roxo, notas amarelas,
+ * bolha verde literal, ícones coloridos dos apps). Os
+ * literais `#15803d`/`#ef4444` são banidos só no
+ * `mapa3d.css`: lá eles viraram `var(--ok)`/`var(--danger)`;
+ * os valores continuam legítimos em `styles/tokens.css`,
+ * onde os tokens são definidos.
  */
 
 "use strict";
@@ -38,17 +48,18 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(root, p), "utf-8");
 const stripCssComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
-// Paleta antiga do cromo (roxo/amarelo). O interior do celular
-// (frente 4) usa outros valores (#3b1f6e, #cbbfe2, #fde68a...)
-// e não entra nesta lista de propósito.
+// Paleta antiga do cromo (roxo/amarelo) + interior antigo do
+// celular (PR 36: papel de parede roxo, texto lilás, notas e
+// banner amarelos, avatar/bolha verdes literais, moldura
+// azulada). `#15803d`/`#ef4444` aqui são os literais fora de
+// styles/tokens.css — no CSS do mapa eles são var(--ok) /
+// var(--danger).
 const OLD_CHROME =
-  /#110b1c|#171024|#20163a|#0e0918|#34264d|#4b3770|#ece7f6|#9b8fb5|#d9ab3a|#8f63d9|#5b3a9c|#6b45b4|#2b1f45|#2a1e4a|#1d1433|#1a1030|#1b1203|#120b1e|#14101f|#f5f1fb|#e9e1f5|#cabddc|#a58cc2|#251833|#685879|#eee6f8|#c4a6f5|#a78bfa|#22d3ee|#3d8fa5|#a7e3f2|--gold|--violet|sidebar-light|Oswald/i;
+  /#110b1c|#171024|#20163a|#0e0918|#34264d|#4b3770|#ece7f6|#9b8fb5|#d9ab3a|#8f63d9|#5b3a9c|#6b45b4|#2b1f45|#2a1e4a|#1d1433|#1a1030|#1b1203|#120b1e|#14101f|#f5f1fb|#e9e1f5|#cabddc|#a58cc2|#251833|#685879|#eee6f8|#c4a6f5|#a78bfa|#22d3ee|#3d8fa5|#a7e3f2|--gold|--violet|sidebar-light|Oswald|#3b1f6e|#1a1038|#0f2a3a|#cbbfe2|#e9defa|#fde68a|#facc15|#2b2208|#22c55e|#15803d|#ef4444|#0a0a10|#2a2a36|#fecaca/i;
 
-test("estático: mapa3d.css não tem mais a paleta antiga do cromo", () => {
-  const css = stripCssComments(read("mapa3d.css"))
-    // Única exceção documentada: o botão interno do celular
-    // mantém a cor atual até a frente 4 redesenhar os apps.
-    .replace("background: #5b3a9c;", "background: /* celular, frente 4 */;");
+test("estático: mapa3d.css não tem mais a paleta antiga do cromo nem do celular", () => {
+  // PR 36: sem exceção — o `.ph-btn` roxo foi redesenhado.
+  const css = stripCssComments(read("mapa3d.css"));
   assert.doesNotMatch(css, OLD_CHROME);
   assert.doesNotMatch(css, /rgba\(6,\s*3,\s*12|rgba\(17,\s*11,\s*28|rgba\(217,\s*171,\s*58/);
   // O cromo consome os tokens compartilhados.
@@ -74,6 +85,17 @@ test("estático: JS de interface/overlays sem roxo, dourado ou ciano antigos", (
   }
 });
 
+test("estático: JS do celular sem cores antigas (ícones em cinza, PR 36)", () => {
+  for (const file of ["src/phone/phone.js", "src/phone/extras.js"]) {
+    const src = read(file);
+    assert.doesNotMatch(
+      src,
+      /#5b3a9c|#3b1f6e|#a855f7|#ec4899|#38bdf8|#2563eb|#f59e0b|#facc15|#ca8a04|#34d399|#0f766e|#22c55e/i,
+      `${file} ainda traz cor da identidade antiga do celular`,
+    );
+  }
+});
+
 test("estático: mapa3d.html carrega tokens.css antes do mapa3d.css e nasce escuro", () => {
   const html = read("mapa3d.html");
   const tokensAt = html.indexOf('href="styles/tokens.css"');
@@ -92,8 +114,10 @@ test("estático: mapa3d.html carrega tokens.css antes do mapa3d.css e nasce escu
 test("estático: logo no painel do mestre, na entrada da sala e na visão dos jogadores", () => {
   const html = read("mapa3d.html");
   const logos = html.match(/<img src="assets\/logo\.svg" alt="Xandre" draggable="false">/g) || [];
-  // Painel do mestre + 2 cartões de entrada + selo do jogador.
-  assert.equal(logos.length, 4, `esperava 4 logos, achei ${logos.length}`);
+  // Painel do mestre + 2 cartões de entrada + selo do jogador
+  // + queixo do celular (PR 36; a da tela inicial é renderizada
+  // pelo phone.js e coberta em tests/pr36-extras.test.mjs).
+  assert.equal(logos.length, 5, `esperava 5 logos, achei ${logos.length}`);
   assert.match(html, /class="brand-logo sb-brand"/);
   assert.match(html, /id="player-brand"/);
   // A marca antiga sai do topo do painel (a logo já diz XANDRÉ).
