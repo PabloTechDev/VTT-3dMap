@@ -132,6 +132,24 @@
  * sou membro) é ignorado. `cloudSavePhone` passou a escrever
  * TUDO de `phone.data` (antes só gallery/notes/contacts:
  * campo novo era apagado no save online).
+ *
+ * PR 37 — administração dos celulares pelo mestre (NPCs por
+ * mensagem), também sem nó novo e sem passo no console para
+ * o fluxo principal: o NPC tem uid derivado
+ * `npc~{uidDoMestre}~{número}` (`npcUidFor`), então a
+ * conversa em `chats/{chatId(jogador, npc)}` contém os dois
+ * uids e a regra atual libera mestre e jogador. O contato
+ * chega ao celular pelo `inbox/{jogador}/npcs` (mesmo
+ * caminho dos convites de grupo; mescla sem sobrescrever a
+ * agenda do jogador) e o registro do mestre vive em
+ * `inbox/{mestre}/npcAdmin`. O número é reservado em
+ * `numbers/{número}` (melhor esforço: se a regra negar a
+ * escrita do mestre ali, o fluxo principal continua; só a
+ * reserva e o aceite automático de pedidos dependem disso —
+ * ver docs/PR37.md). Remover o NPC apaga só o registro e o
+ * convite: contato e histórico do jogador ficam intactos, e
+ * recriar o mesmo número reconecta na mesma conversa (o uid
+ * derivado é determinístico).
  */
 
 "use strict";
@@ -199,6 +217,21 @@ export const chatId = (a, b) => [a, b].sort().join("_");
  * sem nó novo. Membros fixos: mudar o conjunto muda o gid.
  */
 export const groupChatId = (uids) => `g_${[...new Set(uids || [])].sort().join("_")}`;
+/**
+ * PR 37 — uid de um NPC administrado pelo mestre: derivado do
+ * uid do mestre + número, determinístico (recriar o mesmo
+ * número reconecta na mesma conversa e no mesmo histórico).
+ * Conter o uid do mestre é o que faz a regra atual
+ * `chats/$c.contains(auth.uid)` liberar o mestre a escrever
+ * em `chats/{chatId(jogador, npc)}` sem nó novo nem regra
+ * nova. O `~` não aparece em uid do Firebase Auth, então
+ * nunca colide com um jogador real.
+ */
+export const npcUidFor = (gmUid, digits) => `npc~${gmUid}~${digits}`;
+/** O uid é de um NPC administrado (PR 37)? */
+export const isNpcUid = (uid) => /^npc~[^~]+~\d{11}$/.test(String(uid || ""));
+/** Número de um uid de NPC (ou "" se não for NPC). */
+export const npcNumberOf = (uid) => (isNpcUid(uid) ? String(uid).split("~")[2] : "");
 /** Chave segura para o Firebase (verbatim): `.`, `#`, `$`, `[`, `]`, `/` viram `_`. */
 export const safeKey = (k) => String(k).replace(/[.#$\[\]\/]/g, "_");
 /** Código de sala: 6 caracteres sem letras confusas (verbatim). */
@@ -377,6 +410,11 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     feedByUid: {},
     feedRefs: {},
     feedPlayersOn: false,
+    // PR 37 — NPCs administrados pelo mestre: registro
+    // (`inbox/{mestre}/npcAdmin`, chave
+    // `{playerUid}_{número}`) e mensagens por conversa.
+    npcAdmin: {},
+    npcChats: {},
     throttles: {},
     unsubs: [],
     // PR 33: envio de `state` pausado porque a restauração da
@@ -536,6 +574,11 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloud.feedRefs = {};
     cloud.feedByUid = {};
     cloud.feedPlayersOn = false;
+    // PR 37: listeners de NPC vivem em chatRefs (limpos
+    // acima); o estado da administração zera junto.
+    cloud.npcAdmin = {};
+    cloud.npcChats = {};
+    gmNpcUi.openKey = null;
   }
   function cloudThrottle(key, ms, fn) {
     const t = cloud.throttles[key] || (cloud.throttles[key] = { last: 0, timer: 0, fn: null });
@@ -762,11 +805,18 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloudListen(rref("players"), "value", (snap) => {
       cloud.players = snap.val() || {};
       renderOnlineUI();
+      // PR 37: os cartões de "Celulares dos jogadores" leem
+      // `cloud.players`; sem redesenhar aqui, jogador que
+      // volta à sala (nó `phones` já existia, nada muda lá)
+      // não aparecia até alguma bateria mudar.
+      renderGmPhones();
     });
     cloudListen(rref("phones"), "value", (snap) => {
       cloud.phones = snap.val() || {};
       renderGmPhones();
     });
+    // PR 37: registro dos NPCs administrados (inbox do mestre).
+    cloudListen(rref(`inbox/${cloud.uid}/npcAdmin`), "value", (snap) => onNpcAdmin(snap.val() || {}));
     // PR 33: se restaurou da nuvem, os retratos já estão em
     // rooms/{code}/images e o imgSig da restauração evita
     // reenviá-los; sala nova zera para forçar o envio.
@@ -880,6 +930,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
             <button class="btn btn-sm" type="button" data-bat-set="100">100%</button>
           </div>
           <label class="check"><span>Celular quebrado (tela falhando)</span><input type="checkbox" data-broken ${ph.broken ? "checked" : ""} /></label>
+          ${gmNpcSectionHTML(uid)}
         </div>`;
       })
       .join("");
@@ -891,6 +942,280 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     next.battery = clamp(Math.round(Number(next.battery) || 0), 0, 100);
     cloud.phones[uid] = next;
     rref(`phones/${uid}`).update({ battery: next.battery, broken: !!next.broken }).catch(() => {});
+  }
+
+  // ---------- PR 37: NPCs administrados pelo mestre ----------
+  // O mestre seleciona o celular de um jogador, adiciona um
+  // número (manual ou aleatório), cria o contato naquele
+  // celular e conversa como NPC. Ver o cabeçalho do arquivo
+  // para onde os dados vivem (sem nó novo). O jogador não vê
+  // selo nenhum: contato normal, mensagem normal, notificação
+  // normal — a graça é o NPC parecer real.
+  const gmNpcKey = (playerUid, digits) => `${playerUid}_${digits}`;
+  // Estado só da interface do mestre (não persiste): conversa
+  // aberta, rascunhos, erros do formulário e quantas
+  // mensagens de cada conversa já foram vistas (selo).
+  const gmNpcUi = { openKey: null, drafts: {}, addDrafts: {}, errors: {}, seen: {} };
+
+  /** Registro bem-formado e meu (uid derivado confere), ou false. */
+  function npcEntryOk(key, e) {
+    return (
+      !!e && typeof e === "object" && !Array.isArray(e) &&
+      typeof e.name === "string" && !!e.name.trim() &&
+      typeof e.number === "string" && /^\d{11}$/.test(e.number) &&
+      typeof e.playerUid === "string" && !!e.playerUid &&
+      e.uid === npcUidFor(cloud.uid, e.number) &&
+      key === gmNpcKey(e.playerUid, e.number)
+    );
+  }
+  function gmNpcMsgsHTML(key, entry) {
+    const msgs = cloud.npcChats[key] || [];
+    if (!msgs.length)
+      return '<p class="hint" style="margin:0">Nenhuma mensagem ainda. Mande a primeira como o NPC.</p>';
+    return msgs
+      .map((m) => `<div class="gm-npc-msg ${m.from === entry.playerUid ? "in" : "out"}">${escapeHTML(m.text)}</div>`)
+      .join("");
+  }
+  function gmNpcThreadHTML(key, entry) {
+    return `<div class="gm-npc-thread">
+      <div class="gm-npc-msgs" id="gm-npc-msgs-${escapeHTML(key)}">${gmNpcMsgsHTML(key, entry)}</div>
+      <form class="gm-npc-compose" data-npc-compose="${escapeHTML(key)}">
+        <input type="text" maxlength="200" placeholder="Mensagem como ${escapeHTML(entry.name)}" data-npc-draft="${escapeHTML(key)}" id="gm-npc-draft-${escapeHTML(key)}" value="${escapeHTML(gmNpcUi.drafts[key] || "")}" autocomplete="off" />
+        <button class="btn btn-sm btn-primary gm-npc-btn" type="submit">Enviar</button>
+      </form>
+    </div>`;
+  }
+  /** Atualiza só as mensagens da conversa aberta (sem tocar no compose). */
+  function renderGmNpcThread(key) {
+    const entry = cloud.npcAdmin[key];
+    if (!entry) return;
+    gmNpcUi.seen[key] = (cloud.npcChats[key] || []).length;
+    const box = getEl(`gm-npc-msgs-${key}`);
+    if (box) {
+      box.innerHTML = gmNpcMsgsHTML(key, entry);
+      box.scrollTop = box.scrollHeight;
+    }
+  }
+  /** Subseção de NPCs dentro do cartão do celular do jogador. */
+  function gmNpcSectionHTML(uid) {
+    const entries = Object.entries(cloud.npcAdmin)
+      .filter(([, e]) => e.playerUid === uid)
+      .sort((a, b) => (a[1].t || 0) - (b[1].t || 0));
+    const draft = gmNpcUi.addDrafts[uid] || { name: "", number: "" };
+    const err = gmNpcUi.errors[uid] || "";
+    const rows = entries
+      .map(([key, e]) => {
+        const msgs = cloud.npcChats[key] || [];
+        const last = msgs[msgs.length - 1];
+        const open = gmNpcUi.openKey === key;
+        if (open) gmNpcUi.seen[key] = msgs.length;
+        const unseen = msgs.filter((m, i) => i >= (gmNpcUi.seen[key] || 0) && m.from === uid).length;
+        return `<div class="gm-npc" data-npc-key="${escapeHTML(key)}">
+          <div class="gm-npc-head"><b>${escapeHTML(e.name)}</b><small>${escapeHTML(fmtNumber(e.number))}</small>${unseen && !open ? `<span class="gm-npc-badge">${unseen}</span>` : ""}</div>
+          ${last ? `<div class="gm-npc-last">${escapeHTML(last.from === uid ? last.text : `Você: ${last.text}`)}</div>` : ""}
+          <div class="row">
+            <button class="btn btn-sm gm-npc-btn" type="button" data-npc-open="${escapeHTML(key)}">${open ? "Fechar conversa" : "Conversar"}</button>
+            <button class="btn btn-sm btn-danger gm-npc-btn" type="button" data-npc-remove="${escapeHTML(key)}">Remover</button>
+          </div>
+          ${open ? gmNpcThreadHTML(key, e) : ""}
+        </div>`;
+      })
+      .join("");
+    return `<div class="gm-npcs">
+      <div class="gm-npcs-title">Contatos administrados (NPCs)</div>
+      ${rows || '<p class="hint" style="margin:0">Nenhum NPC neste celular ainda.</p>'}
+      <form class="gm-npc-add" data-npc-add="${escapeHTML(uid)}">
+        <input type="text" maxlength="30" placeholder="Nome do NPC" data-npc-name="${escapeHTML(uid)}" value="${escapeHTML(draft.name)}" autocomplete="off" />
+        <div class="row">
+          <input type="tel" maxlength="20" placeholder="Número (11 dígitos)" data-npc-number="${escapeHTML(uid)}" value="${escapeHTML(draft.number)}" autocomplete="off" />
+          <button class="btn btn-sm gm-npc-btn" type="button" data-npc-gen="${escapeHTML(uid)}">Gerar aleatório</button>
+        </div>
+        ${err ? `<p class="gm-npc-err">${escapeHTML(err)}</p>` : ""}
+        <button class="btn btn-sm btn-block gm-npc-btn" type="submit">Adicionar número e criar contato</button>
+      </form>
+    </div>`;
+  }
+  /** Escuta a conversa de um NPC (histórico + respostas ao vivo). */
+  function gmListenNpcChat(key, entry) {
+    const refKey = `npc:${key}`;
+    if (cloud.chatRefs[refKey]) return;
+    if (!cloud.npcChats[key]) cloud.npcChats[key] = [];
+    const ref = rref(`chats/${chatId(entry.playerUid, entry.uid)}`).limitToLast(100);
+    const fn = (snap) => {
+      const m = snap.val();
+      if (!m || typeof m.text !== "string") return;
+      (cloud.npcChats[key] = cloud.npcChats[key] || []).push(m);
+      if (gmNpcUi.openKey === key) renderGmNpcThread(key);
+      // Prévia/selo na lista; coalescido e barrado enquanto o
+      // mestre digita (guarda do `renderGmPhones`).
+      cloudThrottle("gm-npc-render", 150, renderGmPhones);
+    };
+    ref.on("child_added", fn);
+    cloud.chatRefs[refKey] = () => ref.off("child_added", fn);
+  }
+  /**
+   * Pedidos de contato endereçados a um NPC: quem achou o
+   * número em cena e adicionou manualmente é aceito pelo
+   * mestre na hora, e a conversa entra na administração.
+   * Melhor esforço: se a regra negar a escrita do mestre em
+   * `requests/{npcUid}`, o pedido fica pendente e o caminho
+   * principal (convite pelo inbox) continua valendo.
+   */
+  function gmWatchNpcRequests(npcUid) {
+    const refKey = `npcreq:${npcUid}`;
+    if (cloud.chatRefs[refKey] || !cloud.master) return;
+    const digits = npcNumberOf(npcUid);
+    const ref = rref(`requests/${npcUid}`);
+    const fn = (snap) => {
+      const map = snap.val() || {};
+      for (const [playerUid, r] of Object.entries(map)) {
+        if (!r || r.status !== "pending") continue;
+        rref(`requests/${npcUid}/${playerUid}`).update({ status: "accepted" }).catch((e) => warn("npc request:", e));
+        const key = gmNpcKey(playerUid, digits);
+        if (!cloud.npcAdmin[key] && cloud.players[playerUid]) {
+          const known = Object.values(cloud.npcAdmin).find((e) => e.number === digits);
+          const entry = { name: known ? known.name : fmtNumber(digits), number: digits, playerUid, uid: npcUid, t: Date.now() };
+          cloud.npcAdmin[key] = entry;
+          rref(`inbox/${cloud.uid}/npcAdmin/${key}`).set(entry).catch((e) => warn("npcAdmin:", e));
+          rref(`inbox/${playerUid}/npcs/${digits}`).set({ name: entry.name, uid: npcUid, t: entry.t }).catch((e) => warn("npc invite:", e));
+          gmListenNpcChat(key, entry);
+          renderGmPhones();
+        }
+      }
+    };
+    ref.on("value", fn);
+    cloud.chatRefs[refKey] = () => ref.off("value", fn);
+  }
+  /** Registro do mestre chegou/mudou: mescla, escuta e redesenha. */
+  function onNpcAdmin(map) {
+    if (!cloud.master) return;
+    const next = {};
+    for (const [key, e] of Object.entries(map || {})) {
+      if (!npcEntryOk(key, e)) continue;
+      next[key] = {
+        name: e.name.trim().slice(0, 30),
+        number: e.number,
+        playerUid: e.playerUid,
+        uid: e.uid,
+        t: Number.isFinite(Number(e.t)) ? Number(e.t) : 0,
+      };
+    }
+    // Registro removido (outra aba do mestre): para de escutar.
+    for (const key of Object.keys(cloud.npcAdmin)) {
+      if (next[key]) continue;
+      const refKey = `npc:${key}`;
+      if (cloud.chatRefs[refKey]) {
+        cloud.chatRefs[refKey]();
+        delete cloud.chatRefs[refKey];
+      }
+      delete cloud.npcChats[key];
+      if (gmNpcUi.openKey === key) gmNpcUi.openKey = null;
+    }
+    cloud.npcAdmin = next;
+    for (const [key, e] of Object.entries(next)) {
+      gmListenNpcChat(key, e);
+      gmWatchNpcRequests(e.uid);
+    }
+    renderGmPhones();
+  }
+  /** Número aleatório livre na sala (jogadores + NPCs + `numbers/`). */
+  async function gmGenNpcNumber() {
+    const taken = new Set();
+    for (const p of Object.values(cloud.players)) if (p && p.number) taken.add(String(p.number));
+    for (const e of Object.values(cloud.npcAdmin)) taken.add(e.number);
+    for (let i = 0; i < 24; i++) {
+      const n = genNumber();
+      if (taken.has(n)) continue;
+      try {
+        const s = await rref(`numbers/${n}`).once("value");
+        if (s.exists()) {
+          taken.add(n);
+          continue;
+        }
+      } catch (_) {}
+      return n;
+    }
+    return genNumber(); // improvável; a criação valida de novo
+  }
+  /**
+   * Cria o contato do NPC no celular do jogador: registro do
+   * mestre + convite no inbox do jogador + reserva do número.
+   * Devolve `{ ok, key, number, uid }` ou `{ ok:false, error }`
+   * (erro real, para a interface mostrar — nunca genérico).
+   * Mesmo número em OUTRO celular é o mesmo NPC (persona),
+   * conversa separada; no MESMO celular, é duplicado.
+   */
+  async function gmCreateNpcContact(playerUid, name, numberRaw) {
+    const fail = (error) => ({ ok: false, error });
+    if (!cloud.room || !cloud.master || !cloud.uid)
+      return fail("Crie uma sala online para administrar os celulares.");
+    if (!cloud.players[playerUid]) return fail("Esse jogador não está na sala.");
+    const cleanName = String(name || "").trim().slice(0, 30);
+    if (!cleanName) return fail("Dê um nome ao contato.");
+    const digits = String(numberRaw || "").replace(/\D/g, "");
+    if (digits.length !== 11) return fail("Número inválido: use 11 dígitos com DDD.");
+    const key = gmNpcKey(playerUid, digits);
+    if (cloud.npcAdmin[key]) return fail("Esse número já está neste celular.");
+    for (const p of Object.values(cloud.players))
+      if (p && String(p.number) === digits) return fail("Esse número já é de um jogador da sala.");
+    const uid = npcUidFor(cloud.uid, digits);
+    try {
+      const snap = await rref(`numbers/${digits}`).once("value");
+      if (snap.exists() && snap.val() !== uid) return fail("Esse número já está em uso na sala.");
+      if (!snap.exists()) await rref(`numbers/${digits}`).set(uid);
+    } catch (e) {
+      // Reserva é melhor esforço (ver cabeçalho): sem ela, o
+      // fluxo principal continua; só um jogador futuro poderia
+      // sortear o mesmo número (probabilidade ínfima).
+      warn("npc numbers:", e);
+    }
+    const entry = { name: cleanName, number: digits, playerUid, uid, t: Date.now() };
+    await rref(`inbox/${cloud.uid}/npcAdmin/${key}`).set(entry);
+    await rref(`inbox/${playerUid}/npcs/${digits}`).set({ name: cleanName, uid, t: entry.t });
+    cloud.npcAdmin[key] = entry;
+    gmListenNpcChat(key, entry);
+    gmWatchNpcRequests(uid);
+    renderGmPhones();
+    return { ok: true, key, number: digits, uid };
+  }
+  /**
+   * Remove o NPC da administração: apaga registro e convite.
+   * O contato e o histórico no celular do jogador ficam
+   * intactos (regra dura de preservação), a reserva do
+   * número continua, e recriar o mesmo número reconecta na
+   * mesma conversa.
+   */
+  async function gmRemoveNpcContact(key) {
+    const entry = cloud.npcAdmin[key];
+    if (!entry || !cloud.room || !cloud.master) return false;
+    delete cloud.npcAdmin[key];
+    if (gmNpcUi.openKey === key) gmNpcUi.openKey = null;
+    const refKey = `npc:${key}`;
+    if (cloud.chatRefs[refKey]) {
+      cloud.chatRefs[refKey]();
+      delete cloud.chatRefs[refKey];
+    }
+    delete cloud.npcChats[key];
+    try {
+      await rref(`inbox/${cloud.uid}/npcAdmin/${key}`).remove();
+    } catch (e) {
+      warn("npcAdmin remove:", e);
+    }
+    try {
+      await rref(`inbox/${entry.playerUid}/npcs/${entry.number}`).remove();
+    } catch (_) {}
+    renderGmPhones();
+    return true;
+  }
+  /** Manda mensagem como o NPC (mesmo nó/formato do 1:1). */
+  function gmSendNpcChat(key, text) {
+    const entry = cloud.npcAdmin[key];
+    const clean = String(text || "").trim().slice(0, 200);
+    if (!entry || !clean || !cloud.room || !cloud.master) return false;
+    rref(`chats/${chatId(entry.playerUid, entry.uid)}`)
+      .push({ from: entry.uid, text: clean, t: Date.now() })
+      .catch((e) => warn("npc chat:", e));
+    return true;
   }
   function bindOnlineEvents() {
     getEl("btn-room-create").addEventListener("click", () =>
@@ -927,12 +1252,77 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
         w.querySelector(".gm-bat").textContent = `${e.target.value}%`;
         cloudThrottle(`bat-${w.dataset.uid}`, CLOUD_THROTTLE_BATTERY_MS, () => gmSetPhone(w.dataset.uid, { battery: Number(e.target.value) }));
       }
+      // PR 37: rascunhos da administração de NPCs — o render
+      // completo é barrado enquanto digita, e o rascunho
+      // guarda o texto para o próximo render não apagar.
+      const d = e.target.dataset || {};
+      if (e.target.matches("[data-npc-draft]")) gmNpcUi.drafts[d.npcDraft] = e.target.value;
+      else if (e.target.matches("[data-npc-name]"))
+        (gmNpcUi.addDrafts[d.npcName] ||= { name: "", number: "" }).name = e.target.value;
+      else if (e.target.matches("[data-npc-number]"))
+        (gmNpcUi.addDrafts[d.npcNumber] ||= { name: "", number: "" }).number = e.target.value;
+    });
+    // PR 37: formulários de NPC (criar contato / mandar mensagem).
+    gp.addEventListener("submit", (e) => {
+      const d = (e.target && e.target.dataset) || {};
+      if (d.npcAdd) {
+        e.preventDefault();
+        const draft = gmNpcUi.addDrafts[d.npcAdd] || { name: "", number: "" };
+        gmCreateNpcContact(d.npcAdd, draft.name, draft.number).then((r) => {
+          if (r.ok) {
+            gmNpcUi.addDrafts[d.npcAdd] = { name: "", number: "" };
+            delete gmNpcUi.errors[d.npcAdd];
+            gmNpcUi.openKey = r.key; // já abre a conversa do NPC novo
+          } else {
+            gmNpcUi.errors[d.npcAdd] = r.error;
+          }
+          renderGmPhones();
+        });
+      } else if (d.npcCompose) {
+        e.preventDefault();
+        const key = d.npcCompose;
+        if (gmSendNpcChat(key, gmNpcUi.drafts[key] || "")) {
+          gmNpcUi.drafts[key] = "";
+          const inp = getEl(`gm-npc-draft-${key}`);
+          if (inp) inp.value = "";
+        }
+      }
     });
     gp.addEventListener("change", (e) => {
       const w = e.target.closest("[data-uid]");
       if (w && e.target.matches("[data-broken]")) gmSetPhone(w.dataset.uid, { broken: e.target.checked });
     });
     gp.addEventListener("click", (e) => {
+      // PR 37: botões da administração de NPCs (antes da bateria).
+      const npcOpen = e.target.closest("[data-npc-open]");
+      const npcRemove = e.target.closest("[data-npc-remove]");
+      const npcGen = e.target.closest("[data-npc-gen]");
+      if (npcOpen) {
+        const key = npcOpen.dataset.npcOpen;
+        gmNpcUi.openKey = gmNpcUi.openKey === key ? null : key;
+        if (gmNpcUi.openKey) gmNpcUi.seen[key] = (cloud.npcChats[key] || []).length;
+        renderGmPhones();
+        return;
+      }
+      if (npcRemove) {
+        const key = npcRemove.dataset.npcRemove;
+        const entry = cloud.npcAdmin[key];
+        openConfirm({
+          title: "Remover NPC deste celular?",
+          message: `O contato "${entry ? entry.name : ""}" sai da sua administração. O contato e o histórico continuam no celular do jogador; recriar o mesmo número reconecta na mesma conversa.`,
+          confirmText: "Remover",
+          onConfirm: () => gmRemoveNpcContact(key),
+        });
+        return;
+      }
+      if (npcGen) {
+        const uid = npcGen.dataset.npcGen;
+        gmGenNpcNumber().then((n) => {
+          (gmNpcUi.addDrafts[uid] ||= { name: "", number: "" }).number = n;
+          renderGmPhones();
+        });
+        return;
+      }
       const w = e.target.closest("[data-uid]");
       if (!w) return;
       const uid = w.dataset.uid;
@@ -1014,6 +1404,9 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     // pelo listener e são mesclados sem apagar os conhecidos.
     for (const gid of Object.keys((ph2 && ph2.data.groups) || {})) cloudListenGroup(gid);
     cloudListen(rref(`inbox/${cloud.uid}/groups`), "value", (snap) => onGroupInvites(snap.val() || {}));
+    // PR 37 — contatos de NPC administrados pelo mestre
+    // (convite pelo inbox, mescla sem tocar na agenda).
+    cloudListen(rref(`inbox/${cloud.uid}/npcs`), "value", (snap) => onNpcInvites(snap.val() || {}));
     cloudListenFeed(); // PR 36 — InstaGrão (players + chats/feed_{uid})
 
     // transmissão do mestre
@@ -1372,6 +1765,50 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       if (phoneNotify) phoneNotify();
     }
     if (ph.open && (ph.view === "zap" || ph.view === "home" || ph.view === "groupchat")) {
+      const phoneRender = phoneFn("phoneRender");
+      if (phoneRender) phoneRender();
+    }
+  }
+
+  /**
+   * PR 37 — convites de NPC no inbox do jogador: mescla o
+   * contato na agenda SEM sobrescrever o que o jogador já
+   * tem (contato existente com outro uid vence; pendente do
+   * mesmo NPC vira aceito; nome que o jogador salvou fica).
+   * Contato novo notifica e já escuta a conversa — inclusive
+   * o histórico que o mestre mandou enquanto ele estava
+   * offline. Convite malformado é ignorado.
+   */
+  function onNpcInvites(map) {
+    const ph = phoneObj();
+    if (!ph || !map || typeof map !== "object") return;
+    if (!ph.data.contacts || typeof ph.data.contacts !== "object") ph.data.contacts = {};
+    let changed = false;
+    let fresh = false;
+    for (const [digits, raw] of Object.entries(map)) {
+      if (!/^\d{11}$/.test(digits) || !raw || typeof raw !== "object") continue;
+      if (typeof raw.name !== "string" || !raw.name.trim() || !isNpcUid(raw.uid)) continue;
+      const ex = ph.data.contacts[digits];
+      if (!ex) {
+        ph.data.contacts[digits] = { name: raw.name.trim().slice(0, 30), uid: raw.uid, status: "accepted" };
+        changed = true;
+        fresh = true;
+      } else if (ex.uid === raw.uid && ex.status === "pending") {
+        ex.status = "accepted";
+        changed = true;
+      } else if (ex.uid !== raw.uid) {
+        continue; // agenda do jogador vence: nunca sobrescreve
+      }
+      cloudListenChat(digits, raw.uid);
+    }
+    if (!changed) return;
+    const phoneSave = phoneFn("phoneSave");
+    if (phoneSave) phoneSave();
+    if (fresh) {
+      const phoneNotify = phoneFn("phoneNotify");
+      if (phoneNotify) phoneNotify();
+    }
+    if (ph.open && (ph.view === "zap" || ph.view === "home" || ph.view === "chat")) {
       const phoneRender = phoneFn("phoneRender");
       if (phoneRender) phoneRender();
     }
@@ -1768,6 +2205,16 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     renderOnlineUI,
     renderGmPhones,
     gmSetPhone,
+    // PR 37 — administração dos celulares pelo mestre (NPCs).
+    gmNpcKey,
+    gmCreateNpcContact,
+    gmGenNpcNumber,
+    gmRemoveNpcContact,
+    gmSendNpcChat,
+    onNpcAdmin,
+    onNpcInvites,
+    npcUidFor,
+    isNpcUid,
     bindOnlineEvents,
     joinError,
     cloudJoin,

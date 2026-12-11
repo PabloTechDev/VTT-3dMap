@@ -2094,6 +2094,133 @@ body.players-only #phone-fab:not([hidden]) {
   flex: 1;
 }
 
+/* PR 37 — administração dos celulares pelo mestre (NPCs).
+   Identidade preto e branco (tokens), alvos de toque de
+   44px e fonte de 16px nos campos (sem zoom no iOS). */
+.gm-npcs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.gm-npcs-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.gm-npc {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.gm-npc-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.gm-npc-head small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.gm-npc-badge {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+.gm-npc-last {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gm-npc-btn {
+  min-height: 44px;
+}
+.gm-npc-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gm-npc-msgs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.gm-npc-msg {
+  max-width: 85%;
+  padding: 6px 9px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.gm-npc-msg.in {
+  align-self: flex-start;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+.gm-npc-msg.out {
+  align-self: flex-end;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.gm-npc-compose {
+  display: flex;
+  gap: 4px;
+}
+.gm-npc-compose input,
+.gm-npc-add input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 9px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 16px;
+}
+.gm-npc-compose input:focus,
+.gm-npc-add input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.gm-npc-add {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gm-npc-add .row {
+  display: flex;
+  gap: 4px;
+}
+.gm-npc-err {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+
 #join-screen {
   position: fixed;
   inset: 0;
