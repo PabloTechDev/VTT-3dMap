@@ -172,12 +172,15 @@ function clickTarget(map = {}) {
 // Constantes
 // ---------------------------------------------------------------------------
 
-test("constantes: chave, ringtone, 8 apps e 5 contatos idênticos ao original", () => {
+test("constantes: chave, ringtone, 12 apps (8 originais + 4 extras da PR 36) e 5 contatos", () => {
   assert.equal(PHONE_KEY, "jojo_vtt_phone_v1");
   assert.equal(RINGTONE_SRC, "audio/ringtone.mp4");
-  assert.deepEqual(PHONE_APPS.map((a) => a.id), ["cam", "gallery", "zap", "insta", "maps", "notes", "music", "set"]);
-  assert.deepEqual(PHONE_APPS.map((a) => a.name), ["Câmera", "Galeria", "LilZap", "InstaGrão", "Mapinha", "Anotaê", "Spotifai", "Ajustes"]);
-  assert.equal(PHONE_APPS.find((a) => a.id === "insta").soon, true);
+  assert.deepEqual(PHONE_APPS.map((a) => a.id), ["cam", "gallery", "zap", "insta", "maps", "notes", "music", "set", "gazeta", "horoscopo", "clima", "relogio"]);
+  assert.deepEqual(PHONE_APPS.map((a) => a.name), ["Câmera", "Galeria", "LilZap", "InstaGrão", "Mapinha", "Anotaê", "Spotifai", "Ajustes", "Gazeta", "Horóscopo", "Clima", "Relógio"]);
+  // PR 36: InstaGrão, Mapinha e Ajustes liberados (nenhum "em breve").
+  assert.equal(PHONE_APPS.find((a) => a.id === "insta").soon, undefined);
+  assert.equal(PHONE_APPS.find((a) => a.id === "maps").soon, undefined);
+  assert.equal(PHONE_APPS.find((a) => a.id === "set").soon, undefined);
   assert.equal(PHONE_APPS.find((a) => a.id === "cam").soon, undefined);
   assert.deepEqual(PHONE_CONTACTS.map((c) => c.id), ["mae", "firma", "tio", "zé", "ex"]);
   assert.equal(PHONE_CONTACTS[0].last, "Filho, já almoçou?");
@@ -352,11 +355,11 @@ test("phoneToggle/phoneEscape: abre, maximiza, reduz e fecha", () => {
   assert.equal(phone.phone.max, false);
 });
 
-test("phoneRender: home lista os apps; cam, galeria, notas, música e app futuro", () => {
+test("phoneRender: home lista os 12 apps; cam, galeria, notas, música, feed e mapa", () => {
   const { phone, doc } = makePhone();
   phone.phoneGo("home");
   const home = doc.getElementById("ph-view").innerHTML;
-  for (const name of ["Câmera", "Galeria", "LilZap", "InstaGrão", "Mapinha", "Anotaê", "Spotifai", "Ajustes"]) {
+  for (const name of ["Câmera", "Galeria", "LilZap", "InstaGrão", "Mapinha", "Anotaê", "Spotifai", "Ajustes", "Gazeta", "Horóscopo", "Clima", "Relógio"]) {
     assert.ok(home.includes(name), `falta ${name} na home`);
   }
   phone.phoneGo("cam");
@@ -375,9 +378,13 @@ test("phoneRender: home lista os apps; cam, galeria, notas, música e app futuro
   assert.ok(doc.getElementById("ph-view").innerHTML.includes("lembrar do dragão"));
   phone.phoneGo("music");
   assert.ok(doc.getElementById("ph-view").innerHTML.includes("Spotifai"));
+  // PR 36: InstaGrão e Mapinha são apps de verdade, sem "em breve".
   phone.phoneGo("insta");
-  assert.ok(doc.getElementById("ph-view").innerHTML.includes("Em breve"));
   assert.ok(doc.getElementById("ph-view").innerHTML.includes("InstaGrão"));
+  assert.ok(!doc.getElementById("ph-view").innerHTML.includes("Em breve"));
+  phone.phoneGo("maps");
+  assert.ok(doc.getElementById("ph-view").innerHTML.includes("Mapinha"));
+  assert.ok(!doc.getElementById("ph-view").innerHTML.includes("Em breve"));
 });
 
 test("phoneRender zap: contatos fixos + adicionados, sem botão online no modo local", () => {

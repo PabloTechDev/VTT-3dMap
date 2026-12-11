@@ -61,6 +61,19 @@
  *   (o `rref(...).update(...)` e o `cloudListenChat`),
  *   chamados pelo celular — o efeito líquido é idêntico
  *   ao original, sem duplicar a lógica de estado.
+ * PR 36 — InstaGrão sem nó novo: as regras atuais liberam a
+ * leitura da sala para autenticados e a escrita em
+ * `chats/$c` só quando `$c` contém o uid de quem escreve (o
+ * nó `images/` é só do mestre). Então cada jogador publica,
+ * curte e comenta no PRÓPRIO `chats/feed_{uid}` — post
+ * `{from, t, kind:"post", text, img?}`, curtida
+ * `{from, t, kind:"like", on, post}` e comentário
+ * `{from, t, kind:"comment", post, text}`, com
+ * `post = "{autorUid}/{pushKey}"`. O app escuta `players` e,
+ * para cada jogador, o `chats/feed_{uid}` dele
+ * (`limitToLast(50)`); a agregação vive no celular
+ * (`aggregateFeed`). Nenhum passo no console do Firebase.
+ *
  * PR 35 — chamadas consistentes nos dois sentidos: quem
  * recebe toca com vibração e o ringtone é liberado no primeiro
  * gesto da página (autoplay), segunda ligação simultânea
@@ -100,6 +113,25 @@
  * Nenhum caminho novo no Firebase e nenhuma regra nova: as
  * regras atuais já permitem ao mestre ler/escrever
  * `rooms/{código}/state` e `.../images` (ver docs/PR33.md).
+ *
+ * PR 36 — grupos do LilZap sem nó novo e sem passo no
+ * console: a conversa do grupo vive em
+ * `chats/g_{uids dos membros ordenados}` — a regra atual
+ * `chats/$c: $c.contains(auth.uid)` libera a escrita de
+ * todos os membros, e as mensagens seguem o formato do 1:1
+ * (`{from, text, t}`). Membros são FIXOS na criação (o gid
+ * os codifica; mesmo conjunto de membros = mesmo grupo, e
+ * recriar renomeia) — adicionar/remover membro fica para
+ * depois. Os metadados (`{name, members, createdBy, t}`)
+ * ficam em `phone.data.groups[gid]` de cada membro; quem
+ * cria escreve o convite em `inbox/{uid}/groups/{gid}` dos
+ * outros (o `inbox/$uid` aceita escrita de autenticados) e,
+ * ao entrar na sala, o cloud escuta o próprio inbox, mescla
+ * sem apagar grupos conhecidos, salva e escuta as conversas.
+ * Convite cujo gid não bate com os membros (ou do qual não
+ * sou membro) é ignorado. `cloudSavePhone` passou a escrever
+ * TUDO de `phone.data` (antes só gallery/notes/contacts:
+ * campo novo era apagado no save online).
  */
 
 "use strict";
@@ -160,6 +192,13 @@ function memoryStorage() {
 export const authMsg = (err) => AUTH_ERR[err && err.code] || (err && err.message) || "Não foi possível entrar.";
 /** Chave de chat entre dois uids (ordem alfabética, verbatim). */
 export const chatId = (a, b) => [a, b].sort().join("_");
+/**
+ * PR 36 — chave da conversa de um grupo: `g_` + uids dos
+ * membros ordenados. É o que faz a regra atual
+ * (`chats/$c.contains(auth.uid)`) liberar todos os membros
+ * sem nó novo. Membros fixos: mudar o conjunto muda o gid.
+ */
+export const groupChatId = (uids) => `g_${[...new Set(uids || [])].sort().join("_")}`;
 /** Chave segura para o Firebase (verbatim): `.`, `#`, `$`, `[`, `]`, `/` viram `_`. */
 export const safeKey = (k) => String(k).replace(/[.#$\[\]\/]/g, "_");
 /** Código de sala: 6 caracteres sem letras confusas (verbatim). */
@@ -332,6 +371,12 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     players: {},
     phones: {},
     chatRefs: {},
+    // PR 36 — InstaGrão: registros por dono do nó
+    // (`chats/feed_{uid}`), refs dos listeners e se o listener
+    // de `players` do feed já está ligado.
+    feedByUid: {},
+    feedRefs: {},
+    feedPlayersOn: false,
     throttles: {},
     unsubs: [],
     // PR 33: envio de `state` pausado porque a restauração da
@@ -485,6 +530,12 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloud.unsubs = [];
     Object.values(cloud.chatRefs).forEach((f) => f());
     cloud.chatRefs = {};
+    Object.values(cloud.feedRefs).forEach((f) => {
+      try { f(); } catch (_) {}
+    });
+    cloud.feedRefs = {};
+    cloud.feedByUid = {};
+    cloud.feedPlayersOn = false;
   }
   function cloudThrottle(key, ms, fn) {
     const t = cloud.throttles[key] || (cloud.throttles[key] = { last: 0, timer: 0, fn: null });
@@ -958,6 +1009,12 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       if (c.status === "pending") cloudWatchRequest(n, c.uid);
     }
     cloudListen(rref(`requests/${cloud.uid}`), "value", (snap) => onRequests(snap.val() || {}));
+    // PR 36 — grupos já conhecidos escutam a conversa desde a
+    // entrada; convites novos (ou esperando no inbox) chegam
+    // pelo listener e são mesclados sem apagar os conhecidos.
+    for (const gid of Object.keys((ph2 && ph2.data.groups) || {})) cloudListenGroup(gid);
+    cloudListen(rref(`inbox/${cloud.uid}/groups`), "value", (snap) => onGroupInvites(snap.val() || {}));
+    cloudListenFeed(); // PR 36 — InstaGrão (players + chats/feed_{uid})
 
     // transmissão do mestre
     cloudListen(rref("state"), "value", (snap) => onCloudState(snap.val()));
@@ -1018,8 +1075,27 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     const ph = phoneObj();
     if (!ph) return;
     const d = ph.data;
+    // PR 36 — preservação: escreve TUDO de `phone.data`
+    // (gallery/notes/contacts/groups/settings, chats, número
+    // e qualquer campo desconhecido preservado pelo
+    // `phoneFill`). Antes só iam gallery/notes/contacts e o
+    // resto era apagado neste save. O teto de 6 fotos online
+    // é o existente (o `phoneShoot` online já limita a 6).
+    const payload = {
+      ...d,
+      gallery: (Array.isArray(d.gallery) ? d.gallery : []).slice(0, 6),
+      notes: d.notes || "",
+      contacts: d.contacts || {},
+      groups: d.groups || {},
+      settings: d.settings || {},
+      feedLocal: Array.isArray(d.feedLocal) ? d.feedLocal.slice(-300) : [],
+    };
+    // Firebase recusa `undefined`: campo sem valor não vai
+    // (e não apaga o que já estava gravado com esse nome…
+    // na prática, dado vindo de JSON nunca é undefined).
+    for (const k of Object.keys(payload)) if (payload[k] === undefined) delete payload[k];
     rref(`phoneData/${cloud.uid}`)
-      .set({ gallery: d.gallery.slice(0, 6), notes: d.notes || "", contacts: d.contacts || {} })
+      .set(payload)
       .catch((e) => warn("phoneData:", e));
   }
   async function cloudLookupNumber(digits) {
@@ -1165,6 +1241,212 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     const known = p ? p.contactByUid(otherUid) : null;
     if (known && p.contactStatus(known[1]) === "declined") return;
     rref(`chats/${chatId(cloud.uid, otherUid)}`).push({ from: cloud.uid, text, t: Date.now() }).catch(() => {});
+  }
+
+  // ---------- PR 36: grupos do LilZap ----------
+  // Sem nó novo: conversa em `chats/g_{uids ordenados}`,
+  // metadados em `phone.data.groups[gid]`, convite em
+  // `inbox/{uid}/groups/{gid}` (ver cabeçalho do arquivo).
+  /** Metadados bem-formados e coerentes com o gid, ou null. */
+  function validGroupMeta(gid, meta) {
+    if (!meta || typeof meta !== "object" || Array.isArray(meta)) return null;
+    if (typeof meta.name !== "string" || !meta.name.trim()) return null;
+    if (!Array.isArray(meta.members)) return null;
+    const seen = new Set();
+    const members = [];
+    for (const m of meta.members) {
+      if (!m || typeof m !== "object" || typeof m.uid !== "string" || !m.uid || seen.has(m.uid)) return null;
+      seen.add(m.uid);
+      members.push({ uid: m.uid, number: typeof m.number === "string" ? m.number : "" });
+    }
+    if (members.length < 2) return null;
+    // O gid TEM de ser o dos membros (convite forjado para
+    // conversa alheia é ignorado) e eu tenho de ser membro.
+    if (groupChatId(members.map((m) => m.uid)) !== gid) return null;
+    if (!seen.has(cloud.uid)) return null;
+    return {
+      name: meta.name.slice(0, 60),
+      members,
+      createdBy: typeof meta.createdBy === "string" ? meta.createdBy : "",
+      t: Number.isFinite(Number(meta.t)) ? Number(meta.t) : 0,
+    };
+  }
+  /**
+   * Cria o grupo: monta os membros (quem cria entra sempre),
+   * escreve o convite no inbox de cada outro membro e
+   * devolve `{ gid, name, members, createdBy, t }` para o
+   * celular guardar nos metadados e escutar a conversa.
+   */
+  async function cloudCreateGroup(name, members) {
+    if (!cloud.room || !cloud.uid) return null;
+    const groupName = String(name || "").trim().slice(0, 60);
+    if (!groupName) return null;
+    const byUid = new Map();
+    byUid.set(cloud.uid, { uid: cloud.uid, number: cloud.number || "" });
+    for (const m of Array.isArray(members) ? members : []) {
+      if (m && typeof m.uid === "string" && m.uid && !byUid.has(m.uid))
+        byUid.set(m.uid, { uid: m.uid, number: typeof m.number === "string" ? m.number : "" });
+    }
+    if (byUid.size < 2) return null;
+    const meta = {
+      name: groupName,
+      members: [...byUid.values()],
+      createdBy: cloud.uid,
+      t: Date.now(),
+    };
+    const gid = groupChatId(meta.members.map((m) => m.uid));
+    await Promise.all(
+      meta.members
+        .filter((m) => m.uid !== cloud.uid)
+        .map((m) => rref(`inbox/${m.uid}/groups/${gid}`).set(meta)),
+    );
+    return { gid, ...meta };
+  }
+  /** Escuta a conversa do grupo (mesmo padrão do chat 1:1). */
+  function cloudListenGroup(gid) {
+    const key = `group:${gid}`;
+    if (cloud.chatRefs[key]) return;
+    const ph = phoneObj();
+    // Só escuta grupo conhecido e do qual sou membro.
+    if (!ph || !validGroupMeta(gid, (ph.data.groups || {})[gid])) return;
+    const ref = rref(`chats/${gid}`).limitToLast(100);
+    if (!ph.groupChats) ph.groupChats = {};
+    ph.groupChats[gid] = [];
+    const fn = (snap) => {
+      const m = snap.val();
+      if (!m) return;
+      const ph2 = phoneObj();
+      if (ph2) {
+        if (!ph2.groupChats) ph2.groupChats = {};
+        (ph2.groupChats[gid] = ph2.groupChats[gid] || []).push(m);
+      }
+      if (m.from !== cloud.uid) {
+        const phoneNotify = phoneFn("phoneNotify");
+        if (phoneNotify) phoneNotify();
+      }
+      if (ph2 && ph2.open && (ph2.view === "zap" || (ph2.view === "groupchat" && ph2.arg === gid))) {
+        const phoneRender = phoneFn("phoneRender");
+        if (phoneRender) phoneRender();
+      }
+    };
+    ref.on("child_added", fn);
+    cloud.chatRefs[key] = () => ref.off("child_added", fn);
+  }
+  function cloudSendGroupChat(gid, text) {
+    if (!cloud.room || !cloud.uid) return;
+    const ph = phoneObj();
+    if (!ph || !validGroupMeta(gid, (ph.data.groups || {})[gid])) return;
+    rref(`chats/${gid}`).push({ from: cloud.uid, text, t: Date.now() }).catch(() => {});
+  }
+  /**
+   * Convites do inbox: mescla em `phone.data.groups` sem
+   * apagar grupos já conhecidos (convite mais novo do mesmo
+   * gid atualiza nome/membros — é o "recriar renomeia"),
+   * salva e passa a escutar as conversas.
+   */
+  function onGroupInvites(map) {
+    const ph = phoneObj();
+    if (!ph || !map || typeof map !== "object") return;
+    if (!ph.data.groups || typeof ph.data.groups !== "object") ph.data.groups = {};
+    let changed = false;
+    let fresh = false;
+    for (const [gid, raw] of Object.entries(map)) {
+      const meta = validGroupMeta(gid, raw);
+      if (!meta) continue;
+      const known = ph.data.groups[gid];
+      if (!known) {
+        ph.data.groups[gid] = meta;
+        changed = true;
+        fresh = true;
+      } else if (meta.t > (known.t || 0) && JSON.stringify(meta) !== JSON.stringify(known)) {
+        ph.data.groups[gid] = { ...known, ...meta };
+        changed = true;
+      }
+      cloudListenGroup(gid);
+    }
+    if (!changed) return;
+    const phoneSave = phoneFn("phoneSave");
+    if (phoneSave) phoneSave();
+    if (fresh) {
+      const phoneNotify = phoneFn("phoneNotify");
+      if (phoneNotify) phoneNotify();
+    }
+    if (ph.open && (ph.view === "zap" || ph.view === "home" || ph.view === "groupchat")) {
+      const phoneRender = phoneFn("phoneRender");
+      if (phoneRender) phoneRender();
+    }
+  }
+
+  // ---------- PR 36: InstaGrão (feed em chats/feed_{uid}) ----------
+  /**
+   * Escuta a lista de jogadores e, para cada um, o nó de feed
+   * dele. Idempotente: chamar de novo (abrir o app, voltar à
+   * sala) não duplica listener. Sem notificação a cada like —
+   * o feed só redesenha se estiver aberto na tela.
+   */
+  let feedRenderTimer = 0;
+  function cloudListenFeed() {
+    if (!cloud.db || !cloud.room || !cloud.uid) return;
+    // Rajada inicial de `child_added` (histórico de um jogador
+    // que acabou de entrar) vira um render só, não 50.
+    const renderFeedSoon = () => {
+      const ph = phoneObj();
+      if (!ph || !ph.open || ph.view !== "insta" || feedRenderTimer) return;
+      feedRenderTimer = setTimeoutFn(() => {
+        feedRenderTimer = 0;
+        const ph2 = phoneObj();
+        if (ph2 && ph2.open && ph2.view === "insta") {
+          const phoneRender = phoneFn("phoneRender");
+          if (phoneRender) phoneRender();
+        }
+      }, 50);
+    };
+    const ensure = (uid) => {
+      if (!uid || cloud.feedRefs[uid]) return;
+      cloud.feedByUid[uid] = cloud.feedByUid[uid] || {};
+      const ref = rref(`chats/feed_${uid}`).limitToLast(50);
+      const fn = (snap) => {
+        const entry = snap.val();
+        if (!entry || typeof entry !== "object") return;
+        cloud.feedByUid[uid][snap.key] = entry;
+        renderFeedSoon();
+      };
+      ref.on("child_added", fn);
+      cloud.feedRefs[uid] = () => ref.off("child_added", fn);
+    };
+    ensure(cloud.uid);
+    for (const uid of Object.keys(cloud.players || {})) ensure(uid);
+    if (cloud.feedPlayersOn) return;
+    cloud.feedPlayersOn = true;
+    cloudListen(rref("players"), "value", (snap) => {
+      cloud.players = snap.val() || {};
+      for (const uid of Object.keys(cloud.players)) ensure(uid);
+      renderFeedSoon();
+    });
+  }
+  // Escrita sempre no MEU nó (a regra `chats/$c` exige o uid no
+  // nome): publicar, curtir e comentar são registros novos,
+  // nunca edição do nó de outro jogador.
+  function cloudFeedPush(entry) {
+    if (!cloud.db || !cloud.room || !cloud.uid) return null;
+    return rref(`chats/feed_${cloud.uid}`).push({ from: cloud.uid, t: Date.now(), ...entry });
+  }
+  function cloudFeedPublish({ text = "", img = "" } = {}) {
+    const clean = String(text || "").trim().slice(0, 500);
+    const image = typeof img === "string" && img.startsWith("data:image/") && img.length <= 600000 ? img : "";
+    if (!clean && !image) return null;
+    const entry = { kind: "post", text: clean };
+    if (image) entry.img = image;
+    return cloudFeedPush(entry);
+  }
+  function cloudFeedLike(postId, on) {
+    if (typeof postId !== "string" || !postId.includes("/")) return null;
+    return cloudFeedPush({ kind: "like", on: !!on, post: postId.slice(0, 160) });
+  }
+  function cloudFeedComment(postId, text) {
+    const clean = String(text || "").trim().slice(0, 200);
+    if (typeof postId !== "string" || !postId.includes("/") || !clean) return null;
+    return cloudFeedPush({ kind: "comment", post: postId.slice(0, 160), text: clean });
   }
 
   // ---------- ligações (sinalização no Firebase, voz por WebRTC) ----------
@@ -1458,7 +1740,8 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
   // lê `cloud.number`/`cloud.uid` e os adaptadores `savePhone`,
   // `lookupNumber`, `playerName`, `sendRequest`, `listenChat`,
   // `watchRequest`, `sendChat`, `callStart`, `callAccept`,
-  // `callEnd`, `onRequestAccepted`, `onRequestDeclined` (PR 8).
+  // `callEnd`, `onRequestAccepted`, `onRequestDeclined` (PR 8)
+  // e `createGroup`, `listenGroup`, `sendGroupChat` (PR 36).
   Object.assign(cloud, {
     authMsg,
     accountLabel,
@@ -1502,6 +1785,16 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     phoneMigrateContacts,
     cloudListenChat,
     cloudSendChat,
+    // PR 36 — grupos do LilZap.
+    groupChatId,
+    cloudCreateGroup,
+    cloudListenGroup,
+    cloudSendGroupChat,
+    onGroupInvites,
+    cloudListenFeed,
+    cloudFeedPublish,
+    cloudFeedLike,
+    cloudFeedComment,
     rtcCleanup,
     rtcStart,
     watchCall,
@@ -1519,6 +1812,15 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     listenChat: cloudListenChat,
     watchRequest: cloudWatchRequest,
     sendChat: cloudSendChat,
+    // PR 36 — adaptadores de grupo do celular.
+    createGroup: cloudCreateGroup,
+    listenGroup: cloudListenGroup,
+    sendGroupChat: cloudSendGroupChat,
+    // PR 36 — InstaGrão
+    listenFeed: cloudListenFeed,
+    feedPublish: cloudFeedPublish,
+    feedLike: cloudFeedLike,
+    feedComment: cloudFeedComment,
     callStart: cloudCallStart,
     callAccept: cloudCallAccept,
     callEnd: cloudCallEnd,
