@@ -431,7 +431,11 @@ export function createPortal({ state, geo, runtime = {}, fog = null, poles = nul
       return;
     }
     portalHad = true;
-    const t = now / 1000;
+    // PR 32: o setInterval do navegador chama sem argumento —
+    // sem o `?? nowFn()`, `t` era NaN e os VFX não animavam
+    // (mesmo padrão do tickSmoke, que lê o relógio por dentro).
+    // O parâmetro fica para os testes injetarem o instante.
+    const t = (now ?? nowFn()) / 1000;
     // Ocupantes acompanham o portal: a célula deles é a do
     // portal (como o `driveStep` faz com os passageiros do
     // carro) — sem isto, a névoa/visão usaria a célula velha.
