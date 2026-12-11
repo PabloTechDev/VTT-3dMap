@@ -40,6 +40,17 @@
  * `env.playersMode` — com `env` presente e `playersMode` falso,
  * `initPhone` não faz nada.
  *
+ * PR 35 — toque de quem RECEBE: quem liga dispara o ringtone
+ * dentro do clique (gesto do usuário), mas quem recebe dispara
+ * num callback assíncrono do Firebase; navegadores móveis
+ * podem bloquear esse `play()` por autoplay e o erro era
+ * engolido em silêncio. Agora o primeiro gesto na página
+ * pré-carrega o MESMO elemento de áudio (mudo), a chamada
+ * recebida reusa esse elemento já liberado e, se um `play()`
+ * ainda for bloqueado, o próximo gesto tenta de novo enquanto
+ * a ligação estiver tocando. Quem recebe também vibra, quando
+ * o aparelho suporta.
+ *
  * Tempos originais, sem arredondar: debounce do save online
  * 400 ms, `phonePlaceMusic` 300 ms após abrir, rerender da foto
  * 250 ms, ligação falsa "não atende" 3.500 ms + limpar 2.500 ms,
@@ -139,13 +150,15 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       ? globalThis.localStorage
       : memoryStorage());
   // `Audio` injetável (o original usa `new Audio(...)` direto).
-  const createAudio =
-    hooks.createAudio ||
-    (win && win.Audio
-      ? (src) => new win.Audio(src)
-      : typeof Audio !== "undefined"
-        ? (src) => new Audio(src)
-        : null);
+  // Resolvido na hora do uso (PR 35): capturar o construtor na
+  // criação do módulo deixava o ringtone mudo para sempre se o
+  // `Audio` só aparecesse depois do `createPhone`.
+  const createAudio = (src) => {
+    if (typeof hooks.createAudio === "function") return hooks.createAudio(src);
+    if (win && win.Audio) return new win.Audio(src);
+    if (typeof Audio !== "undefined") return new Audio(src);
+    return null;
+  };
   // `document.createElement("canvas")` injetável (o original usa o
   // `document` direto; o fake de `document` dos testes não cria
   // canvas de verdade, então os testes passam um aqui).
@@ -500,7 +513,7 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
             : call.status === "nope"
               ? "Esse número não atende."
               : call.status === "busy"
-                ? "Celular desligado ou sem bateria."
+                ? "Celular ocupado."
                 : "Chamando...";
       v.innerHTML = `<div class="ph-call"><div class="ph-av big">${escapeHTML(initials(call.name))}</div><h4>${escapeHTML(call.name)}</h4><p id="ph-call-txt">${txt}</p>
         <div class="ph-row">${call.status === "ringing" && call.role === "callee" ? '<button type="button" class="ph-btn danger" data-act="call-reject">Recusar</button><button type="button" class="ph-btn ok" data-act="call-accept">Atender</button>' : '<button type="button" class="ph-btn danger" data-act="call-end">Desligar</button>'}</div></div>`;
@@ -653,24 +666,143 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
   }
 
   let ringAudio = null,
+    ringUnlocked = false,
+    ringUnlocking = false,
+    ringWanted = false,
+    ringVibrate = false,
+    ringPlaying = false,
+    remoteAudioPrimed = false,
     callTick = 0;
-  function ringStart() {
+  function ensureRingAudio() {
+    if (!ringAudio) {
+      ringAudio = createAudio(RINGTONE_SRC);
+      if (!ringAudio) return null;
+      ringAudio.loop = true;
+      ringAudio.preload = "auto";
+      ringAudio.playsInline = true;
+    }
+    return ringAudio;
+  }
+  function ringVibrateNow(pattern) {
     try {
-      if (!ringAudio) {
-        if (!createAudio) return;
-        ringAudio = createAudio(RINGTONE_SRC);
-        ringAudio.loop = true;
-      }
-      ringAudio.currentTime = 0;
-      const p = ringAudio.play();
-      if (p && p.catch) p.catch(() => {});
+      const nav = hooks.navigator || (win && win.navigator);
+      if (nav && typeof nav.vibrate === "function") nav.vibrate(pattern);
     } catch (_) {}
   }
+  function ringStart(opts = {}) {
+    ringWanted = true;
+    ringVibrate = !!(opts && opts.vibrate);
+    const audio = ensureRingAudio();
+    if (ringVibrate) ringVibrateNow([400, 200, 400, 200, 400]);
+    if (!audio) return;
+    try {
+      audio.muted = false;
+      audio.volume = 1;
+      audio.currentTime = 0;
+      ringPlaying = true;
+      const p = audio.play();
+      if (p && typeof p.then === "function") {
+        p.then(
+          () => { ringUnlocked = true; ringPlaying = true; },
+          () => {
+            ringPlaying = false;
+            // Autoplay bloqueado (típico de quem recebe: o toque
+            // nasce num callback do Firebase, sem gesto). Não
+            // desiste: `ringWanted` continua ligado e o próximo
+            // gesto chama `ringUnlock`, que tenta de novo.
+            ringUnlocked = false;
+          },
+        );
+      } else {
+        ringUnlocked = true;
+      }
+    } catch (_) {
+      ringUnlocked = false;
+      ringPlaying = false;
+    }
+  }
+  function primeRemoteAudio() {
+    if (remoteAudioPrimed || !doc) return;
+    try {
+      const remote = getEl("ph-remote-audio");
+      if (!remote || remote.srcObject || typeof remote.play !== "function") return;
+      remoteAudioPrimed = true;
+      remote.playsInline = true;
+      remote.muted = true;
+      const done = () => {
+        // Se a voz remota já entrou enquanto o prime estava
+        // pendente, não pausa a ligação no meio.
+        if (!remote.srcObject) {
+          try { remote.pause(); } catch (_) {}
+        }
+        remote.muted = false;
+      };
+      const p = remote.play();
+      if (p && typeof p.then === "function") p.then(done, () => { remote.muted = false; });
+      else done();
+    } catch (_) {}
+  }
+  function ringUnlock() {
+    primeRemoteAudio();
+    if (ringUnlocked) return Promise.resolve(true);
+    const audio = ensureRingAudio();
+    if (!audio) return Promise.resolve(false);
+    if (ringWanted) {
+      // Já há uma ligação tocando (ou tentando tocar): este
+      // gesto é a chance de o navegador liberar o som.
+      ringStart({ vibrate: ringVibrate });
+      return Promise.resolve(ringUnlocked);
+    }
+    if (ringUnlocking) return Promise.resolve(false);
+    ringUnlocking = true;
+    const done = () => {
+      ringUnlocking = false;
+      ringUnlocked = true;
+      audio.muted = false;
+      audio.volume = 1;
+      if (ringWanted && ringPlaying) {
+        // A chamada chegou enquanto o prime carregava e já está
+        // tocando: não pausa nem reinicia o toque no meio.
+        return true;
+      }
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch (_) {}
+      if (ringWanted) ringStart({ vibrate: ringVibrate });
+      return true;
+    };
+    const fail = () => {
+      ringUnlocking = false;
+      audio.muted = false;
+      audio.volume = 1;
+      return false;
+    };
+    try {
+      // Pré-carrega o mesmo elemento que a chamada recebida vai
+      // reusar, sem fazer barulho: mudo + volume 0, play/pause
+      // dentro do gesto. É isso que libera o `play()` futuro
+      // fora de gesto nos navegadores móveis.
+      audio.muted = true;
+      audio.volume = 0;
+      audio.currentTime = 0;
+      const p = audio.play();
+      if (p && typeof p.then === "function") return p.then(done, fail);
+      return Promise.resolve(done());
+    } catch (_) {
+      return Promise.resolve(fail());
+    }
+  }
   function ringStop() {
+    ringWanted = false;
+    ringVibrate = false;
+    ringPlaying = false;
+    ringVibrateNow(0);
     if (ringAudio) {
       try { ringAudio.pause(); } catch (_) {}
     }
   }
+  const getRingState = () => ({ unlocked: ringUnlocked, wanted: ringWanted, hasAudio: !!ringAudio });
   function callShow() {
     phone.open = true;
     phone.view = "call";
@@ -714,6 +846,17 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     if (env && !env.playersMode) return;
     if (!doc) return;
     phoneApplyShell();
+    // PR 35: primeiro gesto em qualquer lugar da página libera
+    // o ringtone de quem recebe (ver cabeçalho). Os listeners
+    // ficam: `ringUnlock` sai cedo depois de liberado e, se um
+    // toque for bloqueado, o próximo gesto tenta de novo.
+    const unlockRing = () => { ringUnlock(); };
+    for (const type of ["pointerdown", "touchstart", "keydown", "click"]) {
+      if (typeof doc.addEventListener === "function")
+        doc.addEventListener(type, unlockRing, { capture: true, passive: true });
+      else if (win && typeof win.addEventListener === "function")
+        win.addEventListener(type, unlockRing, { capture: true, passive: true });
+    }
     getEl("phone-fab").addEventListener("click", phoneToggle);
     getEl("ph-close").addEventListener("click", () => {
       phone.open = false;
@@ -827,6 +970,8 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     phoneSendMessage,
     ringStart,
     ringStop,
+    ringUnlock,
+    getRingState,
     callShow,
     callClear,
     phoneCallStart,

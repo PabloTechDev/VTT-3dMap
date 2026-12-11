@@ -209,6 +209,29 @@ test("bootstrapPlayers: modo jogador, sem gravar o save, com hello e chase", () 
   assert.equal(storage.getItem(app.store.storageKey), null);
 });
 
+test("bootstrapPlayers: gesto real libera o ringtone no app montado (receptor)", async () => {
+  const audios = [];
+  class FakeAudio {
+    constructor(src) {
+      this.src = src; this.loop = false; this.currentTime = 0;
+      this.muted = false; this.volume = 1; this.played = 0; this.paused = 0;
+      audios.push(this);
+    }
+    play() { this.played++; return Promise.resolve(); }
+    pause() { this.paused++; }
+  }
+  const { app, doc, win } = makeAppCtx({ search: "?view=players&local=1" });
+  win.Audio = FakeAudio;
+  app.bootstrapPlayers();
+  assert.ok(doc.listeners.pointerdown?.length, "initPhone não registrou desbloqueio por gesto");
+  doc.fire("pointerdown");
+  await Promise.resolve();
+  assert.equal(audios.length, 1);
+  assert.equal(audios[0].played, 1);
+  assert.equal(audios[0].paused, 1);
+  assert.equal(app.phone.getRingState().unlocked, true);
+});
+
 test("bootstrapPlayers online chama cloudPlayerBoot e NÃO manda hello", () => {
   const calls = { cloudPlayerBoot: 0 };
   const { app } = makeAppCtx({

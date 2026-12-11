@@ -833,6 +833,72 @@ test("onIncomingCall: só toca para contato aceito; desconhecido ou celular mort
   assert.equal(ctx.phone.phone.call.id, "call-2");
 });
 
+test("onIncomingCall ocupado: responde busy sem derrubar a ligação atual", async () => {
+  const master = await makeMasterCtx();
+  const ctx = await makePlayerCtx(master, "Jotaro");
+  ctx.phone.phone.data.contacts = { "11922223333": { name: "Dio", uid: "uid-dio", status: "accepted" } };
+  ctx.cloud.onIncomingCall({ id: "call-atual", from: "uid-dio", fromName: "Dio" });
+  master.firebase._db.ref(`rooms/${master.code}/inbox/uid-test/call`).set({ id: "call-nova", from: "uid-dio", fromName: "Dio" });
+  ctx.cloud.onIncomingCall({ id: "call-nova", from: "uid-dio", fromName: "Dio" });
+  assert.equal(ctx.phone.phone.call.id, "call-atual");
+  assert.equal(ctx.firebase._db.read(`rooms/${master.code}/calls/call-nova/status`), "busy");
+  assert.equal(ctx.firebase._db.read(`rooms/${master.code}/inbox/uid-test/call`), undefined);
+});
+
+test("watchCall busy: quem ligou para de tocar, vê ocupado e limpa", async () => {
+  const master = await makeMasterCtx();
+  const ctx = await makePlayerCtx(master, "Jotaro");
+  let ringStops = 0;
+  ctx.phone.ringStop = () => { ringStops++; };
+  ctx.cloud.cloudCallStart("uid-dio", "Dio");
+  const id = ctx.phone.phone.call.id;
+  master.firebase._db.ref(`rooms/${master.code}/calls/${id}/status`).set("busy");
+  await flush();
+  assert.equal(ctx.phone.phone.call.status, "busy");
+  assert.equal(ringStops, 1);
+  assert.ok(ctx.calls.notify.some(([m]) => m === "Celular ocupado."));
+  ctx.timer.runAll();
+  assert.equal(ctx.phone.phone.call, null);
+});
+
+test("onIncomingCall: receptor também tem timeout de 45 s se quem ligou sumir", async () => {
+  const master = await makeMasterCtx();
+  const ctx = await makePlayerCtx(master, "Jotaro");
+  ctx.phone.phone.data.contacts = { "11922223333": { name: "Dio", uid: "uid-dio", status: "accepted" } };
+  ctx.cloud.onIncomingCall({ id: "call-sem-caller", from: "uid-dio", fromName: "Dio" });
+  assert.ok(ctx.timer.queue.some((t) => t.ms === CALL_RING_TIMEOUT_MS));
+  ctx.timer.runAll();
+  assert.equal(ctx.phone.phone.call, null);
+  assert.equal(ctx.firebase._db.read(`rooms/${master.code}/calls/call-sem-caller/status`), "ended");
+});
+
+test("chamada nos dois sentidos: ringStart é disparado em quem recebe", async () => {
+  const master = await makeMasterCtx();
+  const a = await makePlayerCtx(master, "Jotaro");
+  const b = await makePlayerCtx(master, "Dio");
+  b.cloud.uid = "uid-dio";
+  a.phone.phone.data.contacts = { "11922223333": { name: "Dio", uid: "uid-dio", status: "accepted" } };
+  b.phone.phone.data.contacts = { "11911112222": { name: "Jotaro", uid: "uid-test", status: "accepted" } };
+  const rings = { a: [], b: [] };
+  a.phone.ringStart = (opts) => rings.a.push(opts);
+  b.phone.ringStart = (opts) => rings.b.push(opts);
+
+  a.cloud.cloudCallStart("uid-dio", "Dio");
+  const first = master.firebase._db.read(`rooms/${master.code}/inbox/uid-dio/call`);
+  b.cloud.onIncomingCall(first);
+  assert.equal(b.phone.phone.call.role, "callee");
+  assert.deepEqual(rings.b, [{ vibrate: true }]);
+  b.cloud.cloudCallEnd("rejected");
+  await flush();
+  assert.equal(a.phone.phone.call, null);
+
+  b.cloud.cloudCallStart("uid-test", "Jotaro");
+  const second = master.firebase._db.read(`rooms/${master.code}/inbox/uid-test/call`);
+  a.cloud.onIncomingCall(second);
+  assert.equal(a.phone.phone.call.role, "callee");
+  assert.deepEqual(rings.a.slice(-1), [{ vibrate: true }]);
+});
+
 test("onIncomingCall: celular com bateria zerada recusa sozinho", async () => {
   const master = await makeMasterCtx();
   const ctx = await makePlayerCtx(master, "Jotaro");

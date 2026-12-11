@@ -420,7 +420,7 @@ test("phoneRender call: textos de cada status da ligação", () => {
   assert.ok(doc.getElementById("ph-view").innerHTML.includes("Esse número não atende."));
   phone.phone.call = { role: "caller", name: "Fulano", status: "busy" };
   phone.phoneGo("call");
-  assert.ok(doc.getElementById("ph-view").innerHTML.includes("Celular desligado ou sem bateria."));
+  assert.ok(doc.getElementById("ph-view").innerHTML.includes("Celular ocupado."));
   phone.phone.call = null;
   phone.phoneGo("call");
   assert.equal(phone.phone.view, "home"); // sem ligação: volta para a home
@@ -580,6 +580,79 @@ test("ringStart/ringStop: cria o Audio do ringtone em loop e pausa", () => {
   assert.equal(audio[0].played, 2);
   phone.ringStop();
   assert.equal(audio[0].paused, 1);
+});
+
+test("ringUnlock: gesto pré-carrega o mesmo Audio mudo e libera o toque assíncrono", async () => {
+  const { phone, audio } = makePhone();
+  assert.equal(typeof phone.ringUnlock, "function");
+  await phone.ringUnlock();
+  assert.equal(audio.length, 1);
+  assert.equal(audio[0].played, 1);
+  assert.equal(audio[0].paused, 1);
+  assert.equal(audio[0].muted, false);
+  assert.equal(audio[0].volume, 1);
+  assert.equal(phone.getRingState().unlocked, true);
+  // A chamada recebida chega depois, fora de um gesto: reusa o
+  // elemento já liberado e toca audível.
+  phone.ringStart({ vibrate: true });
+  assert.equal(audio.length, 1);
+  assert.equal(audio[0].played, 2);
+  assert.equal(audio[0].muted, false);
+});
+
+test("ringStart bloqueado por autoplay: próximo gesto tenta de novo sem perder a chamada", async () => {
+  let attempts = 0;
+  const audio = {
+    src: "", loop: false, currentTime: 0, muted: false, volume: 1, played: 0, paused: 0,
+    play() {
+      this.played++;
+      attempts++;
+      return attempts === 1
+        ? Promise.reject(Object.assign(new Error("blocked"), { name: "NotAllowedError" }))
+        : Promise.resolve();
+    },
+    pause() { this.paused++; },
+  };
+  const { phone } = makePhone({ hooks: { createAudio: (src) => { audio.src = src; return audio; } } });
+  phone.ringStart({ vibrate: true });
+  await Promise.resolve();
+  assert.equal(phone.getRingState().wanted, true);
+  assert.equal(phone.getRingState().unlocked, false);
+  await phone.ringUnlock();
+  assert.equal(audio.played, 2);
+  assert.equal(audio.muted, false);
+  assert.equal(phone.getRingState().unlocked, true);
+  phone.ringStop();
+  assert.equal(phone.getRingState().wanted, false);
+});
+
+test("initPhone: primeiro gesto na página libera o ringtone do receptor", async () => {
+  const { phone, doc, audio } = makePhone({ env: { playersMode: true, playersOnline: true } });
+  phone.initPhone();
+  assert.ok(doc.listeners.pointerdown?.length);
+  assert.ok(doc.listeners.keydown?.length);
+  doc.fire("pointerdown");
+  await Promise.resolve();
+  assert.equal(audio.length, 1);
+  assert.equal(audio[0].played, 1);
+  assert.equal(audio[0].paused, 1);
+  assert.equal(phone.getRingState().unlocked, true);
+});
+
+test("ringUnlock também prepara o áudio remoto da voz (mesma classe de autoplay)", async () => {
+  const { phone, doc } = makePhone();
+  const remote = doc.getElementById("ph-remote-audio");
+  remote.srcObject = null;
+  remote.muted = false;
+  remote.played = 0;
+  remote.paused = 0;
+  remote.play = () => { remote.played++; return Promise.resolve(); };
+  remote.pause = () => { remote.paused++; };
+  await phone.ringUnlock();
+  assert.equal(remote.played, 1);
+  assert.equal(remote.paused, 1);
+  assert.equal(remote.muted, false);
+  assert.equal(remote.playsInline, true);
 });
 
 test("callShow/callClear: abre a tela de ligação e limpa o tick", () => {
