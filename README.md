@@ -7,14 +7,15 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 32 — Correção dos VFX do portal (animação no navegador).**
-> O `tickPortal` exigia o timestamp como argumento, mas o
-> `setInterval` do navegador chama o callback sem argumento —
-> `t` era `NaN` e os efeitos do portal (partículas, discos,
-> halo) não animavam no app real, com os raios congelados.
-> Correção de uma linha (`now ?? nowFn()`, mesmo padrão do
-> `tickSmoke`) + 2 testes de regressão que chamam o tick sem
-> argumento, como o navegador chama. Ver `docs/PR32.md`,
+> **Estado atual: PR 33 — Persistência das campanhas por conta.**
+> O estado da campanha já subia para `rooms/{código}/state`,
+> mas ninguém o restaurava para o mestre: abrir num navegador
+> novo transmitia o estado local vazio por cima da nuvem e
+> apagava a campanha. Agora o resume restaura da nuvem antes
+> de transmitir (nuvem é a fonte da verdade; edição local
+> mais nova no save da campanha vence; falha de restauração
+> pausa o envio em vez de sobrescrever). Sem caminho nem
+> regra nova no Firebase. Ver `docs/PR33.md`, `docs/PR32.md`,
 > `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`, `docs/PR28.md`,
 > `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md`, `docs/PR24.md`,
 > `docs/PR23.md`, `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md`
@@ -52,7 +53,7 @@ src/
     phone.js              # celular do jogador: LilZap, câmera, Spotifai, ligações (seção 12c)
     index.js              # barrel do celular
   online/
-    cloud.js              # online/Firebase: conta, sala, chat, ligações WebRTC (seção 12e)
+    cloud.js              # online/Firebase: conta, sala, persistência da campanha (PR 33), chat, ligações WebRTC (seção 12e)
     plans.js              # seam de planos: canUse(feature, plan), liberado por enquanto
     index.js              # barrel do online
   main.js                 # createApp(ctx): wiring + bootstrap (seção 13)
@@ -148,6 +149,7 @@ tests/
   z-offset.test.mjs       # 14 testes Node, sem dependências: eixo Z (PR 29)
   vehicle-chase-sync.test.mjs # 5 testes no nível do app: câmera acompanhando o veículo (PR 29)
   pr29-structures.test.mjs # 5 testes Node, sem dependências: 4 estruturas novas (PR 29)
+  pr33-persistence.test.mjs # 12 testes: persistência da campanha por conta (PR 33)
   pr23.test.mjs           # 17 testes Node, sem dependências (PR 23)
   history-undo.test.mjs   # 21 testes Node, sem dependências (PR 24)
   mobile.test.mjs         # 18 testes Node estáticos de mobile/desktop (PR 15)
@@ -193,14 +195,12 @@ docs/
 ## Como rodar os testes
 
 ```sh
-node --test tests/logo.test.mjs tests/import-export.test.mjs tests/mobile.test.mjs tests/structures.test.mjs tests/models.test.mjs tests/interiors.test.mjs tests/interiors-relative.test.mjs tests/interior-occlusion.test.mjs tests/token-move-wiring.test.mjs tests/vehicle-sync-wiring.test.mjs tests/pr23.test.mjs tests/history-undo.test.mjs tests/animations.test.mjs tests/portal.test.mjs tests/integration.test.mjs tests/cloud.test.mjs tests/vision-fog.test.mjs tests/vision-fov.test.mjs tests/vision-fov-realtime.test.mjs tests/phone.test.mjs tests/map-init.test.mjs tests/camera.test.mjs tests/main.test.mjs tests/chrome.test.mjs tests/events.test.mjs tests/build.test.mjs tests/gizmo.test.mjs tests/token-list.test.mjs tests/section9.test.mjs tests/tokens.test.mjs tests/pins.test.mjs tests/entities.test.mjs tests/map.test.mjs tests/store.test.mjs tests/interior-edit.test.mjs tests/z-offset.test.mjs tests/vehicle-chase-sync.test.mjs tests/pr29-structures.test.mjs
+node --test tests/*.test.mjs
 ```
 
-731 testes (692 dos PRs 1–28 + 39 novos da PR 29: 14 do modo de
-edição de interiores + 14 do eixo Z + 5 da câmera acompanhando o
-veículo + 5 das 4 estruturas novas + 1 varredura de hooks), sem
-dependências, sem build. Requer Node 18+ (ES Modules e
-`node:test`).
+814 testes (811 pass + 3 skipped pré-existentes; base PR 1–32
+com 802 + 12 novos da PR 33), sem dependências, sem build.
+Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`
 e importam os módulos dos PRs 1 a 25

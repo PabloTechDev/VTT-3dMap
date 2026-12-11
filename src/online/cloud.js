@@ -75,6 +75,21 @@
  * Tempos originais, sem arredondar: throttle state 250 ms,
  * cam 100 ms, cars 120 ms, imagens 200 ms, bateria 150 ms,
  * ligação sem resposta 45.000 ms.
+ *
+ * PR 33 — persistência da campanha por conta: o estado já
+ * subia para `rooms/{código}/state` a cada salvamento do
+ * mestre na sala, mas ninguém o restaurava — abrir a campanha
+ * num navegador novo transmitia o estado local (vazio ou de
+ * outra campanha) POR CIMA do que estava na nuvem. Agora
+ * `cloudResumeRoom` busca o estado da nuvem ANTES de
+ * `cloudStartMaster` e decide pela regra de
+ * `decideCampaignRestore` (nuvem é a fonte da verdade, salvo
+ * edições locais mais novas no save da própria campanha).
+ * Se a restauração falhar, `cloud.stateBlocked` pausa o envio
+ * de `state` para nunca sobrescrever a nuvem às cegas.
+ * Nenhum caminho novo no Firebase e nenhuma regra nova: as
+ * regras atuais já permitem ao mestre ler/escrever
+ * `rooms/{código}/state` e `.../images` (ver docs/PR33.md).
  */
 
 "use strict";
@@ -142,6 +157,32 @@ export const randomCode = () => {
   for (let i = 0; i < 6; i++) c += A[Math.floor(Math.random() * A.length)];
   return c;
 };
+
+/**
+ * PR 33 — regra de conflito nuvem × localStorage ao abrir a
+ * campanha logado como mestre. Devolve:
+ * - "seed": não há estado na nuvem (campanha nova ou nunca
+ *   aberta online) — o estado local sobe e semeia a nuvem,
+ *   como sempre foi;
+ * - "cloud": restaura o estado da nuvem (navegador novo, cache
+ *   limpo, save herdado de outra campanha ou nuvem mais nova);
+ * - "local": edições locais mais novas que a nuvem, feitas no
+ *   save da PRÓPRIA campanha (`loadedFrom === "room"`, ex.:
+ *   editou offline com ?room=CODIGO) — o local vence e sobe.
+ * `localEditedAfterBlock`: o mestre editou enquanto o envio
+ * estava pausado por falha de restauração; ao retentar, o
+ * local vence (última escrita vence, com o mestre presente).
+ * Timestamps são o `savedAt` dos payloads (epoch ms; 0 =
+ * desconhecido). Relógios de aparelhos diferentes podem
+ * divergir — é última-escrita-vence, documentado em
+ * docs/PR33.md.
+ */
+export function decideCampaignRestore({ hasCloudState, cloudSavedAt = 0, localSavedAt = 0, loadedFrom = "empty", localEditedAfterBlock = false } = {}) {
+  if (!hasCloudState) return "seed";
+  if (localEditedAfterBlock) return "local";
+  if (loadedFrom !== "room") return "cloud";
+  return localSavedAt > cloudSavedAt ? "local" : "cloud";
+}
 
 export function createCloud({ state, geo, region, runtime = {}, env = null, hooks = {}, deps = {}, storage = null } = {}) {
   if (!state) {
@@ -228,6 +269,11 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
   // podem não existir — sem eles, envio/aplicação remota e as
   // funções do celular são no-op, ver docs/PR10.md).
   const getSync = () => deps.sync || null;
+  // PR 33: o store (save local) chega pela caixa `boxes` do
+  // main.js (`deps.store`), lido na hora da chamada como o
+  // sync e o celular. Sem store (teste isolado do cloud), a
+  // restauração é pulada e o comportamento é o antigo.
+  const getStore = () => deps.store || null;
   const getPhone = () => deps.phone || null;
   const phoneObj = () => {
     const p = getPhone();
@@ -276,6 +322,12 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     chatRefs: {},
     throttles: {},
     unsubs: [],
+    // PR 33: envio de `state` pausado porque a restauração da
+    // campanha falhou (nunca sobrescrever a nuvem às cegas) e
+    // se o estado atual veio da nuvem nesta sessão.
+    stateBlocked: false,
+    blockedAt: 0,
+    restoredFromCloud: false,
   };
 
   const rref = (path) => cloud.db.ref(`rooms/${cloud.room}/${path}`);
@@ -346,6 +398,9 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloudStop();
     cloud.room = null;
     cloud.master = false;
+    cloud.stateBlocked = false;
+    cloud.blockedAt = 0;
+    cloud.restoredFromCloud = false;
     cloud.players = {};
     cloud.phones = {};
     await cloud.auth.signOut();
@@ -431,6 +486,128 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     }, wait);
   }
 
+  // ---------- PR 33: persistência da campanha por conta ----------
+  const payloadSavedAtMs = (payload, fallback) => {
+    const t = payload && typeof payload.savedAt === "string" ? Date.parse(payload.savedAt) : NaN;
+    if (Number.isFinite(t)) return t;
+    return Number.isFinite(Number(fallback)) ? Number(fallback) : 0;
+  };
+
+  /** Redesenha tudo que depende do payload depois de restaurar
+   *  da nuvem — o mesmo conjunto que `applyRemoteState` (sync)
+   *  e o bootstrap do mestre atualizam, sem forçar a vista do
+   *  jogador. Cada peça é opcional (teste isolado do cloud). */
+  function refreshAfterRestore() {
+    if (typeof hooks.isInsideInterior === "function" && hooks.isInsideInterior() && typeof hooks.exitInterior === "function")
+      hooks.exitInterior();
+    const call = (box, fn) => {
+      const b = deps[box];
+      // Refresh é cosmético: uma falha aqui nunca pode virar
+      // "falha de restauração" e bloquear o envio (PR 33).
+      try {
+        if (b && typeof b[fn] === "function") b[fn]();
+      } catch (err) {
+        warn(`refresh pós-restauração (${box}.${fn}):`, err);
+      }
+    };
+    call("drawings", "afterPayloadBuild");
+    call("tokens", "syncTokenMarkers");
+    call("tokens", "updateHistoryButtons");
+    call("pins", "buildPinMarkers");
+    call("pins", "renderPinList");
+    call("fog", "refreshFog");
+    call("fog", "updateExploredBadge");
+    call("wind", "applyMapLight");
+    call("chrome", "applyViewModeUI");
+    call("chrome", "applyLayersUI");
+    call("chrome", "applySidebarUI");
+    call("chrome", "applyToolUI");
+    call("tokenList", "renderTokenList");
+    call("build", "syncBuildUI");
+    call("initiative", "renderInitiative");
+    const chk = (id, v) => { const el = getEl(id); if (el) el.checked = !!v; };
+    chk("chk-wind", state.wind);
+    chk("chk-shadows", state.shadows);
+    chk("chk-light-sidebar", state.lightSidebar);
+    chk("chk-map-labels", state.showMapLabels);
+  }
+
+  /**
+   * Busca `rooms/{code}/state` e aplica a regra de conflito
+   * ANTES de o mestre começar a transmitir. Devolve a decisão
+   * ("seed" | "cloud" | "local"). Lança em falha de rede ou
+   * estado corrompido — quem chama pausa o envio de `state`
+   * (`cloud.stateBlocked`) para não sobrescrever a nuvem.
+   */
+  async function restoreCampaignState(code, { retryAfterBlock = false } = {}) {
+    const store = getStore();
+    if (!store) return "seed"; // sem store ligado: comportamento antigo
+    const snap = await cloud.db.ref(`rooms/${code}/state`).once("value");
+    const val = snap.exists() ? snap.val() : null;
+    if (!val || typeof val.json !== "string" || !val.json) return "seed";
+    let payload;
+    try {
+      payload = JSON.parse(val.json);
+    } catch (err) {
+      throw new Error(`estado da campanha na nuvem está corrompido (${err.message})`);
+    }
+    if (!payload || typeof payload !== "object") throw new Error("estado da campanha na nuvem está corrompido (formato inválido)");
+    const cloudSavedAt = payloadSavedAtMs(payload, val.n);
+    const loadedFrom = store.loadedFrom || "empty";
+    const decision = decideCampaignRestore({
+      hasCloudState: true,
+      cloudSavedAt,
+      localSavedAt: store.lastSavedAt || 0,
+      loadedFrom,
+      localEditedAfterBlock: retryAfterBlock && (store.lastSavedAt || 0) > cloud.blockedAt,
+    });
+    if (decision === "local") {
+      notify("Alterações locais mais recentes desta campanha foram mantidas e serão enviadas para a nuvem.", "ok");
+      return decision;
+    }
+    // Retratos dos tokens vivem em rooms/{code}/images e o
+    // payload só guarda a referência "@img:{id}" — reidrata
+    // antes de aplicar, senão o sanitize apaga a imagem e a
+    // próxima transmissão perde o retrato para sempre.
+    const needImages = (payload.tokens || []).some((t) => typeof t.image === "string" && t.image.startsWith("@img:"));
+    if (needImages) {
+      const imgs = (await cloud.db.ref(`rooms/${code}/images`).once("value")).val() || {};
+      for (const t of payload.tokens) {
+        if (typeof t.image === "string" && t.image.startsWith("@img:")) {
+          const img = imgs[safeKey(t.image.slice(5))];
+          t.image = typeof img === "string" ? img : "";
+          if (t.image) cloud.imgSig[t.id] = `${t.image.length}:${t.image.slice(-32)}`;
+        }
+      }
+    }
+    store.applyPayload(payload);
+    // Restaurar é abrir a mesa do mestre: mesmo que o save
+    // tenha sido gravado com a prévia da vista do jogador
+    // ligada, a campanha abre como mestre.
+    state.viewMode = "gm";
+    // Câmera dos jogadores: "free" ou id de um veículo que
+    // ainda existe no estado restaurado.
+    const camMode = val.camMode || "free";
+    state.camMode = camMode === "free" || state.drawings.some((d) => d.id === camMode) ? camMode : "free";
+    if (typeof store.markRestoredFromCloud === "function") store.markRestoredFromCloud(cloudSavedAt);
+    cloud.restoredFromCloud = true;
+    // Cache local: o próximo boot neste navegador já nasce com
+    // a campanha, mesmo offline. `cloud.room` ainda não foi
+    // definido neste caminho, então o broadcast do
+    // persistState não escreve na nuvem — só avisa a aba local
+    // dos jogadores. Na retentativa (sala já aberta), o envio
+    // segue pausado até quem chama desbloquear.
+    try {
+      store.persistState();
+    } catch (err) {
+      warn("cache local pós-restauração:", err);
+    }
+    refreshAfterRestore();
+    if (loadedFrom !== "room")
+      notify("Campanha restaurada da nuvem — tudo como você deixou.", "ok");
+    return decision;
+  }
+
   // ---------- mestre ----------
   async function cloudCreateRoom() {
     await cloudInit();
@@ -441,10 +618,38 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       if (!snap.exists()) break;
     }
     await cloud.db.ref(`rooms/${code}/meta`).set({ master: cloud.uid, created: Date.now() });
+    cloud.stateBlocked = false;
+    cloud.restoredFromCloud = false;
     cloudStartMaster(code);
   }
-  async function cloudResumeRoom() {
-    if (!cloudOk || cloud.room) return;
+  let resumeInFlight = null;
+  function cloudResumeRoom() {
+    if (!cloudOk) return Promise.resolve();
+    // Login + setup podem chamar o resume ao mesmo tempo; a
+    // restauração (PR 33) alarga a janela assíncrona, então
+    // uma única execução por vez — os demais esperam a mesma.
+    if (resumeInFlight) return resumeInFlight;
+    resumeInFlight = cloudResumeRoomOnce().finally(() => { resumeInFlight = null; });
+    return resumeInFlight;
+  }
+  async function cloudResumeRoomOnce() {
+    // PR 33: retentativa da restauração que falhou (o envio de
+    // `state` ficou pausado). Recarregar a página também cai
+    // aqui pelo caminho normal, sem sala aberta.
+    if (cloud.room && cloud.master && cloud.stateBlocked) {
+      try {
+        await restoreCampaignState(cloud.room, { retryAfterBlock: true });
+        cloud.stateBlocked = false;
+        cloud.blockedAt = 0;
+        const sync = getSync();
+        if (sync) sync.broadcastStateNow();
+        notify("Campanha sincronizada com a nuvem.", "ok");
+      } catch (err) {
+        warn("Restauração da campanha continua falhando:", err);
+      }
+      return;
+    }
+    if (cloud.room) return;
     let code = "";
     try { code = roomParam || cloudStorage.getItem(ROOM_KEY) || ""; } catch (_) {}
     if (!code) return;
@@ -452,7 +657,29 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       await cloudSetup();
       if (!cloud.uid) return; // sem login: espera a conta
       const snap = await cloud.db.ref(`rooms/${code}/meta`).once("value");
-      if (snap.exists() && snap.val().master === cloud.uid) cloudStartMaster(code);
+      if (!snap.exists()) return;
+      if (snap.val().master !== cloud.uid) {
+        // Campanha de outra conta aberta pelo link do mestre:
+        // não transmite nada por cima dela e avisa o porquê.
+        if (roomParam === code)
+          notify("Esta campanha pertence a outra conta. Entre com a conta do mestre para abrir a mesa dela.", "warn");
+        return;
+      }
+      // PR 33: restaurar ANTES de transmitir — sem isto, abrir
+      // num navegador novo sobrescrevia a campanha na nuvem
+      // com o estado local vazio/herdado.
+      try {
+        await restoreCampaignState(code);
+      } catch (err) {
+        cloud.stateBlocked = true;
+        cloud.blockedAt = Date.now();
+        warn("Não foi possível restaurar a campanha da nuvem:", err);
+        notify(
+          `Não foi possível restaurar a campanha da nuvem (${err && err.message ? err.message : err}). Para não sobrescrever o que está salvo lá, o envio do mapa fica pausado — recarregue a página para tentar de novo.`,
+          "warn",
+        );
+      }
+      cloudStartMaster(code);
     } catch (err) {
       warn("Não foi possível retomar a sala:", err);
     }
@@ -477,7 +704,10 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       cloud.phones = snap.val() || {};
       renderGmPhones();
     });
-    cloud.imgSig = {};
+    // PR 33: se restaurou da nuvem, os retratos já estão em
+    // rooms/{code}/images e o imgSig da restauração evita
+    // reenviá-los; sala nova zera para forçar o envio.
+    if (!cloud.restoredFromCloud) cloud.imgSig = {};
     const s = getSync();
     if (s) {
       s.broadcastStateNow();
@@ -492,6 +722,9 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     try { await cloud.db.ref(`rooms/${code}`).remove(); } catch (err) { warn(err); }
     cloud.room = null;
     cloud.master = false;
+    cloud.stateBlocked = false;
+    cloud.blockedAt = 0;
+    cloud.restoredFromCloud = false;
     cloud.players = {};
     cloud.phones = {};
     try { cloudStorage.removeItem(ROOM_KEY); } catch (_) {}
@@ -502,6 +735,9 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
 
   function cloudSend(msg) {
     if (!cloud.room || !cloud.master) return;
+    // PR 33: restauração falhou — nunca sobrescrever o estado
+    // da campanha na nuvem com o estado local às cegas.
+    if (msg.t === "state" && cloud.stateBlocked) return;
     if (msg.t === "state") {
       const payload = { ...msg.payload, tokens: (msg.payload.tokens || []).map((t) => ({ ...t })) };
       for (const t of payload.tokens) {
@@ -1184,6 +1420,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloudThrottle,
     cloudCreateRoom,
     cloudResumeRoom,
+    restoreCampaignState,
     cloudIndexRoom,
     cloudStartMaster,
     cloudCloseRoom,

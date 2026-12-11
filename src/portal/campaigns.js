@@ -160,6 +160,11 @@ export function createCampaigns({ state, document: doc = null, getEl = null, win
       await state.db.ref(`rooms/${code}`).remove();
       await removeIndex(code);
       try { if (store && store.getItem(ROOM_KEY) === code) store.removeItem(ROOM_KEY); } catch (_) {}
+      // PR 33: apaga também o cache local do mapa desta
+      // campanha — senão um código reciclado ressuscitaria o
+      // mapa excluído neste navegador (a nuvem é a fonte da
+      // verdade, mas o cache órfão não deve sobrar).
+      try { if (store) store.removeItem(`jojo_vtt_fontes_ipiranga_v2_${code}`); } catch (_) {}
       toast("Campanha excluída.", "ok");
       loadRooms();
     } catch (e) {

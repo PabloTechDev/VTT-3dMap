@@ -174,6 +174,25 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
   const setTimeoutFn =
     hooks.setTimeout || ((fn, ms) => setTimeout(fn, ms));
 
+  // PR 33 — origem e idade do save local, para a regra de
+  // conflito nuvem × localStorage da persistência por conta
+  // (ver `decideCampaignRestore` em `src/online/cloud.js` e
+  // docs/PR33.md). `loadedFrom`: "room" (save próprio da
+  // campanha ?room=CODIGO), "local" (save único, sem campanha
+  // na URL), "base" (fallback: campanha nova herdando o save
+  // único), "old" (save v1 convertido), "empty" (nada salvo)
+  // ou "cloud" (restaurado da nuvem nesta sessão).
+  // `lastSavedAt`: epoch ms do `savedAt` do payload carregado
+  // ou do último `persistState()`; 0 = desconhecido (save
+  // antigo sem `savedAt`).
+  let loadedFrom = "empty";
+  let lastSavedAt = 0;
+  const savedAtMs = (parsed) => {
+    const t = parsed && typeof parsed.savedAt === "string" ? Date.parse(parsed.savedAt) : NaN;
+    return Number.isFinite(t) ? t : 0;
+  };
+
+
   // --- sanitizadores (verbatim, seção 3) ---------------------------------
 
   /** Valida/limita uma câmera ({center, zoom, pitch, bearing}).
@@ -463,6 +482,10 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
     state.selectedObjectId = null;
     state.selectedObjectIds = [];
     state.selectedTokenIds = [];
+    // PR 33: idade do payload aplicado (save local, import ou
+    // restauração da nuvem) — base da regra de conflito.
+    const appliedAt = savedAtMs(parsed);
+    if (appliedAt) lastSavedAt = appliedAt;
     return migrated;
   }
 
@@ -472,6 +495,7 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
     if (storeEnv.playersMode) return; // a aba dos jogadores NUNCA grava o save
     try {
       storeStorage.setItem(storeEnv.storageKey, JSON.stringify(buildSavePayload()));
+      lastSavedAt = Date.now(); // PR 33: cache local acabou de ser gravado
       const t = new Date().toLocaleTimeString("pt-BR", {
         hour: "2-digit",
         minute: "2-digit",
@@ -496,13 +520,20 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
   function loadInitialState() {
     try {
       // campanha nova sem save próprio: começa a partir do save antigo (único) para não perder o mapa
-      const raw = storeStorage.getItem(storeEnv.storageKey) || (storeEnv.roomParam ? storeStorage.getItem(storeEnv.baseStorageKey) : null);
+      const own = storeStorage.getItem(storeEnv.storageKey);
+      const raw = own || (storeEnv.roomParam ? storeStorage.getItem(storeEnv.baseStorageKey) : null);
       if (raw) {
+        // PR 33: só o save da própria chave da campanha conta
+        // como "edições locais desta campanha" no conflito com
+        // a nuvem; o fallback do save único ("base") é herança
+        // de outra campanha e nunca vence a nuvem.
+        loadedFrom = own ? (storeEnv.roomParam ? "room" : "local") : "base";
         applyPayload(JSON.parse(raw));
         return;
       }
       const old = storeStorage.getItem(storeEnv.oldStorageKey);
       if (old) {
+        loadedFrom = "old";
         applyPayload(JSON.parse(old));
         persistState();
         setTimeoutFn(
@@ -514,10 +545,18 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
     } catch (err) {
       console.warn("Cache inválido, iniciando do zero:", err);
     }
+    loadedFrom = "empty";
+    lastSavedAt = 0;
     state.tokens = [];
     state.pins = region.defaultPins.map(sanitizePin);
     state.explored.fill(0);
     state.selectedTokenId = null;
+  }
+
+  /** PR 33: marca que o estado atual veio da nuvem (restauração). */
+  function markRestoredFromCloud(savedAt) {
+    loadedFrom = "cloud";
+    if (Number.isFinite(savedAt) && savedAt > 0) lastSavedAt = savedAt;
   }
 
   return {
@@ -536,6 +575,10 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
     persistState,
     persistSoon,
     loadInitialState,
+    markRestoredFromCloud,
+    // PR 33: origem/idade do save local (regra de conflito).
+    get loadedFrom() { return loadedFrom; },
+    get lastSavedAt() { return lastSavedAt; },
   };
 }
 
