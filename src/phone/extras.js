@@ -4,9 +4,12 @@
  * implementador 3: aplicativos extras temáticos)
  *
  * Quatro aplicativos locais do celular do jogador, sem
- * Firebase e sem tocar nos dados existentes do aparelho
+ * tocar nos dados existentes do aparelho
  * (contatos, mensagens, galeria, notas): Gazeta Bizarra,
  * Horóscopo Bizarro, Clima Bizarro e Relógio (cronômetro).
+ * A única parte que vem da sala é a notícia do dia do mestre
+ * na Gazeta (PR 39): ela chega pronta do cloud
+ * (`cloud.gmNews`) e este módulo só saneia e desenha.
  *
  * O conteúdo "vivo" é determinístico por data: a mesma
  * edição/previsão vale o dia inteiro e para todo mundo na
@@ -101,6 +104,37 @@ export function gazetaDoDia(date = new Date()) {
   const diaNumero = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
   const quantidade = 1 + (Math.abs(diaNumero) % 2);
   return { data: chaveDoDia(d), manchetes: amostra(rng, MANCHETES, quantidade) };
+}
+
+// ---------------------------------------------------------------------------
+// PR 39 — notícia do dia do mestre (área administrativa da Gazeta)
+// ---------------------------------------------------------------------------
+
+/** Tetos da notícia do mestre (título e conteúdo). */
+export const GM_NEWS_TITLE_MAX = 120;
+export const GM_NEWS_BODY_MAX = 2000;
+
+/**
+ * Saneia a notícia do mestre vinda do Firebase (ou do
+ * formulário do painel): título numa linha só, conteúdo com
+ * parágrafos preservados (linha em branco separa), tetos
+ * cortados. Sem título ou sem conteúdo, `null` — notícia
+ * inválida nunca aparece na Gazeta nem é gravada.
+ */
+export function sanitizeGmNews(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const title = String(raw.title || "")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, GM_NEWS_TITLE_MAX);
+  const body = String(raw.body || "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
+    .trim()
+    .slice(0, GM_NEWS_BODY_MAX);
+  if (!title || !body) return null;
+  return { title, body, t: typeof raw.t === "number" ? raw.t : 0 };
 }
 
 // ---------------------------------------------------------------------------
@@ -280,11 +314,26 @@ export function formatStopwatch(ms) {
 const dataLonga = (date) =>
   date.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
 
-export function renderGazeta(date = new Date()) {
+/**
+ * Gazeta do celular. Composição (PR 39): a notícia do dia do
+ * mestre (quando existe) é a manchete principal, destacada no
+ * topo; a edição automática de 1–2 notícias (PR 38) continua
+ * abaixo, intacta. Sem notícia do mestre, a tela é exatamente
+ * a da PR 38.
+ */
+export function renderGazeta(date = new Date(), gmNews = null) {
   const { manchetes } = gazetaDoDia(date);
+  const noticia = sanitizeGmNews(gmNews);
+  const destaque = noticia
+    ? `<article class="ph-news ph-news-gm"><span class="ph-news-tag ph-news-tag-gm">⭐ Notícia do dia</span>
+      <h5>${escapeHTML(noticia.title)}</h5>${noticia.body
+        .split(/\n{2,}/)
+        .map((p) => `<p>${escapeHTML(p.replace(/\n/g, " "))}</p>`)
+        .join("")}</article>`
+    : "";
   return `<div class="ph-page ph-extra"><h4>🗞️ Gazeta Bizarra</h4>
     <p class="ph-extra-sub">Diadema · ${escapeHTML(dataLonga(date))}</p>
-    ${manchetes
+    ${destaque}${manchetes
       .map(
         (m) => `<article class="ph-news"><span class="ph-news-tag">${escapeHTML(m.editoria)}</span>
       <h5>${escapeHTML(m.titulo)}</h5><p>${escapeHTML(m.resumo)}</p></article>`,
