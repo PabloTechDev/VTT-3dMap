@@ -1,26 +1,74 @@
 /* ==========================================================================
-   JoJo VTT — Fontes do Ipiranga
-   Folha de estilo única (sem Tailwind). Tokens de design no :root.
+   Xandre — Mapa 3D (Fontes do Ipiranga)
+   PR 34 (Padronização visual preto e branco + logo)
+   --------------------------------------------------------------------------
+   O cromo do editor e das salas consome `styles/tokens.css`
+   (carregado antes deste arquivo no `mapa3d.html`) — a mesma
+   fonte única de verdade do portal desde a PR 13. A paleta
+   roxa/dourada própria que vivia aqui saiu; o que resta neste
+   arquivo é layout, comportamento e os poucos valores locais
+   do mapa (largura da sidebar).
+   Tema: a mesma classe do portal, `body.dark-mode`. O mapa
+   nasce escuro (comportamento de sempre) e o ajuste existente
+   "Interface clara" (`state.lightSidebar`) remove a classe,
+   clareando toda a interface — antes ele só clareava a
+   sidebar, com valores roxos próprios.
+   O terreno 3D e as cores de conteúdo (estruturas, tokens,
+   pins, portal, névoa) não mudam: quem muda é a interface.
+   O interior do celular mantém o desenho atual — os
+   aplicativos são redesenhados na frente 4; aqui só a moldura
+   (botão flutuante e botões de canto) entra na identidade.
    ========================================================================== */
 
 :root {
-  --bg: #110b1c;
-  --panel: #171024;
-  --panel-2: #20163a;
-  --field: #0e0918;
-  --line: #34264d;
-  --line-strong: #4b3770;
-  --text: #ece7f6;
-  --muted: #9b8fb5;
-  --gold: #d9ab3a;
-  --violet: #8f63d9;
-  --violet-deep: #5b3a9c;
-  --danger: #d4526c;
-  --ok: #4fae7f;
   --sb-width: 320px;
-  --radius: 6px;
-  --font-ui: "Inter", system-ui, sans-serif;
-  --font-title: "Oswald", "Inter", sans-serif;
+}
+
+/* --- logo (PR 34; lição da PR 28: altura DEFINIDA em px +
+   aspect-ratio do viewBox, nunca height:100% em slot grid) --- */
+.brand-logo {
+  margin: 0;
+  line-height: 0;
+}
+.brand-logo img {
+  display: block;
+  width: auto;
+  aspect-ratio: 375 / 212;
+  object-fit: contain;
+  -webkit-user-drag: none;
+  user-drag: none;
+  user-select: none;
+}
+/* A arte é preta sobre transparente: no escuro ela inverte,
+   igual ao portal (styles/portal.css). */
+body.dark-mode .brand-logo img {
+  filter: invert(1);
+}
+.sb-brand img {
+  height: 30px;
+}
+.join-logo img {
+  height: 44px;
+}
+/* Selo da marca na sala dos jogadores: discreto, no canto,
+   sem interceptar toque/clique no mapa. */
+#player-brand {
+  display: none;
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 25;
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+#player-brand img {
+  height: 24px;
+}
+body.players-only #player-brand {
+  display: block;
 }
 
 * {
@@ -55,7 +103,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -86,7 +134,7 @@ button {
   z-index: 25;
   width: 190px;
   height: 130px;
-  border: 1px solid var(--gold);
+  border: 1px solid var(--line-strong);
   border-radius: 5px;
   background: var(--panel);
   box-shadow: 0 3px 14px #0008;
@@ -102,7 +150,7 @@ button {
   overflow: auto;
   padding: 10px;
   background: var(--panel);
-  border: 1px solid var(--gold);
+  border: 1px solid var(--line-strong);
   border-radius: 7px;
   box-shadow: 0 8px 25px #0008;
 }
@@ -111,8 +159,9 @@ button {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
-  color: var(--gold);
+  color: var(--text);
   font-family: var(--font-title);
+  font-weight: 800;
   font-size: 17px;
 }
 .tracker-head button {
@@ -134,8 +183,9 @@ button {
   text-align: left;
 }
 .initiative-item.active {
-  background: #2b1f45;
-  color: var(--gold);
+  background: var(--panel-2);
+  color: var(--text);
+  font-weight: 600;
 }
 .initiative-item input {
   width: 48px;
@@ -168,23 +218,25 @@ button {
     border-color 0.12s;
 }
 .btn:hover {
-  background: #2a1e4a;
-  border-color: var(--violet);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel-2));
+  border-color: var(--line-strong);
 }
 .btn-primary {
-  background: var(--violet-deep);
-  border-color: var(--violet);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
 }
 .btn-primary:hover {
-  background: #6b45b4;
+  background: color-mix(in srgb, var(--accent) 85%, var(--accent-ink));
+  border-color: var(--accent);
 }
 .btn-danger {
-  color: #f0a0b1;
-  border-color: #6e2c3d;
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
   background: transparent;
 }
 .btn-danger:hover {
-  background: #3a1621;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
   border-color: var(--danger);
 }
 .btn-sm {
@@ -215,7 +267,7 @@ button {
   background: var(--panel);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  color: var(--gold);
+  color: var(--text);
 }
 #btn-sidebar:hover {
   background: var(--panel-2);
@@ -261,8 +313,8 @@ body.sb-open {
   background: var(--panel-2);
 }
 .seg button[aria-pressed="true"] {
-  background: var(--violet-deep);
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .seg.brush button {
   padding: 6px 9px;
@@ -270,8 +322,8 @@ body.sb-open {
   justify-content: center;
 }
 .seg.brush button[aria-pressed="true"] {
-  background: var(--gold);
-  color: #1b1203;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .tb-sep {
   width: 1px;
@@ -288,8 +340,9 @@ body.sb-open {
   border: 1px solid var(--line-strong);
 }
 #btn-view-mode.is-player {
-  border-color: #3d8fa5;
-  color: #a7e3f2;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
 }
 
 @media (max-width: 900px) {
@@ -327,24 +380,8 @@ body.sb-open #sidebar {
   min-height: 60px;
   border-bottom: 1px solid var(--line);
 }
-.sb-title {
-  margin: 0;
-  font-family: var(--font-title);
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: 0.02em;
-  color: var(--gold);
-  line-height: 1.1;
-}
-.sb-title small {
-  font-family: var(--font-ui);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--violet);
-  margin-left: 6px;
-}
 .sb-sub {
-  margin: 2px 0 0;
+  margin: 6px 0 0;
   font-size: 11px;
   color: var(--muted);
 }
@@ -354,7 +391,7 @@ body.sb-open #sidebar {
   padding: 3px 8px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  color: var(--gold);
+  color: var(--text);
   white-space: nowrap;
 }
 
@@ -385,7 +422,7 @@ details.acc > summary:hover {
   background: var(--panel-2);
 }
 details.acc > summary .ic:first-child {
-  color: var(--violet);
+  color: var(--muted);
 }
 details.acc > summary .count {
   margin-left: auto;
@@ -401,7 +438,7 @@ details.acc[open] > summary .chev {
   transform: rotate(180deg);
 }
 details.acc[open] > summary {
-  color: var(--gold);
+  color: var(--text);
 }
 .acc-body {
   padding: 4px 14px 14px;
@@ -433,7 +470,7 @@ details.acc[open] > summary {
 .check input {
   width: 16px;
   height: 16px;
-  accent-color: var(--violet);
+  accent-color: var(--accent);
 }
 
 .range-row {
@@ -443,7 +480,7 @@ details.acc[open] > summary {
 }
 .range-row input[type="range"] {
   flex: 1;
-  accent-color: var(--violet);
+  accent-color: var(--accent);
 }
 .range-row output {
   width: 34px;
@@ -470,8 +507,8 @@ details.acc[open] > summary {
   background: var(--panel-2);
 }
 .item.selected {
-  border-left-color: var(--gold);
-  background: #1d1433;
+  border-left-color: var(--accent);
+  background: var(--panel-2);
 }
 .item .avatar {
   width: 34px;
@@ -479,13 +516,13 @@ details.acc[open] > summary {
   flex: none;
   display: grid;
   place-items: center;
-  border: 2px solid var(--c, var(--violet));
+  border: 2px solid var(--c, var(--muted));
   border-radius: 50%;
   overflow: hidden;
-  background: #0e0918;
+  background: var(--field);
   font-weight: 700;
   font-size: 13px;
-  color: var(--c, var(--violet));
+  color: var(--c, var(--muted));
 }
 .item .avatar img {
   width: 100%;
@@ -531,7 +568,7 @@ details.acc[open] > summary {
   color: var(--text);
 }
 .item .acts button.del:hover {
-  color: #f0a0b1;
+  color: var(--danger);
 }
 .tag {
   display: inline-block;
@@ -541,7 +578,7 @@ details.acc[open] > summary {
   border-radius: 3px;
   font-size: 10.5px;
   font-weight: 500;
-  color: var(--gold);
+  color: var(--muted);
   vertical-align: 1px;
 }
 .empty {
@@ -572,7 +609,7 @@ details.acc[open] > summary {
   transition: left 0.2s;
 }
 #status-line {
-  color: var(--gold);
+  color: var(--text);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -589,11 +626,11 @@ details.acc[open] > summary {
   pointer-events: none;
   padding: 3px 8px;
   background: var(--panel);
-  border: 1px solid var(--gold);
+  border: 1px solid var(--line-strong);
   border-radius: 4px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--gold);
+  color: var(--text);
   white-space: nowrap;
 }
 
@@ -608,7 +645,7 @@ details.acc[open] > summary {
   gap: 12px;
   padding: 8px 8px 8px 14px;
   background: var(--panel);
-  border: 1px solid var(--gold);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius);
 }
 
@@ -629,7 +666,7 @@ details.acc[open] > summary {
   padding: 7px 12px;
   background: var(--panel);
   border: 1px solid var(--line-strong);
-  border-left: 3px solid var(--violet);
+  border-left: 3px solid var(--accent);
   border-radius: 4px;
   font-weight: 500;
   animation: toast-in 0.18s ease-out;
@@ -660,7 +697,7 @@ dialog {
   overflow: auto;
 }
 dialog::backdrop {
-  background: rgba(6, 3, 12, 0.72);
+  background: rgba(0, 0, 0, 0.6);
 }
 dialog form {
   padding: 18px;
@@ -672,8 +709,8 @@ dialog h3 {
   margin: 0;
   font-family: var(--font-title);
   font-size: 19px;
-  font-weight: 600;
-  color: var(--gold);
+  font-weight: 800;
+  color: var(--text);
 }
 .field {
   display: flex;
@@ -704,7 +741,7 @@ dialog h3 {
 .field select:focus,
 .field textarea:focus {
   outline: none;
-  border-color: var(--gold);
+  border-color: var(--accent);
 }
 .field input[type="color"] {
   width: 100%;
@@ -762,16 +799,16 @@ dialog h3 {
   color: var(--muted);
 }
 .icon-picker label:hover .opt {
-  border-color: var(--violet);
+  border-color: var(--line-strong);
   color: var(--text);
 }
 .icon-picker input:checked + .opt {
-  border-color: var(--gold);
-  color: var(--gold);
-  background: #1d1433;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--panel-2);
 }
 .icon-picker input:focus-visible + .opt {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -810,25 +847,6 @@ dialog h3 {
   display: none;
 }
 
-/* Sidebar clara: somente a interface, para manter o mapa e a atmosfera intactos. */
-body.sidebar-light #sidebar {
-  --panel: #f5f1fb;
-  --panel-2: #e9e1f5;
-  --field: #fff;
-  --line: #cabddc;
-  --line-strong: #a58cc2;
-  --text: #251833;
-  --muted: #685879;
-}
-body.sidebar-light #sidebar .btn {
-  color: var(--text);
-}
-body.sidebar-light #sidebar .btn-primary {
-  color: #fff;
-}
-body.sidebar-light #sidebar .item.selected {
-  background: #eee6f8;
-}
 @media (max-width: 760px) {
   #minimap {
     width: 135px;
@@ -872,14 +890,14 @@ body.sidebar-light #sidebar .item.selected {
   font-size: 11px;
   font-weight: 600;
   line-height: 1.35;
-  color: #fff;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .tk.selected .tk-label {
-  border-color: var(--gold);
-  color: var(--gold);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 #map.zoomed-out .tk:not(.selected):not(:hover) .tk-label {
   display: none;
@@ -908,7 +926,7 @@ body.sidebar-light #sidebar .item.selected {
   place-items: center;
   border-radius: 50%;
   background: var(--token-color);
-  color: #120b1e;
+  color: #111111;
   font-weight: 700;
   font-size: calc(var(--tk) * 0.45);
   border: 2px solid rgba(0, 0, 0, 0.55);
@@ -922,25 +940,25 @@ body.sidebar-light #sidebar .item.selected {
   background: color-mix(in srgb, var(--token-color) 30%, transparent);
 }
 .tk.selected .tk-base {
-  border-color: var(--gold);
-  background: color-mix(in srgb, var(--gold) 30%, transparent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .tk-fog {
   position: absolute;
   top: -6px;
   right: -6px;
   padding: 0 5px;
-  background: var(--bg);
-  border: 1px solid var(--violet);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
   font-size: 10px;
-  color: var(--gold);
+  color: var(--accent);
   z-index: 2;
 }
 
 /* Pins */
 .pin {
-  --pc: var(--gold);
+  --pc: var(--accent);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -971,8 +989,9 @@ body.sidebar-light #sidebar .item.selected {
 .maplibregl-ctrl-group button + button {
   border-top: 1px solid var(--line) !important;
 }
-.maplibregl-ctrl-icon {
-  filter: invert(0.9) sepia(0.2) saturate(2) hue-rotate(225deg);
+/* Ícones do MapLibre são pretos: invertem só no tema escuro. */
+body.dark-mode .maplibregl-ctrl-icon {
+  filter: invert(1);
 }
 .maplibregl-ctrl-attrib {
   background: color-mix(in srgb, var(--bg) 80%, transparent) !important;
@@ -980,7 +999,7 @@ body.sidebar-light #sidebar .item.selected {
   font-size: 10px !important;
 }
 .maplibregl-ctrl-attrib a {
-  color: var(--violet) !important;
+  color: var(--muted) !important;
 }
 .maplibregl-ctrl-scale {
   background: color-mix(in srgb, var(--bg) 80%, transparent) !important;
@@ -1016,23 +1035,24 @@ body.sidebar-light #sidebar .item.selected {
   text-align: left;
 }
 .build-grid button .ic {
-  color: var(--violet);
+  color: var(--muted);
 }
 .build-grid button:hover {
   background: var(--panel-2);
   border-color: var(--line-strong);
 }
 .build-grid button[aria-pressed="true"] {
-  background: var(--violet-deep);
-  border-color: var(--gold);
-  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
 }
 .build-grid button[aria-pressed="true"] .ic {
-  color: #fff;
+  color: var(--accent-ink);
 }
 .build-grid button[data-draw="erase"][aria-pressed="true"] {
   background: var(--danger);
-  border-color: #ff9fb2;
+  border-color: var(--danger);
+  color: #fff;
 }
 .build-sub {
   border: 1px solid var(--line);
@@ -1084,13 +1104,13 @@ body.sidebar-light #sidebar .item.selected {
   height: 16px;
   border-radius: 4px;
   background: #fff;
-  border: 2px solid var(--gold);
+  border: 2px solid #000;
   box-shadow: 0 1px 5px #000a;
   cursor: grab;
   touch-action: none;
 }
 .gz-edge:hover {
-  background: var(--gold);
+  background: #000;
 }
 .gz-height {
   width: 0;
@@ -1111,8 +1131,9 @@ body.sidebar-light #sidebar .item.selected {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--gold);
-  color: #1b1203;
+  background: #000;
+  color: #fff;
+  border: 2px solid #fff;
   font-size: 13px;
   line-height: 1;
   cursor: ns-resize;
@@ -1128,8 +1149,9 @@ body.sidebar-light #sidebar .item.selected {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--gold);
-  color: #1b1203;
+  background: #000;
+  color: #fff;
+  border: 2px solid #fff;
   font-size: 13px;
   line-height: 1;
   cursor: ns-resize;
@@ -1152,8 +1174,8 @@ body.sidebar-light #sidebar .item.selected {
   overflow: visible;
 }
 #rot-wheel .rw-ring {
-  fill: rgba(17, 11, 28, 0.35);
-  stroke: var(--gold);
+  fill: rgba(0, 0, 0, 0.35);
+  stroke: #fff;
   stroke-width: 3;
   stroke-dasharray: 2 6;
   stroke-linecap: round;
@@ -1169,13 +1191,13 @@ body.sidebar-light #sidebar .item.selected {
   cursor: grabbing;
 }
 #rw-arm {
-  stroke: var(--gold);
+  stroke: #fff;
   stroke-width: 2;
   pointer-events: none;
 }
 #rw-knob {
-  fill: var(--gold);
-  stroke: #1b1203;
+  fill: #000;
+  stroke: #fff;
   stroke-width: 2;
   pointer-events: none;
 }
@@ -1208,7 +1230,7 @@ body.sidebar-light #sidebar .item.selected {
   transition: left 0.2s;
 }
 #obj-panel strong {
-  color: var(--gold);
+  color: var(--text);
   font-weight: 600;
 }
 #obj-panel .op-f {
@@ -1256,9 +1278,9 @@ body.sidebar-light #sidebar .item.selected {
   align-items: center;
   gap: 12px;
   padding: 8px 14px;
-  background: #14101f;
-  color: #f5f0e6;
-  border: 1px solid #8f63d9;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   font-size: 13px;
   max-width: calc(100vw - 24px);
@@ -1279,8 +1301,8 @@ body.sidebar-light #sidebar .item.selected {
 #sel-box {
   position: fixed;
   z-index: 34;
-  border: 1px dashed var(--gold);
-  background: rgba(217, 171, 58, 0.14);
+  border: 1px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   pointer-events: none;
 }
 .car-badge {
@@ -1291,7 +1313,7 @@ body.sidebar-light #sidebar .item.selected {
   gap: 3px;
   padding: 3px 5px;
   background: var(--panel);
-  border: 1px solid var(--gold);
+  border: 1px solid var(--line-strong);
   border-radius: 12px;
   box-shadow: 0 2px 8px #000a;
 }
@@ -1301,7 +1323,7 @@ body.sidebar-light #sidebar .item.selected {
   padding: 0;
   border-radius: 50%;
   border: 2px solid #fff;
-  background: var(--c, var(--violet));
+  background: var(--c, var(--muted));
   color: #fff;
   font-size: 11px;
   font-weight: 700;
@@ -1309,7 +1331,7 @@ body.sidebar-light #sidebar .item.selected {
   cursor: pointer;
 }
 .cb-chip.selected {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
@@ -1317,9 +1339,9 @@ body.sidebar-light #sidebar .item.selected {
    Câmera dos jogadores (sidebar do mestre + marcador no mapa)
    ========================================================================== */
 .btn.is-active {
-  background: var(--gold);
-  border-color: var(--gold);
-  color: #1a1030;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
 }
 .pcam-title {
   margin-top: 4px;
@@ -1345,7 +1367,7 @@ body.sidebar-light #sidebar .item.selected {
   border-radius: 5px;
 }
 .pcam-car.is-on {
-  border-color: var(--gold);
+  border-color: var(--accent);
 }
 .pcam-car-info {
   display: flex;
@@ -1373,8 +1395,8 @@ body.sidebar-light #sidebar .item.selected {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: var(--violet-deep);
-  border: 2px solid var(--gold);
+  background: #000;
+  border: 2px solid #fff;
   color: #fff;
   box-shadow: 0 2px 10px #000a;
 }
@@ -1388,7 +1410,7 @@ body.sidebar-light #sidebar .item.selected {
   margin-bottom: 1px;
   border-left: 9px solid transparent;
   border-right: 9px solid transparent;
-  border-bottom: 16px solid var(--gold);
+  border-bottom: 16px solid #fff;
   filter: drop-shadow(0 1px 3px #000a);
 }
 .pcam-tag {
@@ -1396,8 +1418,8 @@ body.sidebar-light #sidebar .item.selected {
   padding: 0 6px;
   font-size: 10px;
   font-weight: 700;
-  color: var(--gold);
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  color: #fff;
+  background: rgba(0, 0, 0, 0.75);
   border-radius: 4px;
 }
 
@@ -1450,9 +1472,9 @@ body.players-only #map .maplibregl-canvas {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  border: 2px solid var(--gold);
+  border: 2px solid var(--accent);
   background: var(--panel);
-  color: #fff;
+  color: var(--text);
   cursor: pointer;
   box-shadow: 0 4px 16px #000a;
 }
@@ -1464,7 +1486,8 @@ body.players-only #phone-fab:not([hidden]) {
   display: grid;
 }
 #phone-fab:hover {
-  background: var(--violet-deep);
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 #phone {
@@ -1527,9 +1550,9 @@ body.players-only #phone-fab:not([hidden]) {
   height: 2.1em;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid var(--gold);
+  border: 1px solid var(--accent);
   background: var(--panel);
-  color: #fff;
+  color: var(--text);
   font-size: 1em;
   line-height: 1;
   cursor: pointer;
@@ -1539,7 +1562,8 @@ body.players-only #phone-fab:not([hidden]) {
   height: 1.15em;
 }
 .ph-corner:hover {
-  background: var(--violet-deep);
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .ph-tl {
   top: -0.8em;
@@ -1815,7 +1839,9 @@ body.players-only #phone-fab:not([hidden]) {
   text-decoration: none;
   border: 0;
   border-radius: 0.6em;
-  background: var(--violet-deep);
+  /* Interior do celular: mantém a cor atual até a frente 4
+     redesenhar os aplicativos (a variável antiga saiu na PR 34). */
+  background: #5b3a9c;
   cursor: pointer;
 }
 .ph-btn.danger {
@@ -1967,7 +1993,7 @@ body.players-only #phone-fab:not([hidden]) {
   font-family: var(--font-title);
   font-size: 20px;
   letter-spacing: 0.18em;
-  color: var(--gold);
+  color: var(--text);
 }
 .room-players {
   margin: 0;
@@ -1988,10 +2014,10 @@ body.players-only #phone-fab:not([hidden]) {
   height: 8px;
   margin-right: 6px;
   border-radius: 50%;
-  background: #666;
+  background: var(--faint);
 }
 .room-players .dot.on {
-  background: #3ecf6e;
+  background: var(--ok);
 }
 .gm-phones {
   display: flex;
@@ -2019,7 +2045,7 @@ body.players-only #phone-fab:not([hidden]) {
 .gm-bat {
   margin-left: auto;
   font-weight: 700;
-  color: var(--gold);
+  color: var(--text);
 }
 .gm-phone .row {
   display: flex;
@@ -2035,7 +2061,7 @@ body.players-only #phone-fab:not([hidden]) {
   z-index: 200;
   display: grid;
   place-items: center;
-  background: radial-gradient(circle at 50% 30%, #2a1650, #07040f 70%);
+  background: radial-gradient(circle at 50% 30%, var(--bg-2), var(--bg) 70%);
 }
 #join-screen[hidden] {
   display: none;
@@ -2047,14 +2073,15 @@ body.players-only #phone-fab:not([hidden]) {
   width: min(360px, 90vw);
   padding: 24px;
   background: var(--panel);
-  border: 1px solid var(--gold);
-  border-radius: 10px;
-  box-shadow: 0 10px 40px #000c;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
 }
 .join-card h2 {
   margin: 0 0 4px;
   font-family: var(--font-title);
   font-size: 22px;
+  font-weight: 800;
   letter-spacing: 0.04em;
 }
 .join-card label {
@@ -2067,21 +2094,21 @@ body.players-only #phone-fab:not([hidden]) {
 .join-card input {
   padding: 10px 12px;
   font-size: 16px;
-  color: #fff;
+  color: var(--text);
   background: var(--field);
   border: 1px solid var(--line);
   border-radius: 6px;
   outline: none;
 }
 .join-card input:focus {
-  border-color: var(--gold);
+  border-color: var(--accent);
 }
 .join-card button {
   padding: 11px;
   font-size: 15px;
   font-weight: 700;
-  color: #1a1030;
-  background: var(--gold);
+  color: var(--accent-ink);
+  background: var(--accent);
   border: 0;
   border-radius: 6px;
   cursor: pointer;
@@ -2092,7 +2119,7 @@ body.players-only #phone-fab:not([hidden]) {
 .join-err {
   margin: 0;
   min-height: 1.2em;
-  color: #ff8c8c;
+  color: var(--danger);
   font-size: 13px;
 }
 
@@ -2313,7 +2340,7 @@ body.players-only #phone-fab:not([hidden]) {
   outline: none;
 }
 .auth-form input:focus {
-  border-color: var(--gold);
+  border-color: var(--accent);
 }
 .auth-row {
   display: flex;
@@ -2331,9 +2358,9 @@ body.players-only #phone-fab:not([hidden]) {
   cursor: pointer;
 }
 .auth-form .auth-btn.primary {
-  color: #1a1030;
-  background: var(--gold);
-  border-color: var(--gold);
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 .auth-form .auth-btn:disabled {
   opacity: 0.6;
@@ -2355,10 +2382,10 @@ body.players-only #phone-fab:not([hidden]) {
   margin: 0;
   min-height: 1.1em;
   font-size: 12.5px;
-  color: #ff8c8c;
+  color: var(--danger);
 }
 .auth-err.ok {
-  color: #6ee7a0;
+  color: var(--ok);
 }
 .account-row {
   display: flex;
@@ -2380,7 +2407,7 @@ body.players-only #phone-fab:not([hidden]) {
   color: var(--text);
 }
 .join-card .auth-btn.primary {
-  color: #1a1030;
+  color: var(--accent-ink);
 }
 
 /* ==========================================================================
@@ -2477,7 +2504,7 @@ body.players-only #phone-fab:not([hidden]) {
   text-decoration: none;
 }
 .sb-back:hover {
-  color: var(--gold);
+  color: var(--text);
 }
 .join-card .sb-back {
   margin: 0;
@@ -2496,7 +2523,7 @@ body.players-only #phone-fab:not([hidden]) {
 .op-f input[type="range"] {
   width: 84px;
   vertical-align: middle;
-  accent-color: var(--gold);
+  accent-color: var(--accent);
 }
 .op-f output {
   min-width: 34px;
@@ -2524,7 +2551,7 @@ body.players-only #phone-fab:not([hidden]) {
   position: fixed;
   inset: 0;
   z-index: 39;
-  background: rgba(6, 3, 12, 0.5);
+  background: rgba(0, 0, 0, 0.5);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease-out;

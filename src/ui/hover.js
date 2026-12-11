@@ -301,7 +301,8 @@ export function createHover({
     if (state.activeTool === "reveal" || state.activeTool === "hide") {
       const r = state.brushRadius;
       const features = brushFeatures(geo, cell, r);
-      const color = state.activeTool === "reveal" ? "#22d3ee" : "#a78bfa";
+      // PR 34: revelar clareia (branco), cobrir escurece (preto).
+      const color = state.activeTool === "reveal" ? "#ffffff" : "#000000";
       const m = map();
       if (m && typeof m.setPaintProperty === "function") {
         m.setPaintProperty("hover-cell-fill", "fill-color", color);
@@ -352,8 +353,8 @@ export function createHover({
 
     const m = map();
     if (m && typeof m.setPaintProperty === "function") {
-      m.setPaintProperty("hover-cell-fill", "fill-color", "#d9ab3a");
-      m.setPaintProperty("hover-cell-outline", "line-color", "#d9ab3a");
+      m.setPaintProperty("hover-cell-fill", "fill-color", "#000000");
+      m.setPaintProperty("hover-cell-outline", "line-color", "#000000");
     }
     if (hoverSrc) hoverSrc.setData({
       type: "FeatureCollection",

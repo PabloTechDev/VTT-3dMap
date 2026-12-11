@@ -11,9 +11,12 @@
  *   `hooks.getEl`, default: `$`); sem canvas, não faz nada.
  * - Os limites da câmera passam por `hooks.map`/`runtime.map`
  *   (só se `map` existir e tiver `getBounds`, como no original).
- * - Cores verbatim: fundo `#110b1c`, névoa explorada `#382b53`,
- *   moldura da vista `#d9ab3a`, tokens com a cor de cada um,
- *   raio 3, arco de 0 a 7 radianos.
+ * - PR 34: a paleta acompanha o tema da interface (tokens de
+ *   `styles/tokens.css` lidos em tempo de desenho: fundo
+ *   `--panel`, área explorada `--line-strong`, moldura da
+ *   vista `--accent`); sem DOM legível, cai nos valores
+ *   escuros dos tokens. Tokens com a cor de cada um, raio 3,
+ *   arco de 0 a 7 radianos — como no original.
  * - A amostragem é de 6 em 6 células, e cada célula explorada
  *   desenha um quadrado de 7 células de largura — igual ao
  *   original (não é um erro de conta: o quadrado sobrepõe as
@@ -42,9 +45,22 @@ export function createMinimap({ state, geo, runtime = {}, hooks = {} } = {}) {
     const x = c.getContext("2d"),
       w = c.width,
       h = c.height;
-    x.fillStyle = "#110b1c";
+    // Paleta do tema (PR 34): lê os tokens da interface; o
+    // fallback são os valores escuros de styles/tokens.css.
+    const gcs = hooks.getComputedStyle
+      || (typeof getComputedStyle === "function" ? getComputedStyle : null);
+    const root = doc && doc.body ? doc.body : null;
+    const varOf = (name, fallback) => {
+      try {
+        const v = gcs && root ? gcs(root).getPropertyValue(name).trim() : "";
+        return v || fallback;
+      } catch {
+        return fallback;
+      }
+    };
+    x.fillStyle = varOf("--panel", "#1a1a1a");
     x.fillRect(0, 0, w, h);
-    x.fillStyle = "#382b53";
+    x.fillStyle = varOf("--line-strong", "#4b5563");
     for (let r = 0; r < geo.rows; r += 6)
       for (let q = 0; q < geo.cols; q += 6)
         if (state.explored[geo.cellIndex(q, r)])
@@ -66,7 +82,7 @@ export function createMinimap({ state, geo, runtime = {}, hooks = {} } = {}) {
         a = geo.lngLatToCell(b.getWest(), b.getSouth()),
         z = geo.lngLatToCell(b.getEast(), b.getNorth());
       if (a && z) {
-        x.strokeStyle = "#d9ab3a";
+        x.strokeStyle = varOf("--accent", "#ffffff");
         x.strokeRect(
           (a.col / geo.cols) * w,
           (a.row / geo.rows) * h,

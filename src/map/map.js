@@ -89,6 +89,7 @@ export const MAP_LAYER_ORDER = [
   "board-frame-glow",
   "board-frame-line",
   "interior-floor",
+  "selected-outline-casing",
   "selected-outline",
   "obj-hover-line",
 ];
@@ -132,6 +133,7 @@ export const MAP_RENDER_ORDER = [
   "world-mask-fill",
   "board-frame-glow",
   "board-frame-line",
+  "selected-outline-casing",
   "selected-outline",
   "obj-hover-line",
 ];
@@ -242,7 +244,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         source: "grid-source",
         layout: { visibility: state.showGrid ? "visible" : "none" },
         paint: {
-          "line-color": "#c4a6f5",
+          "line-color": "#000000",
           "line-width": [
             "interpolate",
             ["linear"],
@@ -273,14 +275,16 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         id: "stand-range-fill",
         type: "fill",
         source: "stand-range-source",
-        paint: { "fill-color": "#8f63d9", "fill-opacity": 0.2 },
+        // Cor inicial neutra: o alcance usa a cor do token
+        // (updateStandRange sobrescreve a cada seleção).
+        paint: { "fill-color": "#ffffff", "fill-opacity": 0.2 },
       });
       m.addLayer({
         id: "stand-range-outline",
         type: "line",
         source: "stand-range-source",
         paint: {
-          "line-color": "#8f63d9",
+          "line-color": "#ffffff",
           "line-width": 2.5,
           "line-opacity": 0.9,
         },
@@ -291,14 +295,14 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         id: "hover-cell-fill",
         type: "fill",
         source: "hover-cell-source",
-        paint: { "fill-color": "#d9ab3a", "fill-opacity": 0.28 },
+        paint: { "fill-color": "#000000", "fill-opacity": 0.28 },
       });
       m.addLayer({
         id: "hover-cell-outline",
         type: "line",
         source: "hover-cell-source",
         paint: {
-          "line-color": "#d9ab3a",
+          "line-color": "#000000",
           "line-width": 2,
           "line-opacity": 0.9,
         },
@@ -310,7 +314,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "line",
         source: "measure-line-source",
         paint: {
-          "line-color": "#d9ab3a",
+          "line-color": "#000000",
           "line-width": 3,
           "line-dasharray": [2, 2],
           "line-opacity": 0.95,
@@ -545,7 +549,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "line",
         source: "board-frame-source",
         paint: {
-          "line-color": "#8f63d9",
+          "line-color": "#ffffff",
           "line-width": 8,
           "line-blur": 6,
           "line-opacity": 0.7,
@@ -556,7 +560,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "line",
         source: "board-frame-source",
         paint: {
-          "line-color": "#d9ab3a",
+          "line-color": "#ffffff",
           "line-width": 2,
           "line-opacity": 0.95,
         },
@@ -580,20 +584,30 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         paint: { "fill-color": ["get", "color"], "fill-opacity": 0.95 },
       }, "drawings-3d");
 
-      // Contorno da estrutura selecionada e destaque ao passar o mouse
+      // Contorno da estrutura selecionada e destaque ao passar o
+      // mouse. PR 34: preto/branco com contraste garantido sobre
+      // qualquer terreno — seleção é linha branca sobre caixa
+      // preta; hover é linha preta (apagar continua vermelho,
+      // via setPaintProperty no gizmo).
       m.addSource("selected-source", { type: "geojson", data: EMPTY_FC });
+      m.addLayer({
+        id: "selected-outline-casing",
+        type: "line",
+        source: "selected-source",
+        paint: { "line-color": "#000000", "line-width": 5.5, "line-opacity": 0.9 },
+      });
       m.addLayer({
         id: "selected-outline",
         type: "line",
         source: "selected-source",
-        paint: { "line-color": "#22d3ee", "line-width": 3, "line-opacity": 0.95 },
+        paint: { "line-color": "#ffffff", "line-width": 3, "line-opacity": 0.95 },
       });
       m.addSource("obj-hover-source", { type: "geojson", data: EMPTY_FC });
       m.addLayer({
         id: "obj-hover-line",
         type: "line",
         source: "obj-hover-source",
-        paint: { "line-color": "#a78bfa", "line-width": 3, "line-opacity": 0.95 },
+        paint: { "line-color": "#000000", "line-width": 3, "line-opacity": 0.95 },
       });
 
       if (deps.pins && typeof deps.pins.buildPinMarkers === "function") deps.pins.buildPinMarkers();
