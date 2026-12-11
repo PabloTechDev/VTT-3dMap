@@ -99,6 +99,16 @@
  * ligar para o NPC segue o fluxo dos contatos falsos ("não
  * atende", nenhuma chamada gravada) e o NPC não entra na
  * seleção de grupo (a administração é 1:1 por celular).
+ *
+ * PR 41 — clima em tempo real: até a PR 40 o app era só a
+ * previsão fictícia determinística por data (nenhum fetch).
+ * Agora ele busca o clima real de Diadema na Open-Meteo
+ * (gratuita, sem chave), atualiza sozinho a cada 15 min e,
+ * offline, mostra o último dado real ou a reserva fictícia
+ * rotulada. O cache vive numa chave própria do aparelho —
+ * nunca em `phone.data`, para não poluir/sincronizar os
+ * dados do celular. LilZap: as ações (adicionar contato /
+ * novo grupo) ganham respiro e hierarquia antes da lista.
  */
 
 "use strict";
@@ -111,10 +121,16 @@ import {
   renderHoroscopo,
   renderClima,
   renderRelogio,
+  OPEN_METEO_URL,
+  WEATHER_REFRESH_MS,
+  parseOpenMeteoWeather,
+  sanitizeWeatherData,
 } from "./extras.js";
 
 /** Chave do localStorage do celular (nunca o save do mapa). */
 export const PHONE_KEY = "jojo_vtt_phone_v1";
+/** Cache do clima real (PR 41): chave própria, fora dos dados do celular. */
+export const WEATHER_CACHE_KEY = "xandre_weather_diadema_v1";
 /** Toque de ligação (o arquivo já existe no repo, em `audio/`). */
 export const RINGTONE_SRC = "audio/ringtone.mp4";
 // PR 36: ícones em tons de cinza distinguíveis entre si
@@ -569,6 +585,88 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
   const genNumber = () => "119" + String(Math.floor(Math.random() * 1e8)).padStart(8, "0");
   const phoneNumber = () => (isOnline() ? cloudNumber() : phone.data.number);
   const phoneDead = () => phone.health.battery <= 0;
+
+  // --- PR 41: clima real (Open-Meteo) -------------------------------
+  // Estado só de sessão + cache local próprio. Nada entra em
+  // `phone.data`: clima não é dado do personagem, não sincroniza
+  // e não pode apagar contatos/mensagens em save nenhum.
+  const fetchFn = () =>
+    hooks.fetch ||
+    (win && typeof win.fetch === "function" ? win.fetch.bind(win) : null) ||
+    (typeof fetch !== "undefined" ? fetch.bind(globalThis) : null);
+  let weather = { status: "idle", data: null, fetchedAt: 0 };
+  let weatherInFlight = null;
+  let weatherTimer = 0;
+  let weatherLastAttempt = 0;
+  try {
+    const cached = JSON.parse(phoneStorage.getItem(WEATHER_CACHE_KEY) || "null");
+    const data = cached ? sanitizeWeatherData(cached.data) : null;
+    if (data && Number.isFinite(Number(cached.fetchedAt))) {
+      weather = { status: "stale", data, fetchedAt: Number(cached.fetchedAt) };
+    }
+  } catch (_) {}
+
+  function weatherRenderIfOpen() {
+    if (phone.view === "clima") phoneRender();
+  }
+
+  function fetchWeather(force = false) {
+    if (weatherInFlight) return weatherInFlight;
+    if (!force && weather.data && Date.now() - weather.fetchedAt < WEATHER_REFRESH_MS) {
+      return Promise.resolve(weather);
+    }
+    // Sem isto, o rerender pós-falha chamaria ensureWeather de
+    // novo e buscaria em loop apertado estando offline.
+    if (!force && Date.now() - weatherLastAttempt < 60 * 1000) {
+      return Promise.resolve(weather);
+    }
+    weatherLastAttempt = Date.now();
+    const doFetch = fetchFn();
+    if (!doFetch) {
+      weather = { ...weather, status: weather.data ? "stale" : "offline" };
+      weatherRenderIfOpen();
+      return Promise.resolve(weather);
+    }
+    weather = { ...weather, status: weather.data ? "stale" : "loading" };
+    let timeoutId = 0;
+    const timeout = new Promise((_, reject) => {
+      timeoutId = setTimeoutFn(() => reject(new Error("clima: tempo esgotado")), 8000);
+    });
+    weatherInFlight = Promise.race([doFetch(OPEN_METEO_URL), timeout])
+      .then((res) => {
+        if (!res || res.ok === false) throw new Error(`clima: HTTP ${res ? res.status : "sem resposta"}`);
+        return res.json();
+      })
+      .then((payload) => {
+        const data = parseOpenMeteoWeather(payload, Date.now());
+        if (!data) throw new Error("clima: resposta inesperada");
+        weather = { status: "ready", data, fetchedAt: data.fetchedAt };
+        try {
+          phoneStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({ data, fetchedAt: data.fetchedAt }));
+        } catch (_) {}
+      })
+      .catch(() => {
+        // Offline/sem rede: último dado real (stale) ou reserva
+        // fictícia rotulada (offline) — o app nunca quebra.
+        weather = { ...weather, status: weather.data ? "stale" : "offline" };
+      })
+      .finally(() => {
+        if (timeoutId) clearTimeoutFn(timeoutId);
+        weatherInFlight = null;
+        weatherRenderIfOpen();
+      });
+    return weatherInFlight;
+  }
+
+  /** Abrir o app de clima: busca se vencido e agenda o auto-refresh. */
+  function ensureWeather() {
+    if (!weatherTimer) {
+      weatherTimer = setIntervalFn(() => {
+        if (!phoneDead()) fetchWeather(true);
+      }, WEATHER_REFRESH_MS);
+    }
+    fetchWeather(false);
+  }
 
   function phoneLoad() {
     try {
@@ -1194,7 +1292,7 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         : "";
       const stLabel = (c) => (contactStatus(c) === "pending" ? "Aguardando aceitar · " : contactStatus(c) === "declined" ? "Recusado · " : "");
       v.innerHTML = `<div class="ph-page"><h4>LilZap <small class="ph-num">${fmtNumber(phoneNumber())}</small></h4>
-        ${isOnline() ? '<button type="button" class="ph-btn" data-act="add-contact">+ Adicionar contato</button><button type="button" class="ph-btn ph-new-group-btn" data-act="new-group">+ Novo grupo</button>' : ""}
+        ${isOnline() ? '<div class="ph-zap-actions"><button type="button" class="ph-btn ph-add-contact-btn" data-act="add-contact">+ Adicionar contato</button><button type="button" class="ph-btn ph-new-group-btn" data-act="new-group">+ Novo grupo</button></div>' : ""}
         ${reqHTML}
         <div class="ph-contacts">${isOnline() ? groupListHTML() : ""}${added
           .map(([n, c]) => `<button type="button" class="ph-contact" data-contact="${n}"><span class="ph-av">${escapeHTML(initials(c.name))}</span><span class="ph-cinfo"><b>${escapeHTML(c.name)}</b><small>${escapeHTML(stLabel(c) + (lastCloudMsg(n) || fmtNumber(n)))}</small></span></button>`)
@@ -1291,7 +1389,10 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     } else if (phone.view === "horoscopo") {
       v.innerHTML = renderHoroscopo(phone.arg || "aries");
     } else if (phone.view === "clima") {
-      v.innerHTML = renderClima();
+      // PR 41: busca/atualiza o clima real ao abrir (cache de
+      // 15 min) e agenda a atualização automática.
+      ensureWeather();
+      v.innerHTML = renderClima(new Date(), weather);
     } else if (phone.view === "relogio") {
       v.innerHTML = renderRelogio({ elapsed: stopwatch.elapsed(), running: stopwatch.running() });
     } else {

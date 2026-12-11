@@ -375,12 +375,13 @@ export function createPortal({ state, geo, runtime = {}, fog = null, poles = nul
         const createBadgeMarker = hooks.createBadgeMarker || null;
         let marker = null;
         let el = null;
-        if (createBadgeMarker && typeof document !== "undefined") {
-          el = document.createElement("div");
+        const doc = hooks.document || (typeof document !== "undefined" ? document : null);
+        if (createBadgeMarker && doc) {
+          el = doc.createElement("div");
           el.className = "car-badge";
           marker = createBadgeMarker(portal, el);
-        } else if (typeof document !== "undefined" && typeof maplibregl !== "undefined") {
-          el = document.createElement("div");
+        } else if (doc && typeof maplibregl !== "undefined") {
+          el = doc.createElement("div");
           el.className = "car-badge";
           el.addEventListener("mousedown", (ev) => ev.stopPropagation());
           el.addEventListener("click", (ev) => {

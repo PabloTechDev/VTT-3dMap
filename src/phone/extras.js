@@ -3,20 +3,23 @@
  * PR 36 (Expansão dos aplicativos dos celulares — frente 4,
  * implementador 3: aplicativos extras temáticos)
  *
- * Quatro aplicativos locais do celular do jogador, sem
- * tocar nos dados existentes do aparelho
- * (contatos, mensagens, galeria, notas): Gazeta Bizarra,
- * Horóscopo Bizarro, Clima Bizarro e Relógio (cronômetro).
- * A única parte que vem da sala é a notícia do dia do mestre
- * na Gazeta (PR 39): ela chega pronta do cloud
- * (`cloud.gmNews`) e este módulo só saneia e desenha.
+ * Quatro aplicativos do celular do jogador, sem tocar nos
+ * dados existentes do aparelho (contatos, mensagens,
+ * galeria, notas): Gazeta Bizarra, Horóscopo Bizarro, Clima
+ * Bizarro e Relógio (cronômetro). A notícia do dia do mestre
+ * na Gazeta (PR 39) chega pronta do cloud (`cloud.gmNews`);
+ * o clima (PR 41) vem da Open-Meteo (gratuita, sem chave),
+ * buscado pelo `phone.js` — este módulo só monta a URL,
+ * saneia a resposta e desenha. A previsão fictícia semeada
+ * por data continua existindo como reserva offline e como
+ * a "reviravolta do dia" que tempera o dado real.
  *
- * O conteúdo "vivo" é determinístico por data: a mesma
- * edição/previsão vale o dia inteiro e para todo mundo na
- * mesa, e muda no dia seguinte — sem servidor, sem sorteio
- * a cada abertura. A semente vem da data local
- * (ano-mês-dia + o nome do aplicativo) e alimenta o
- * `mulberry32` do núcleo, o mesmo gerador das árvores.
+ * O conteúdo fictício é determinístico por data: a mesma
+ * edição vale o dia inteiro e para todo mundo na mesa, e
+ * muda no dia seguinte — sem servidor, sem sorteio a cada
+ * abertura. A semente vem da data local (ano-mês-dia + o
+ * nome do aplicativo) e alimenta o `mulberry32` do núcleo,
+ * o mesmo gerador das árvores.
  *
  * Este módulo é conteúdo + render (HTML em string, padrão
  * do `phoneRender`); quem registra os aplicativos em
@@ -260,6 +263,131 @@ export function climaDoDia(date = new Date()) {
 }
 
 // ---------------------------------------------------------------------------
+// PR 41 — clima real de Diadema (Open-Meteo, sem chave)
+// ---------------------------------------------------------------------------
+//
+// Investigação: até a PR 40 o app de clima NÃO atualizava em
+// tempo real — era só a previsão fictícia acima, semeada pela
+// data (nenhum fetch no projeto). A PR 41 busca o clima real
+// de Diadema na Open-Meteo (API gratuita, sem chave de API,
+// CORS liberado — mesmo espírito do OpenFreeMap do Mapinha),
+// nas coordenadas do centro da campanha. Quem busca, guarda
+// cache e agenda a atualização é o `phone.js`; aqui ficam a
+// URL, o saneamento da resposta e o render.
+
+/** Coordenadas do centro da campanha (Diadema/SP). */
+export const WEATHER_LAT = -23.6575;
+export const WEATHER_LON = -46.62;
+/** Cache/atualização automática: 15 min (não martela a API). */
+export const WEATHER_REFRESH_MS = 15 * 60 * 1000;
+export const OPEN_METEO_URL =
+  `https://api.open-meteo.com/v1/forecast?latitude=${WEATHER_LAT}&longitude=${WEATHER_LON}` +
+  "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m" +
+  "&hourly=temperature_2m,weather_code" +
+  "&daily=temperature_2m_max,temperature_2m_min" +
+  "&timezone=America%2FSao_Paulo&forecast_days=2";
+
+/** Código WMO da Open-Meteo → condição/ícone em pt-BR. */
+export function weatherCodeInfo(code, isDay = true) {
+  const c = Number(code);
+  if (c === 0) return { condicao: isDay ? "Céu limpo" : "Noite limpa", icone: isDay ? "☀️" : "🌙" };
+  if (c === 1) return { condicao: "Predominantemente limpo", icone: isDay ? "🌤️" : "🌙" };
+  if (c === 2) return { condicao: "Parcialmente nublado", icone: "⛅" };
+  if (c === 3) return { condicao: "Nublado", icone: "☁️" };
+  if (c === 45 || c === 48) return { condicao: "Neblina", icone: "🌫️" };
+  if ([51, 53, 55].includes(c)) return { condicao: "Garoa", icone: "🌦️" };
+  if ([56, 57].includes(c)) return { condicao: "Garoa congelante", icone: "🌦️" };
+  if ([61, 63, 65].includes(c)) return { condicao: c === 65 ? "Chuva forte" : "Chuva", icone: "🌧️" };
+  if ([66, 67].includes(c)) return { condicao: "Chuva congelante", icone: "🌧️" };
+  if ([71, 73, 75, 77].includes(c)) return { condicao: "Neve", icone: "❄️" };
+  if ([80, 81, 82].includes(c)) return { condicao: c === 82 ? "Pancadas fortes de chuva" : "Pancadas de chuva", icone: "🌦️" };
+  if ([85, 86].includes(c)) return { condicao: "Pancadas de neve", icone: "🌨️" };
+  if (c === 95) return { condicao: "Tempestade", icone: "⛈️" };
+  if ([96, 99].includes(c)) return { condicao: "Tempestade com granizo", icone: "⛈️" };
+  return { condicao: "Tempo instável", icone: "🌦️" };
+}
+
+const numOrNull = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * Saneia um dado de clima já normalizado (cache local).
+ * Devolve `null` se não der para confiar nos campos.
+ */
+export function sanitizeWeatherData(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const temp = numOrNull(raw.temp);
+  if (temp === null) return null;
+  const horas = Array.isArray(raw.horas)
+    ? raw.horas
+        .map((h) => {
+          const t = numOrNull(h && h.temp);
+          const hora = numOrNull(h && h.hora);
+          if (t === null || hora === null) return null;
+          return { hora: Math.floor(hora), temp: Math.round(t), icone: String(h.icone || "🌦️").slice(0, 8) };
+        })
+        .filter(Boolean)
+        .slice(0, 6)
+    : [];
+  return {
+    temp: Math.round(temp),
+    feels: Math.round(numOrNull(raw.feels) ?? temp),
+    humidity: Math.round(numOrNull(raw.humidity) ?? 0),
+    wind: Math.round(numOrNull(raw.wind) ?? 0),
+    min: Math.round(numOrNull(raw.min) ?? temp),
+    max: Math.round(numOrNull(raw.max) ?? temp),
+    condicao: String(raw.condicao || "Tempo instável").slice(0, 80),
+    icone: String(raw.icone || "🌦️").slice(0, 8),
+    observedAt: String(raw.observedAt || "").slice(0, 32),
+    horas,
+  };
+}
+
+/**
+ * Resposta da Open-Meteo → dado normalizado do app, ou
+ * `null` se a resposta não tiver o mínimo (temperatura atual).
+ * `fetchedAt` é só carimbo de quem buscou (cache/idade).
+ */
+export function parseOpenMeteoWeather(payload, fetchedAt = Date.now()) {
+  const current = payload && typeof payload === "object" ? payload.current : null;
+  if (!current || numOrNull(current.temperature_2m) === null) return null;
+  const isDay = Number(current.is_day) !== 0;
+  const info = weatherCodeInfo(current.weather_code, isDay);
+  const hourly = payload.hourly && typeof payload.hourly === "object" ? payload.hourly : {};
+  const times = Array.isArray(hourly.time) ? hourly.time : [];
+  const temps = Array.isArray(hourly.temperature_2m) ? hourly.temperature_2m : [];
+  const codes = Array.isArray(hourly.weather_code) ? hourly.weather_code : [];
+  const currentTime = String(current.time || "");
+  let start = times.findIndex((t) => String(t) >= currentTime.slice(0, 13) + ":00");
+  if (start < 0) start = Math.max(0, times.length - 6);
+  const horas = [];
+  for (let i = start; i < times.length && horas.length < 6; i++) {
+    const temp = numOrNull(temps[i]);
+    const hora = Number(String(times[i]).slice(11, 13));
+    if (temp === null || !Number.isFinite(hora)) continue;
+    horas.push({ hora, temp: Math.round(temp), icone: weatherCodeInfo(codes[i], hora >= 6 && hora < 18).icone });
+  }
+  const daily = payload.daily && typeof payload.daily === "object" ? payload.daily : {};
+  const max = numOrNull(Array.isArray(daily.temperature_2m_max) ? daily.temperature_2m_max[0] : null);
+  const min = numOrNull(Array.isArray(daily.temperature_2m_min) ? daily.temperature_2m_min[0] : null);
+  const data = sanitizeWeatherData({
+    temp: current.temperature_2m,
+    feels: current.apparent_temperature,
+    humidity: current.relative_humidity_2m,
+    wind: current.wind_speed_10m,
+    min: min ?? current.temperature_2m,
+    max: max ?? current.temperature_2m,
+    condicao: info.condicao,
+    icone: info.icone,
+    observedAt: currentTime,
+    horas,
+  });
+  return data ? { ...data, fetchedAt } : null;
+}
+
+// ---------------------------------------------------------------------------
 // Relógio — cronômetro de sessão
 // ---------------------------------------------------------------------------
 
@@ -358,8 +486,43 @@ export function renderHoroscopo(signoId, date = new Date()) {
     </div></div>`;
 }
 
-export function renderClima(date = new Date()) {
-  const c = climaDoDia(date);
+/**
+ * Tela do clima. Com dado real (`live.data`), mostra a
+ * temperatura/condição de Diadema da Open-Meteo, a fonte e o
+ * horário da observação, mantendo a "reviravolta do dia"
+ * fictícia como tempero do RPG. Sem dado (carregando ou sem
+ * conexão), mostra a previsão fictícia como RESERVA,
+ * rotulada como tal — nunca fingindo ser o clima de verdade.
+ * `live`: { status: "loading"|"ready"|"stale"|"offline",
+ * data, fetchedAt } (quem busca é o `phone.js`).
+ */
+export function renderClima(date = new Date(), live = null) {
+  const ficcao = climaDoDia(date);
+  const data = live ? sanitizeWeatherData(live.data) : null;
+  const observed = data && data.observedAt ? data.observedAt.slice(11, 16) : "";
+  const statusLine = !live
+    ? "Previsão fictícia da redação bizarra. Para o clima de verdade, olhe pela janela."
+    : live.status === "ready"
+      ? `Clima real de Diadema · Open-Meteo${observed ? ` · observação das ${observed}` : ""} · atualiza sozinho a cada 15 min.`
+      : live.status === "stale"
+        ? `Sem conexão agora — mostrando a última atualização real${observed ? ` (${observed})` : ""}. Tentando de novo automaticamente.`
+        : live.status === "loading"
+          ? "Atualizando o clima real de Diadema… abaixo, a reserva fictícia da redação bizarra."
+          : "Sem conexão — não consegui atualizar o clima real. Abaixo, a reserva fictícia da redação bizarra.";
+  if (data) {
+    return `<div class="ph-page ph-extra"><h4>🌦️ Clima Bizarro</h4>
+    <p class="ph-extra-sub">Diadema · ${escapeHTML(dataLonga(date))}</p>
+    <div class="ph-clima-top"><span class="ph-clima-ico">${data.icone}</span>
+      <span class="ph-clima-temp">${data.temp}°</span>
+      <span class="ph-clima-cond">${escapeHTML(data.condicao)}<br /><small>mín. ${data.min}° · máx. ${data.max}° · sensação ${data.feels}°</small></span></div>
+    ${data.horas.length ? `<div class="ph-clima-horas">${data.horas
+      .map((h) => `<span><small>${h.hora}h</small>${h.icone}<b>${h.temp}°</b></span>`)
+      .join("")}</div>` : ""}
+    <div class="ph-extra-nums"><span>Vento <b>${data.wind} km/h</b></span><span>Umidade <b>${data.humidity}%</b></span></div>
+    <div class="ph-extra-card"><h5>Reviravolta do dia</h5><p>${escapeHTML(ficcao.reviravolta)}</p></div>
+    <p class="ph-empty">${escapeHTML(statusLine)}</p></div>`;
+  }
+  const c = ficcao;
   return `<div class="ph-page ph-extra"><h4>🌦️ Clima Bizarro</h4>
     <p class="ph-extra-sub">Diadema · ${escapeHTML(dataLonga(date))}</p>
     <div class="ph-clima-top"><span class="ph-clima-ico">${c.icone}</span>
@@ -370,7 +533,7 @@ export function renderClima(date = new Date()) {
       .join("")}</div>
     <div class="ph-extra-nums"><span>Vento <b>${c.vento} km/h</b></span><span>Umidade <b>${c.umidade}%</b></span></div>
     <div class="ph-extra-card"><h5>Reviravolta do dia</h5><p>${escapeHTML(c.reviravolta)}</p></div>
-    <p class="ph-empty">Previsão fictícia da redação bizarra. Para o clima de verdade, olhe pela janela.</p></div>`;
+    <p class="ph-empty">${escapeHTML(statusLine)}</p></div>`;
 }
 
 export function renderRelogio({ elapsed = 0, running = false } = {}) {

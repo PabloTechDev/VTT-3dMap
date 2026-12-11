@@ -32,4 +32,16 @@ export {
   PHONE_MAP_STYLE,
   PHONE_MAP_CENTER,
   PHONE_MAP_ZOOM,
+  WEATHER_CACHE_KEY,
 } from "./phone.js";
+
+export {
+  OPEN_METEO_URL,
+  WEATHER_REFRESH_MS,
+  WEATHER_LAT,
+  WEATHER_LON,
+  parseOpenMeteoWeather,
+  sanitizeWeatherData,
+  weatherCodeInfo,
+  renderClima,
+} from "./extras.js";

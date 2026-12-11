@@ -1121,18 +1121,27 @@ export function createBuild({
 
     win.addEventListener("keyup", (e) => {
       if (e.key === " ") state.spaceHeld = false;
-      const dk = driveKeysSet();
-      if (dk) {
-        // PR 40: driveKeys guarda a tecla normalizada (seta vira WASD).
-        dk.delete(e.key.toLowerCase());
-        const norm = { arrowup: "w", arrowdown: "s", arrowleft: "a", arrowright: "d" }[e.key.toLowerCase()];
-        if (norm) dk.delete(norm);
+      // PR 41: soltar passa pelo vehicles para a transição de
+      // giro ser registrada (soltar D com A segurado pede o
+      // giro à esquerda). Fallback antigo sem o método.
+      if (vehicles && typeof vehicles.releaseDriveKey === "function") {
+        vehicles.releaseDriveKey(e.key);
+      } else {
+        const dk = driveKeysSet();
+        if (dk) {
+          dk.delete(e.key.toLowerCase());
+          const norm = { arrowup: "w", arrowdown: "s", arrowleft: "a", arrowright: "d" }[e.key.toLowerCase()];
+          if (norm) dk.delete(norm);
+        }
       }
     });
     win.addEventListener("blur", () => {
       state.spaceHeld = false;
-      const dk = driveKeysSet();
-      if (dk) dk.clear();
+      if (vehicles && typeof vehicles.releaseAllDriveKeys === "function") vehicles.releaseAllDriveKeys();
+      else {
+        const dk = driveKeysSet();
+        if (dk) dk.clear();
+      }
     });
     on("btn-select-players", "click", () => {
       const ids = state.tokens.filter((t) => t.type === "player" && !t.inCar).map((t) => t.id);
