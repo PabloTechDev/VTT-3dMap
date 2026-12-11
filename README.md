@@ -7,14 +7,16 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 34 — Padronização visual preto e branco
-> do editor e das salas + logo.** O cromo do mapa consome
-> `styles/tokens.css` (mesma fonte do portal), o tema usa
-> `body.dark-mode` com o ajuste existente "Interface clara",
-> overlays sobre o terreno viraram preto/branco de alto
-> contraste e a logo do Xandre entrou no topo do painel, nos
-> cartões de entrada e como selo na sala dos jogadores.
-> Interior do celular fica para a frente 4. Ver
+> **Estado atual: PR 35 — Correção do sistema de chamadas
+> dos celulares.** Quem recebe agora toca de verdade: o
+> primeiro gesto na página pré-carrega o ringtone (mudo) e
+> libera o mesmo elemento de áudio para o toque assíncrono da
+> chamada recebida, com vibração quando o aparelho suporta;
+> se o navegador ainda bloquear, o próximo gesto tenta de
+> novo. Segunda ligação simultânea responde "ocupado", quem
+> ligou vê o estado e para de tocar, e o receptor ganhou o
+> mesmo timeout de 45 s de quem liga. Sem nó novo no Firebase
+> e sem tocar em contatos/históricos. Ver `docs/PR35.md`,
 > `docs/PR34.md`, `docs/PR33.md`, `docs/PR32.md`,
 > `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`, `docs/PR28.md`,
 > `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md`, `docs/PR24.md`,
@@ -53,7 +55,7 @@ src/
     phone.js              # celular do jogador: LilZap, câmera, Spotifai, ligações (seção 12c)
     index.js              # barrel do celular
   online/
-    cloud.js              # online/Firebase: conta, sala, persistência da campanha (PR 33), chat, ligações WebRTC (seção 12e)
+    cloud.js              # online/Firebase: conta, sala, persistência (PR 33), chat, ligações WebRTC/ocupado/timeout (PR 35)
     plans.js              # seam de planos: canUse(feature, plan), liberado por enquanto
     index.js              # barrel do online
   main.js                 # createApp(ctx): wiring + bootstrap (seção 13)

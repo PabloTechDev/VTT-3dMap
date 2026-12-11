@@ -61,6 +61,16 @@
  *   (o `rref(...).update(...)` e o `cloudListenChat`),
  *   chamados pelo celular — o efeito líquido é idêntico
  *   ao original, sem duplicar a lógica de estado.
+ * PR 35 — chamadas consistentes nos dois sentidos: quem
+ * recebe toca com vibração e o ringtone é liberado no primeiro
+ * gesto da página (autoplay), segunda ligação simultânea
+ * responde `busy` em vez de ser ignorada, quem ligou vê
+ * "Celular ocupado." e para de tocar, e o receptor também tem
+ * o timeout de 45 s (se quem ligou sumir sem encerrar, o
+ * celular não toca para sempre). Nenhum nó novo no Firebase:
+ * `busy` é só mais um valor de `calls/{id}/status`, dentro das
+ * regras atuais.
+ *
  * - `rtc` (a ligação WebRTC ativa) e `callWatch` (o
  *   observador de status da ligação) são closures; `getRtc()`
  *   os expõe para os testes.
@@ -114,6 +124,8 @@ export const CLOUD_THROTTLE_IMAGES_MS = 200;
 export const CLOUD_THROTTLE_BATTERY_MS = 150;
 /** Ligação sem resposta: tempo até encerrar (original: 45.000 ms). */
 export const CALL_RING_TIMEOUT_MS = 45000;
+/** Tempo mostrando "Celular ocupado." antes de limpar a tela (PR 35). */
+export const CALL_BUSY_CLEAR_MS = 2500;
 
 /** Mensagens de erro de login (verbatim, seção 12e). */
 export const AUTH_ERR = {
@@ -1179,6 +1191,8 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     pc.ontrack = (e) => {
       const a = getEl("ph-remote-audio");
       if (!a) return;
+      a.playsInline = true;
+      a.muted = false;
       a.srcObject = e.streams[0];
       const p = a.play();
       if (p && p.catch) p.catch(() => {});
@@ -1228,7 +1242,20 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     }
   }
 
-  let callWatch = null;
+  let callWatch = null,
+    callTimeout = null;
+  function clearCallTimeout() {
+    if (callTimeout) clearTimeoutFn(callTimeout);
+    callTimeout = null;
+  }
+  function armCallTimeout(id) {
+    clearCallTimeout();
+    callTimeout = setTimeoutFn(() => {
+      const ph = phoneObj();
+      if (ph && ph.call && ph.call.id === id && (ph.call.status === "calling" || ph.call.status === "ringing"))
+        cloudCallEnd("ended");
+    }, CALL_RING_TIMEOUT_MS);
+  }
   function watchCall(id) {
     if (callWatch) callWatch();
     const ref = rref(`calls/${id}/status`);
@@ -1238,6 +1265,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       const c = ph && ph.call;
       if (!c || c.id !== id) return;
       if (st === "active" && c.status !== "active") {
+        clearCallTimeout();
         c.status = "active";
         c.startedAt = Date.now();
         const ringStop = phoneFn("ringStop");
@@ -1248,6 +1276,19 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
         });
         const phoneRender = phoneFn("phoneRender");
         if (phoneRender) phoneRender();
+      } else if (st === "busy") {
+        clearCallTimeout();
+        if (c.role !== "caller") return callFinish(false);
+        c.status = "busy";
+        const ringStop = phoneFn("ringStop");
+        if (ringStop) ringStop();
+        notify("Celular ocupado.");
+        const phoneRender = phoneFn("phoneRender");
+        if (phoneRender) phoneRender();
+        callTimeout = setTimeoutFn(() => {
+          const ph2 = phoneObj();
+          if (ph2 && ph2.call && ph2.call.id === id && ph2.call.status === "busy") callFinish(false);
+        }, CALL_BUSY_CLEAR_MS);
       } else if (st === "ended" || st === "rejected") {
         notify(st === "rejected" ? "Ligação recusada." : "Ligação encerrada.");
         callFinish(false);
@@ -1259,6 +1300,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
   function callFinish(write) {
     const ph = phoneObj();
     const c = ph && ph.call;
+    clearCallTimeout();
     if (callWatch) callWatch();
     callWatch = null;
     rtcCleanup();
@@ -1281,15 +1323,24 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     if (ringStart) ringStart();
     const callShow = phoneFn("callShow");
     if (callShow) callShow();
-    setTimeoutFn(() => {
-      const ph2 = phoneObj();
-      if (ph2 && ph2.call && ph2.call.id === id && ph2.call.status === "calling") cloudCallEnd("ended");
-    }, CALL_RING_TIMEOUT_MS);
+    armCallTimeout(id);
   }
   function onIncomingCall(v) {
     if (!v || !v.id) return;
     const ph = phoneObj();
-    if (!ph || ph.call) return;
+    if (!ph) return;
+    if (ph.call) {
+      // Já há uma ligação nesta tela: a nova recebe `busy`
+      // (quem ligou para de tocar e vê "Celular ocupado."),
+      // em vez de ser ignorada e tocar 45 s no vazio. A
+      // ligação atual não é tocada. Reentrega da MESMA
+      // ligação (listener refazendo o valor) é ignorada.
+      if (ph.call.id !== v.id) {
+        rref(`calls/${v.id}/status`).set("busy").catch(() => {});
+        rref(`inbox/${cloud.uid}/call`).remove().catch(() => {});
+      }
+      return;
+    }
     const phoneDead = phoneFn("phoneDead");
     if (phoneDead && phoneDead()) {
       rref(`calls/${v.id}/status`).set("rejected").catch(() => {});
@@ -1307,9 +1358,10 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     ph.call = { id: v.id, role: "callee", peer: v.from, name: known[1].name || v.fromName || "Número desconhecido", status: "ringing" };
     watchCall(v.id);
     const ringStart = phoneFn("ringStart");
-    if (ringStart) ringStart();
+    if (ringStart) ringStart({ vibrate: true });
     const callShow = phoneFn("callShow");
     if (callShow) callShow();
+    armCallTimeout(v.id);
   }
   function cloudCallAccept() {
     const ph = phoneObj();
@@ -1317,6 +1369,10 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     if (!c || c.role !== "callee") return;
     const ringStop = phoneFn("ringStop");
     if (ringStop) ringStop();
+    // Atender é um gesto: aproveita para deixar o áudio
+    // liberado para as próximas chamadas recebidas.
+    const ringUnlock = phoneFn("ringUnlock");
+    if (ringUnlock) ringUnlock();
     rref(`calls/${c.id}/status`).set("active").catch(() => {});
     rref(`inbox/${cloud.uid}/call`).remove().catch(() => {});
   }
