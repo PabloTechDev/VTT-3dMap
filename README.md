@@ -7,9 +7,15 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 31 — Portal interdimensional + reconstrução de 12 estruturas + correção do rolo compressor (51 tipos no total).**
-> Portal interdimensional novo: anel vertical com VFX animados (raios, partículas, energia interna), cores/intensidades personalizáveis no painel e embarque de múltiplos tokens sem limite. As 12 estruturas que eram cilindros genéricos (padaria, vaso de planta, caixa de correio, orelhão, caçamba de entulho, hidrante, banco público, lixeira, semáforo, torre de vigia, galpão industrial, tenda) ganharam geometria própria reconhecível. O rolo compressor foi reconstruído: 1 cilindro dianteiro, rodas só atrás, faróis embutidos.
-> Ver `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`, `docs/PR28.md`,
+> **Estado atual: PR 32 — Correção dos VFX do portal (animação no navegador).**
+> O `tickPortal` exigia o timestamp como argumento, mas o
+> `setInterval` do navegador chama o callback sem argumento —
+> `t` era `NaN` e os efeitos do portal (partículas, discos,
+> halo) não animavam no app real, com os raios congelados.
+> Correção de uma linha (`now ?? nowFn()`, mesmo padrão do
+> `tickSmoke`) + 2 testes de regressão que chamam o tick sem
+> argumento, como o navegador chama. Ver `docs/PR32.md`,
+> `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`, `docs/PR28.md`,
 > `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md`, `docs/PR24.md`,
 > `docs/PR23.md`, `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md`
 > e `docs/PR1.md` a `docs/PR19.md`.
