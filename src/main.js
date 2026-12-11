@@ -141,7 +141,7 @@ import { createPortal } from "./entities/portal.js";
 import { createTokens } from "./entities/tokens.js";
 import { createPlayerMove } from "./entities/player-move.js";
 import { createPins } from "./entities/pins.js";
-import { createGizmo } from "./ui/gizmo.js";
+import { createGizmo, hitFootprint } from "./ui/gizmo.js";
 import { createBuild } from "./ui/build.js";
 import { createInitiative } from "./ui/initiative.js";
 import { createMinimap } from "./ui/minimap.js";
@@ -305,6 +305,32 @@ export function createApp(ctx = {}) {
         : (id) => clearTimeout(id)),
     now: nowFn,
     mapLib: mapLibResolved,
+    // PR 41: clima real do celular (Open-Meteo, sem chave).
+    // `ctx.fetch` nos testes; no navegador, o fetch da janela.
+    fetch:
+      ctx.fetch ||
+      (win && typeof win.fetch === "function" ? win.fetch.bind(win) : null) ||
+      (typeof fetch !== "undefined" ? fetch.bind(globalThis) : null),
+    // PR 41: fallback geométrico de `pickCar`/`pickPortal`.
+    // Sem este hook no app real (só os fakes ligavam), clicar/
+    // arrastar para um veículo cuja feature não estava
+    // renderizada (névoa/zoom) não associava o token ao
+    // veículo — o jogador não ganhava chip nem pilotava.
+    hitFootprint,
+    // PR 41: fichinhas de ocupantes (veículo/portal) pelo
+    // mesmo caminho de marcador dos tokens, em vez de depender
+    // só do global do CDN — igual nos dois lados da mesa.
+    createBadgeMarker: (obj, el) => {
+      const marker = ctx.createMarker
+        ? ctx.createMarker(el, { anchor: "bottom", offset: [0, -16] })
+        : mapLibResolved && mapLibResolved.Marker
+          ? new mapLibResolved.Marker({ element: el, anchor: "bottom", offset: [0, -16] })
+          : null;
+      if (!marker) return null;
+      if (typeof marker.setLngLat === "function") marker.setLngLat([obj.cx, obj.cy]);
+      if (runtime.map && typeof marker.addTo === "function") marker.addTo(runtime.map);
+      return marker;
+    },
     // Pins/tokens criam marcadores por `hooks.createMarker(el, opts)`;
     // sem injeção, adapta o `Marker` do MapLibre (forma
     // `new Marker({ element, ...opts })`). Sem nenhum dos dois,

@@ -27,9 +27,11 @@
  * Veículos: o primeiro jogador a entrar é o piloto (menor
  * `boardedAt` entre os ocupantes vinculados); os demais são
  * passageiros. Passageiro que tenta andar sai do veículo na
- * direção pedida. O piloto dirige com a direção RELATIVA ao
- * veículo (W frente, S ré, A esquerda, D direita — ver
- * `relativeDriveVector` e `vehicles.js`) e sai arrastando a
+ * direção pedida. O piloto dirige como num automóvel real
+ * (PR 41): W avança na frente atual, S recua, A gira a frente
+ * 90° à esquerda e avança em arco, D gira 90° à direita e
+ * avança em arco — nunca desliza de lado (ver `driveCommand`
+ * e `vehicles.js`). Ele sai arrastando a
  * fichinha dele para fora ou clicando fora; o controle passa
  * na hora para o próximo ocupante vinculado. O mestre continua
  * podendo mover qualquer token e dirigir qualquer veículo
@@ -43,7 +45,7 @@
 import { CELL_METERS, METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
 import { tokenPosition } from "../core/geo.js";
 import { isCellInFov } from "../map/vision-fog.js";
-import { getObject } from "./objects.js";
+import { getObject, localToLngLat } from "./objects.js";
 import { isVehicle, VEHICLE_SPEC } from "./specs.js";
 
 /** Tecla → direção (WASD e setas, os dois valem). */
@@ -110,28 +112,34 @@ export function isVehicleDriver(state, token) {
   return !!driver && driver.id === token.id;
 }
 
+/** Normaliza um ângulo para [-π, π]. Pura. */
+export function normalizeAngle(angle) {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
 /**
- * Vetor de direção RELATIVA ao veículo, em (leste, norte)
- * normalizado: W avança para onde a frente aponta
- * (`rot`, radianos a partir do leste, anti-horário), S recua,
- * A desloca para a esquerda do veículo, D para a direita.
- * A orientação NÃO muda ao dirigir — o veículo desliza na
- * direção pedida (é o que o Pablo pediu: deslocar em relação
- * à orientação atual, em qualquer direção do mapa).
- * `keys`: iterável com "w"/"a"/"s"/"d". Pura.
+ * Comando de direção de um veículo funcional (PR 41), como
+ * num automóvel real: `steer` é o giro pedido da frente
+ * (+1 = 90° à esquerda, -1 = 90° à direita, 0 = manter) e
+ * `throttle` é o deslocamento longitudinal (+1 avança na
+ * frente atual, -1 recua). A/D sozinhos também avançam;
+ * A+D se cancelam no giro e avançam reto; S tem prioridade
+ * de ré quando combinado com A/D (gira a frente pedida
+ * enquanto recua em arco); W+S sem giro não anda. Não há
+ * vetor lateral: quem gira e desloca é `vehicles.js`, em
+ * arco, usando `spec.turn`/`spec.speed`. Pura.
  */
-export function relativeDriveVector(rot, keys) {
+export function driveCommand(keys) {
   const set = new Set(keys || []);
-  const fx = Math.cos(rot), fy = Math.sin(rot); // frente
-  const lx = -Math.sin(rot), ly = Math.cos(rot); // esquerda
-  let dx = 0, dy = 0;
-  if (set.has("w")) { dx += fx; dy += fy; }
-  if (set.has("s")) { dx -= fx; dy -= fy; }
-  if (set.has("a")) { dx += lx; dy += ly; }
-  if (set.has("d")) { dx -= lx; dy -= ly; }
-  const len = Math.hypot(dx, dy);
-  if (!len) return [0, 0];
-  return [dx / len, dy / len];
+  const steer = set.has("a") === set.has("d") ? 0 : set.has("a") ? 1 : -1;
+  const throttle = set.has("s")
+    ? set.has("w") && !steer
+      ? 0
+      : -1
+    : set.has("w") || steer || (set.has("a") && set.has("d"))
+      ? 1
+      : 0;
+  return { steer, throttle };
 }
 
 /**
@@ -206,6 +214,7 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
   let driveHeartbeat = null;
   let bound = false;
   let drag = null; // { tokenId, startX, startY, moved, chip }
+  let statusTimer = null;
 
   const myUid = () => {
     const c = cloud();
@@ -224,28 +233,32 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
     return isVehicleDriver(state, token) ? "driver" : "passenger";
   }
 
+  /**
+   * PR 41: sem dica permanente acima do joystick (atrapalhava
+   * ver o token). O status só aparece para uma recusa/motivo
+   * pontual e some sozinho em 2,5 s.
+   */
   function setStatus(text) {
     const el = getEl("move-status");
+    if (statusTimer) clearTimeoutFn(statusTimer);
+    statusTimer = null;
     if (el) el.textContent = text || "";
+    if (text) {
+      statusTimer = setTimeoutFn(() => {
+        statusTimer = null;
+        const current = getEl("move-status");
+        if (current) current.textContent = "";
+      }, 2500);
+    }
   }
 
-  /** Joystick + status: só na visão do jogador com token vinculado. */
+  /** Joystick: só na visão do jogador com token vinculado. */
   function refreshUI() {
     const box = getEl("move-joystick");
     if (!box) return;
     const token = env.playersMode ? myToken() : null;
     box.hidden = !token;
     if (!token) return;
-    const role = roleOf(token);
-    const label =
-      role === "driver"
-        ? `${token.name} · piloto — WASD/joystick dirige (W frente, A esquerda)`
-        : role === "passenger"
-          ? `${token.name} · passageiro — andar sai do veículo`
-          : role === "portal"
-            ? `${token.name} · no portal — andar sai dele`
-            : `${token.name} · WASD, joystick ou arraste para andar`;
-    setStatus(label);
     box.querySelectorAll("[data-move-dir]").forEach((b) => {
       b.classList.toggle("held", heldDirs.has(b.dataset.moveDir));
     });
@@ -333,8 +346,20 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
       if (role !== "foot") return { ok: false, reason: "Saia do veículo/portal antes de entrar em outro." };
       const car = getObject(state, intent.carId);
       if (!isVehicle(car)) return { ok: false, reason: "Isso não é um veículo funcional." };
-      const cell = geo.lngLatToCell(car.cx, car.cy);
-      if (cell && !canPlayerSeeCell(state, geo, cell.col, cell.row, poleLit())) {
+      // O centro pode cair fora do FOV mesmo com a pegada do
+      // veículo visível/encostada no token (ônibus/metrô são
+      // longos): basta ver centro, bordas da pegada ou estar
+      // ao lado da célula central para embarcar.
+      const centerCell = geo.lngLatToCell(car.cx, car.cy);
+      const sampleCells = [[0, 0], [car.hx, 0], [-car.hx, 0], [0, car.hy], [0, -car.hy]]
+        .map(([u, v]) => {
+          const [lng, lat] = localToLngLat(car, u, v);
+          return geo.lngLatToCell(lng, lat);
+        })
+        .filter(Boolean);
+      const adjacent = centerCell &&
+        Math.max(Math.abs(centerCell.col - token.col), Math.abs(centerCell.row - token.row)) <= 1;
+      if (!adjacent && !sampleCells.some((cell) => canPlayerSeeCell(state, geo, cell.col, cell.row, poleLit()))) {
         return { ok: false, reason: "Esse veículo está fora da sua visão." };
       }
       const v = vehicles();
@@ -409,6 +434,12 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
       setStatus("Nenhum token vinculado a você. Peça ao mestre para vincular.");
       return false;
     }
+    // PR 41: `seq` não pode reiniciar em 1 a cada reload — o
+    // token guarda o último `moveSeq` confirmado pelo mestre e
+    // o listener dele ignora intenções com seq menor/igual.
+    // Sem isto, embarcar depois de recarregar era otimista no
+    // aparelho e sumia no broadcast seguinte (sem chip/piloto).
+    seq = Math.max(seq, Number(token.moveSeq) || 0);
     const intent = sanitizeMoveIntent({ kind, seq: seq + 1, ...data });
     if (!intent) return false;
     const res = applyIntent(token, intent);
@@ -509,12 +540,7 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
     const v = vehicles();
     const car = v && typeof v.pickCar === "function" ? v.pickCar(e.point, e.lngLat) : null;
     if (car) {
-      if (token.inCar === car.id) {
-        setStatus(roleOf(token) === "driver"
-          ? "Você é o piloto. Clique fora do veículo para sair."
-          : "Você é passageiro. Clique fora do veículo para sair.");
-        return true;
-      }
+      if (token.inCar === car.id) return true; // já está dentro: sem dica na tela
       return sendIntent("board", { carId: car.id });
     }
     const cell = geo.lngLatToCell(e.lngLat.lng, e.lngLat.lat);
@@ -561,8 +587,13 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
     if (!ll) { refreshAfterMove(); return; }
     const token = myToken();
     const v = vehicles();
+    const map = hooks.map || runtime.map;
+    const canvas = map && typeof map.getCanvas === "function" ? map.getCanvas() : null;
+    const rect = canvas && typeof canvas.getBoundingClientRect === "function"
+      ? canvas.getBoundingClientRect()
+      : { left: 0, top: 0 };
     const car = v && typeof v.pickCar === "function"
-      ? v.pickCar({ x: e.clientX, y: e.clientY }, ll)
+      ? v.pickCar({ x: e.clientX - rect.left, y: e.clientY - rect.top }, ll)
       : null;
     if (car && token && token.inCar !== car.id) {
       sendIntent("board", { carId: car.id });
@@ -617,7 +648,10 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
   function isLocallyDriving(carId) {
     if (!env.playersMode) return false;
     const token = myToken();
-    return !!token && token.inCar === carId && roleOf(token) === "driver" && heldDirs.size > 0;
+    if (!token || token.inCar !== carId || roleOf(token) !== "driver") return false;
+    if (heldDirs.size > 0) return true;
+    const v = vehicles();
+    return !!(v && typeof v.hasPendingTurn === "function" && v.hasPendingTurn(carId));
   }
 
   // ---------- ligação dos controles do jogador ----------

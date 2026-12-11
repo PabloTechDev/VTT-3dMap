@@ -7,25 +7,27 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 40 — movimentação individual dos
-> personagens.** O mestre vincula um token a cada jogador da
-> sala (um por jogador, revincular substitui, persiste na
-> campanha); o jogador anda só com o dele (WASD/setas,
-> joystick virtual, arrastar/clicar, respeitando grid e
-> visão), o primeiro a entrar no veículo pilota, passageiro
-> que tenta andar sai, e dirigir é relativo ao veículo
-> (W frente, A esquerda) para jogador e mestre. Intenções em
-> `chats/move_{uid}/intent`, validadas pelo mestre, sem nó
-> novo nem passo no Firebase. Post-semente do Marcelinho
-> removido do InstaGrão. Ver `docs/PR40.md`, `docs/PR39.md`,
-> `docs/PR38.md`,
-> `docs/PR37.md`, `docs/PR36.md`, `docs/PR35.md`,
-> `docs/PR34.md`, `docs/PR33.md`, `docs/PR32.md`,
-> `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`,
-> `docs/PR28.md`, `docs/PR27.md`, `docs/PR26.md`,
-> `docs/PR25.md`, `docs/PR24.md`, `docs/PR23.md`,
-> `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md` e
-> `docs/PR1.md` a `docs/PR19.md`.
+> **Estado atual: PR 41 — direção como automóvel real +
+> ajustes.** Veículo não desliza mais de lado: W avança na
+> frente atual, S recua, A gira a frente 90° à esquerda
+> avançando em arco, D gira 90° à direita avançando (segurar
+> não gira sem parar; toque curto completa o giro) — mesma
+> lógica para bicicleta, automóveis, piloto e mestre. Sem
+> dica permanente acima do joystick (só recusa temporária);
+> jogador que embarca sozinho ganha o chip menor de ocupante
+> e pilota de imediato (fiação de `hitFootprint`/
+> `createBadgeMarker` e seq após reload corrigidos); clima
+> de verdade de Diadema via Open-Meteo (sem chave, atualiza
+> a cada 15 min, reserva fictícia offline); botões do LilZap
+> com respiro e hierarquia. Nada para configurar. Ver
+> `docs/PR41.md`, `docs/PR40.md`, `docs/PR39.md`,
+> `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
+> `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,
+> `docs/PR32.md`, `docs/PR31.md`, `docs/PR30.md`,
+> `docs/PR29.md`, `docs/PR28.md`, `docs/PR27.md`,
+> `docs/PR26.md`, `docs/PR25.md`, `docs/PR24.md`,
+> `docs/PR23.md`, `docs/PR22.md`, `docs/PR21.md`,
+> `docs/PR20.md` e `docs/PR1.md` a `docs/PR19.md`.
 
 ## Estrutura
 
@@ -57,7 +59,7 @@ src/
     index.js              # barrel da câmera
   phone/
     phone.js              # celular do jogador: LilZap (1:1 + grupos), InstaGrão, galeria, Mapinha, Ajustes, câmera, Spotifai, ligações (seção 12c + PR 36 + sementes/persona PR 38)
-    extras.js             # apps fictícios: Gazeta Bizarra (1–2/dia + notícia do mestre PR 39), Horóscopo Bizarro, Clima Bizarro, Relógio (PR 36 + PR 38)
+    extras.js             # Gazeta Bizarra (1–2/dia + notícia do mestre PR 39), Horóscopo Bizarro, Clima Bizarro com clima real Open-Meteo (PR 41), Relógio (PR 36 + PR 38)
     index.js              # barrel do celular
   online/
     cloud.js              # online/Firebase: conta, sala, persistência (PR 33), chat, grupos/feed sem nó novo (PR 36), ligações WebRTC/ocupado/timeout (PR 35) + reconciliação do aceite (PR 38), NPCs do mestre (PR 37), InstaGrão do mestre (PR 38), Gazeta do mestre (PR 39)
@@ -104,12 +106,12 @@ styles/
                           # + modo de edição (`editing`, `isParentLocked`, Esc em 2 níveis, PR 29)
     poles.js              # luz dos postes, flicker (createPoles) — a `fog-source` agora é escrita via `refreshFog` (PR 22; lâmpada soma `zOffset`, PR 29)
     drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild (pai ativo vira fantasma dentro do interior, PR 27; `objSig` inclui `zOffset`, PR 29)
-    vehicles.js           # carros, passageiros, WASD relativo ao veículo (PR 40), fumaça, seleção
+    vehicles.js           # carros, passageiros, direção como automóvel real: A/D giram 90° avançando em arco (PR 41), fumaça, seleção
                           # (`refreshCars`/`syncTokenMarkers` ligados no
                           #  `main.js` no PR 28 — sem eles, `cars-source`
                           #  ficava vazia e o token duplicava ao embarcar)
     tokens.js             # tokens: marcadores, movimento, alcance, diálogo (+ vínculo com jogador, PR 40)
-    player-move.js        # movimentação do jogador: vínculo, intenções, piloto/passageiro, joystick (PR 40)
+    player-move.js        # movimentação do jogador: vínculo, intenções, piloto/passageiro, joystick sem dica permanente (PR 40 + PR 41)
     pins.js               # pins editáveis: marcadores, lista, placing (visibilidade pelo FOV atual, PR 22; só dentro da pegada do pai lá dentro, PR 23)
     index.js              # barrel das entidades
   ui/
@@ -215,8 +217,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-932 testes (929 pass + 3 skipped pré-existentes; base PR 1–37
-com 899 + 33 novos da PR 38), sem dependências, sem build.
+964 testes (961 pass + 3 skipped pré-existentes; base PR 1–40
+com 955 + 9 novos da PR 41), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`

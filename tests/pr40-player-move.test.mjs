@@ -7,8 +7,9 @@
  * joystick, arrastar, clicar), respeitando grid e visão;
  * primeiro a entrar no veículo pilota, passageiro que tenta
  * andar sai, piloto sai arrastando/clicando fora e o controle
- * passa adiante; direção do veículo é relativa a ele (W
- * frente, S ré, A esquerda, D direita) para jogador e mestre.
+ * passa adiante; direção do veículo é como automóvel real
+ * (PR 41: W frente, S ré, A gira 90° à esquerda avançando,
+ * D gira 90° à direita avançando) para jogador e mestre.
  * Transporte: intenção em `chats/move_{uid}/intent`, mestre
  * valida e aplica, broadcast de sempre sincroniza.
  *
@@ -27,7 +28,7 @@ import { createMemoryStorage } from "../src/core/store.js";
 import { sanitizeObject } from "../src/entities/objects.js";
 import {
   assignTokenOwner, linkedTokenFor, vehicleDriver, isVehicleDriver,
-  relativeDriveVector, sanitizeMoveIntent, canPlayerSeeCell,
+  driveCommand, sanitizeMoveIntent, canPlayerSeeCell,
 } from "../src/entities/player-move.js";
 import { FakeDocument, FakeWindow, FakeMapLibre, FakeMarker, FakeEl, token } from "./fakes.mjs";
 
@@ -295,6 +296,7 @@ async function makeTable() {
   st.drawings.push(car);
   assignTokenOwner(st, "tok-ana", "uid-ana");
   assignTokenOwner(st, "tok-bia", "uid-bia");
+  master.app.vehicles.driveStep(100650);
   master.app.store.persistState();
   await flush();
 
@@ -347,28 +349,16 @@ test("piloto: primeiro vinculado a entrar; sem vinculado, ninguém pilota", () =
   assert.equal(vehicleDriver(semVinculo, car), null);
 });
 
-test("direção relativa: W frente, S ré, A esquerda, D direita em qualquer orientação", () => {
-  const near = (v, x, y) => Math.abs(v[0] - x) < 1e-9 && Math.abs(v[1] - y) < 1e-9;
-  // Frente para leste (rot 0): W leste, A norte, D sul.
-  assert.ok(near(relativeDriveVector(0, ["w"]), 1, 0));
-  assert.ok(near(relativeDriveVector(0, ["s"]), -1, 0));
-  assert.ok(near(relativeDriveVector(0, ["a"]), 0, 1));
-  assert.ok(near(relativeDriveVector(0, ["d"]), 0, -1));
-  // Frente para norte (rot 90°): W norte, A oeste, D leste.
-  assert.ok(near(relativeDriveVector(Math.PI / 2, ["w"]), 0, 1));
-  assert.ok(near(relativeDriveVector(Math.PI / 2, ["a"]), -1, 0));
-  assert.ok(near(relativeDriveVector(Math.PI / 2, ["d"]), 1, 0));
-  // Frente para oeste (180°) e sul (270°).
-  assert.ok(near(relativeDriveVector(Math.PI, ["w"]), -1, 0));
-  assert.ok(near(relativeDriveVector(Math.PI, ["a"]), 0, -1));
-  assert.ok(near(relativeDriveVector((3 * Math.PI) / 2, ["w"]), 0, -1));
-  assert.ok(near(relativeDriveVector((3 * Math.PI) / 2, ["d"]), -1, 0));
-  // 45°: W é nordeste normalizado; W+A cancela o leste.
-  const d45 = relativeDriveVector(Math.PI / 4, ["w"]);
-  assert.ok(near(d45, Math.SQRT1_2, Math.SQRT1_2));
-  assert.ok(near(relativeDriveVector(Math.PI / 4, ["w", "a"]), 0, 1));
-  assert.deepEqual(relativeDriveVector(0, ["w", "s"]), [0, 0]);
-  assert.deepEqual(relativeDriveVector(0, []), [0, 0]);
+test("direção de automóvel: comando puro A/D gira, W/S longitudinais (PR 41)", () => {
+  assert.deepEqual(driveCommand(["w"]), { steer: 0, throttle: 1 });
+  assert.deepEqual(driveCommand(["s"]), { steer: 0, throttle: -1 });
+  assert.deepEqual(driveCommand(["a"]), { steer: 1, throttle: 1 });
+  assert.deepEqual(driveCommand(["d"]), { steer: -1, throttle: 1 });
+  assert.deepEqual(driveCommand(["w", "a"]), { steer: 1, throttle: 1 });
+  assert.deepEqual(driveCommand(["s", "d"]), { steer: -1, throttle: -1 });
+  assert.deepEqual(driveCommand(["a", "d"]), { steer: 0, throttle: 1 });
+  assert.deepEqual(driveCommand(["w", "s"]), { steer: 0, throttle: 0 });
+  assert.deepEqual(driveCommand([]), { steer: 0, throttle: 0 });
 });
 
 test("intenção saneada: lixo da rede não vira movimento", () => {
@@ -406,7 +396,7 @@ test("mesa: Ana anda com WASD/setas, só o token dela, e sincroniza para mestre 
   assert.equal(semVinculo.ok, false, "quem não tem token não move nada");
 });
 
-test("mesa: joystick anda ao tocar e segurar repete; status mostra o papel", async () => {
+test("mesa: joystick anda ao tocar e segurar repete; sem dica permanente (PR 41)", async () => {
   const { master, ana } = await makeTable();
   const up = ana.joyBtns.find((b) => b.dataset.moveDir === "up");
   up.fire("pointerdown", { preventDefault() {} });
@@ -419,7 +409,7 @@ test("mesa: joystick anda ao tocar e segurar repete; status mostra o papel", asy
   await flush();
   assert.equal(tokOf(master.app, "tok-ana").row, 162);
   up.fire("pointerup", {});
-  assert.match(ana.doc.getElementById("move-status").textContent, /Ana/);
+  assert.equal(ana.doc.getElementById("move-status").textContent, "", "sem dica de instruções acima do joystick");
 });
 
 test("mesa: arrastar/clicar move o próprio token; fora da visão não move", async () => {
@@ -495,7 +485,7 @@ test("veículo: primeira a entrar pilota, passageiro não dirige e sai ao andar,
   assert.equal(vehicleDriver(master.app.state, mCar).id, "tok-bia", "controle liberado para a próxima");
 });
 
-test("veículo: piloto dirige relativo ao veículo (frente leste: W leste, A norte) e sincroniza", async () => {
+test("veículo: piloto dirige como automóvel (frente leste: W leste, A gira para norte avançando) e sincroniza", async () => {
   const { master, ana, bia, car } = await makeTable();
   assert.ok(ana.app.movement.sendIntent("board", { carId: car.id }));
   await flush();
@@ -514,15 +504,20 @@ test("veículo: piloto dirige relativo ao veículo (frente leste: W leste, A nor
   assert.equal(mCar.rot, 0, "orientação não muda ao dirigir");
   ana.win.fire("keyup", { key: "w" });
   await flush();
-  // A = esquerda do veículo = norte, mesmo com o mapa "para cima".
+  // A gira a frente 90° à esquerda (leste -> norte) avançando
+  // em arco; segurar não gira além dos 90°.
   const y1 = mCar.cy;
   ana.win.fire("keydown", { key: "a", preventDefault() {} });
   await flush();
-  master.advance(50);
-  master.app.vehicles.driveStep(100150);
-  assert.ok(mCar.cy > y1, "A deslocou para a esquerda do veículo (norte)");
+  for (let i = 1; i <= 10; i++) {
+    master.advance(50);
+    master.app.vehicles.driveStep(100100 + i * 50);
+  }
+  assert.ok(Math.abs(mCar.rot - Math.PI / 2) < 1e-9, "frente girou para norte");
+  assert.ok(mCar.cy > y1, "avançou na nova direção enquanto segurava A");
   ana.win.fire("keyup", { key: "a" });
   await flush();
+  master.app.vehicles.driveStep(100650);
   master.app.store.persistState();
   await flush();
   const biaCar = bia.app.state.drawings.find((d) => d.id === car.id);
