@@ -189,10 +189,20 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       // no mestre limita a resolução a 1,5x (telas retina com 2x-3x pesam muito); na aba dos jogadores mantém a nítida
       ...(playersMode ? {} : { pixelRatio: Math.min((typeof window !== "undefined" ? window.devicePixelRatio : 0) || 1, 1.5) }),
       boxZoom: false, // Shift + arrastar passa a selecionar vários tokens
-      interactive: !playersMode, // aba dos jogadores: a câmera é do mestre
+      // PR 40: a câmera dos jogadores continua do mestre, mas o
+      // mapa precisa receber clique/toque para o personagem
+      // andar/entrar no veículo — `interactive:false` mataria
+      // até o clique. Interativo com todos os gestos de câmera
+      // desligados logo abaixo dá o mesmo resultado visual.
+      interactive: true,
       preserveDrawingBuffer: playersMode, // permite o "print" do celular
     });
     runtime.map = m;
+    if (playersMode) {
+      for (const h of ["dragPan", "scrollZoom", "boxZoom", "dragRotate", "keyboard", "doubleClickZoom", "touchZoomRotate", "touchPitch"]) {
+        if (m[h] && typeof m[h].disable === "function") m[h].disable();
+      }
+    }
 
     if (!playersMode)
       m.addControl(
@@ -630,7 +640,18 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       }
     });
 
-    if (playersMode) return m; // aba dos jogadores: sem nenhuma interação com o mapa
+    if (playersMode) {
+      // PR 40: a câmera continua do mestre (mapa não-interativo),
+      // mas o clique vale para o personagem do jogador — clicar
+      // num veículo entra nele, clicar fora anda/sai. O gesto é
+      // validado no player-move (só o token vinculado dele).
+      m.on("click", (e) => {
+        if (deps.movement && typeof deps.movement.handlePlayerMapClick === "function") {
+          deps.movement.handlePlayerMapClick(e);
+        }
+      });
+      return m;
+    }
     m.on("mousemove", (e) => {
       if (deps.hover && typeof deps.hover.handleMouseMove === "function") deps.hover.handleMouseMove(e);
     });

@@ -526,7 +526,7 @@ test("vehicles: pickCar pelo mapa falso e pelo hitFootprint; seleção de tokens
   assert.deepEqual(vehicles.getSelectedTokens().map((t) => t.id), ["tok-1", "tok-2"]);
   assert.equal(vehicles.isTokenSelected("tok-1"), true);
   assert.equal(vehicles.isTokenSelected("tok-9"), false);
-  assert.equal(carBadgeSig([token({ id: "tok-1" })], (id) => id === "tok-1", false), "tok-1:#8f63d9:Jotaro:1:0");
+  assert.equal(carBadgeSig([token({ id: "tok-1" })], (id) => id === "tok-1", false), "tok-1:#8f63d9:Jotaro::1:0");
 });
 
 test("vehicles: groupMoveBy usa moveTokenToCell e pushHistory em grupo", () => {

@@ -476,6 +476,12 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     // `{playerUid}_{número}`) e mensagens por conversa.
     npcAdmin: {},
     npcChats: {},
+    // PR 40 — intenções de movimento dos jogadores
+    // (`chats/move_{uid}/intent`): listeners por jogador no
+    // mestre e o último seq visto de cada um (baseline na
+    // entrada, para intenção velha não ser reaplicada).
+    moveRefs: {},
+    moveSeqSeen: {},
     throttles: {},
     unsubs: [],
     // PR 33: envio de `state` pausado porque a restauração da
@@ -666,6 +672,16 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloud.npcAdmin = {};
     cloud.npcChats = {};
     gmNpcUi.openKey = null;
+    // PR 40: solta teclas/joystick (manda drive vazio se estava
+    // dirigindo) e desliga os listeners de movimento.
+    try {
+      if (deps.movement && typeof deps.movement.releaseAll === "function") deps.movement.releaseAll();
+    } catch (_) {}
+    Object.values(cloud.moveRefs).forEach((f) => {
+      try { f(); } catch (_) {}
+    });
+    cloud.moveRefs = {};
+    cloud.moveSeqSeen = {};
   }
   function cloudThrottle(key, ms, fn) {
     const t = cloud.throttles[key] || (cloud.throttles[key] = { last: 0, timer: 0, fn: null });
@@ -892,6 +908,8 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     try { cloudStorage.setItem(ROOM_KEY, code); } catch (_) {}
     cloudListen(rref("players"), "value", (snap) => {
       cloud.players = snap.val() || {};
+      // PR 40: escuta a intenção de movimento de cada jogador.
+      for (const uid of Object.keys(cloud.players)) ensureMoveListener(uid);
       renderOnlineUI();
       // PR 37: os cartões de "Celulares dos jogadores" leem
       // `cloud.players`; sem redesenhar aqui, jogador que
@@ -950,6 +968,55 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     renderGmPhones();
     renderGmFeed(true);
     renderGmGazeta(true);
+  }
+
+  // ---------- PR 40: movimentação individual dos jogadores ----------
+  // O jogador grava a intenção em `chats/move_{uid}/intent`
+  // (a regra atual `chats/$c.contains(auth.uid)` só deixa o
+  // dono escrever; leitura da sala é de qualquer autenticado).
+  // O mestre escuta um nó por jogador, valida e aplica via
+  // `deps.movement.applyRemoteIntent` — o estado autoritativo
+  // volta para todos pelo broadcast de sempre. Sem nó novo,
+  // sem regra nova, nada para configurar no console.
+  function sendMoveIntent(intent) {
+    if (!cloud.room || cloud.master || !cloud.uid || !intent) return false;
+    return rref(`chats/move_${cloud.uid}/intent`)
+      .set({ ...intent, from: cloud.uid, t: Date.now() })
+      .catch((e) => {
+        warn("move intent:", e);
+        throw e;
+      });
+  }
+  function ensureMoveListener(uid) {
+    if (!cloud.room || !cloud.master || !uid || cloud.moveRefs[uid]) return;
+    const ref = rref(`chats/move_${uid}/intent`);
+    let baseline = true;
+    const fn = (snap) => {
+      const v = snap.val();
+      if (baseline) {
+        // A primeira entrega é o retrato atual (pode vir vazia):
+        // intenção que já estava lá quando o mestre (re)entrou
+        // não é reaplicada — movimento velho não anda sozinho.
+        // Se o jogador ainda estiver segurando a direção, o
+        // heartbeat dele (500 ms) traz um seq novo.
+        baseline = false;
+        if (v && typeof v === "object") {
+          cloud.moveSeqSeen[uid] = Math.max(cloud.moveSeqSeen[uid] || 0, Number(v.seq) || 0);
+        }
+        return;
+      }
+      if (!v || typeof v !== "object") return;
+      const seq = Number(v.seq) || 0;
+      if (seq <= (cloud.moveSeqSeen[uid] || 0)) return;
+      cloud.moveSeqSeen[uid] = seq;
+      const movement = deps.movement;
+      if (movement && typeof movement.applyRemoteIntent === "function") {
+        const res = movement.applyRemoteIntent(uid, v);
+        if (res && !res.ok) warn("movimento recusado:", uid, res.reason);
+      }
+    };
+    ref.on("value", fn);
+    cloud.moveRefs[uid] = () => ref.off("value", fn);
   }
 
   function cloudSend(msg) {
@@ -3094,6 +3161,9 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloudStartMaster,
     cloudCloseRoom,
     cloudSend,
+    // PR 40 — movimentação individual dos jogadores.
+    sendMoveIntent,
+    ensureMoveListener,
     roomLink,
     renderOnlineUI,
     renderGmPhones,

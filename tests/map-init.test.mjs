@@ -148,15 +148,19 @@ test("initMap mestre: opções, controles e interações do original", () => {
   assert.ok(map.handlers.contextmenu);
 });
 
-test("initMap jogadores: sem controles, sem interação, preserveDrawingBuffer", () => {
+test("initMap jogadores: sem controles, câmera do mestre, clique do personagem (PR 40)", () => {
   const ctx = makeMapCtx({ playersMode: true });
   const map = ctx.mapApp.initMap();
   assert.equal(map.controls.length, 0);
-  assert.equal(map.opts.interactive, false);
+  // PR 40: interativo para o clique chegar (interactive:false
+  // mataria o clique), mas os gestos de câmera desligados —
+  // a câmera continua sendo do mestre.
+  assert.equal(map.opts.interactive, true);
+  assert.ok(map.dragPanDisabled >= 1, "dragPan desligado na visão do jogador");
   assert.equal(map.opts.preserveDrawingBuffer, true);
   assert.ok(!("pixelRatio" in map.opts));
   assert.equal(map.handlers.mousemove, undefined);
-  assert.equal(map.handlers.click, undefined);
+  assert.ok(map.handlers.click, "clique do jogador ligado (andar/entrar no veículo)");
 });
 
 test("load: fontes e camadas na ordem EXATA do original", () => {

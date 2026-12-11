@@ -150,10 +150,10 @@ export const PHONE_CONTACTS = [
 /**
  * PR 36 — posts-semente do InstaGrão: NPCs postando memes de
  * Diadema. PR 38 (feedback do Pablo): sai a publicação da Mãe
- * (o contato falso "Mãe" do LilZap fica), entra o roqueiro
- * Marcelinho Mete Bala divulgando música nova — a referência
- * ao Stand dele, ligado à música, é a única permitida nas
- * sementes; as demais não mencionam Stand. Conteúdo estático,
+ * (o contato falso "Mãe" do LilZap fica). PR 40 (feedback do
+ * Pablo): sai também o post do Marcelinho Mete Bala — ele não
+ * gostou e vai criar o dele pela área do mestre; nenhuma
+ * semente menciona Stand. Conteúdo estático,
  * renderizado nos dois modos (online e local) sem gravar nada
  * no Firebase — mesmo padrão das conversas falsas. Os tempos
  * são relativos à abertura do app para as sementes nascerem
@@ -162,7 +162,6 @@ export const PHONE_CONTACTS = [
  * (`feedLocal`), porque não há nó de NPC para escrever.
  */
 export const FEED_SEEDS = [
-  { id: "seed:marcelinho", authorName: "Marcelinho Mete Bala", t: Date.now() - 3 * 60 * 60 * 1000, text: "🎸🔊 SAIU MINHA MÚSICA NOVA! Gravei o solo com o meu Stand — ele segura o ritmo, dobra a guitarra e ainda afina tudo sozinho. Corre ouvir e me fala: é hit ou é hit? 🎶🔥" },
   { id: "seed:ze", authorName: "Delivery do Seu Zé", t: Date.now() - 5 * 60 * 60 * 1000, text: "Promoção bizarra da semana 🥟✨ Pastel de vento + suco de tamarindo com gosto de limão + uma pitada do nosso tempero misterioso (ninguém sabe o que é, nem eu). Quem pedir pelo Instagram da casa, o InstaGrão, ganha a pitada por conta da casa! 📲" },
   { id: "seed:tio", authorName: "Tio do Pavê", t: Date.now() - 9 * 60 * 60 * 1000, text: "BOM DIA 🌞🙏🕊️ Acordei, o pavê acordou, e a sombra do vizinho chegou em casa antes dele de novo 😱 Repasse pra 10 pessoas ou a geladeira faz barulho misterioso de madrugada 🍮✨" },
 ];

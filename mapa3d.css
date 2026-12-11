@@ -1459,6 +1459,18 @@ body.players-only .car-badge,
 body.players-only .cb-chip {
   pointer-events: none !important;
 }
+/* PR 40: exceção — o PRÓPRIO token e a própria fichinha no
+   veículo recebem toque (arrastar para andar/sair). Os dos
+   outros continuam intocáveis na visão do jogador. */
+body.players-only .tk.mine,
+body.players-only .cb-chip.mine {
+  pointer-events: auto !important;
+  cursor: grab;
+  touch-action: none;
+}
+body.players-only .car-badge:has(.cb-chip.mine) {
+  pointer-events: auto !important;
+}
 body.players-only #map .maplibregl-canvas {
   cursor: default;
 }
@@ -1493,6 +1505,69 @@ body.players-only #phone-fab:not([hidden]) {
   background: var(--accent);
   color: var(--accent-ink);
 }
+
+/* PR 40 — joystick de movimentação do personagem: canto
+   inferior esquerdo (o celular fica no direito, a logo no
+   superior esquerdo), botões de 56px, abaixo do celular. */
+#move-joystick {
+  position: fixed;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+body.players-only #move-joystick:not([hidden]) {
+  display: flex;
+}
+#move-status {
+  max-width: min(72vw, 320px);
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+#move-status:empty {
+  display: none;
+}
+.move-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 56px);
+  grid-template-rows: repeat(3, 56px);
+  gap: 4px;
+}
+.move-btn {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  border: 2px solid var(--accent);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 20px;
+  cursor: pointer;
+  box-shadow: 0 4px 16px #000a;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.move-btn.held,
+.move-btn:active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.move-up { grid-column: 2; grid-row: 1; }
+.move-left { grid-column: 1; grid-row: 2; }
+.move-right { grid-column: 3; grid-row: 2; }
+.move-down { grid-column: 2; grid-row: 3; }
 
 #phone {
   --ph-h: 470px;

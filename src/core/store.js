@@ -256,6 +256,14 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
       // PR 31 — token dentro do portal interdimensional (id do
       // desenho; null fora dele). Mesmo padrão do `inCar`.
       inPortal: typeof t.inPortal === "string" && t.inPortal ? t.inPortal : null,
+      // PR 40 — vínculo com o jogador da sala (uid da conta) e
+      // ordem de embarque no veículo (piloto = primeiro a
+      // entrar). Saves antigos sem os campos migram sozinhos.
+      ownerUid: typeof t.ownerUid === "string" && t.ownerUid ? t.ownerUid.slice(0, 128) : null,
+      boardedAt: Number.isFinite(Number(t.boardedAt)) && t.boardedAt !== null && t.boardedAt !== undefined ? Number(t.boardedAt) : null,
+      // PR 40 — último seq de movimento confirmado pelo mestre
+      // (reconciliação no aparelho do jogador).
+      moveSeq: Number.isFinite(Number(t.moveSeq)) ? Math.max(0, Math.floor(Number(t.moveSeq))) : 0,
     };
   }
 
@@ -384,6 +392,16 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
     state.tokens = (Array.isArray(tokensRaw) ? tokensRaw : []).map(
       sanitizeToken,
     );
+    // PR 40: um token por jogador — save/import com vínculo
+    // duplicado mantém o primeiro e desvincula os demais.
+    {
+      const seenOwners = new Set();
+      for (const t of state.tokens) {
+        if (!t.ownerUid) continue;
+        if (seenOwners.has(t.ownerUid)) t.ownerUid = null;
+        else seenOwners.add(t.ownerUid);
+      }
+    }
     state.pins = Array.isArray(parsed.pins)
       ? parsed.pins.map(sanitizePin)
       : region.defaultPins.map(sanitizePin);

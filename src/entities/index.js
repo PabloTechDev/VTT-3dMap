@@ -22,5 +22,6 @@ export * from "./interiors.js";
 export * from "./poles.js";
 export * from "./drawings.js";
 export * from "./vehicles.js";
+export * from "./player-move.js";
 export * from "./tokens.js";
 export * from "./pins.js";

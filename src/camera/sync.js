@@ -213,6 +213,9 @@ export function createSync({ state, geo, region, runtime = {}, env = {}, hooks =
     const s = store();
     if (!s) return;
     try {
+      // PR 40: movimento otimista do próprio jogador não volta
+      // para trás com broadcast atrasado (moveSeq pendente).
+      if (typeof hooks.reconcileLocalMove === "function") hooks.reconcileLocalMove(m.payload);
       s.applyPayload(m.payload);
     } catch (err) {
       console.warn("Estado recebido inválido:", err);
@@ -239,6 +242,10 @@ export function createSync({ state, geo, region, runtime = {}, env = {}, hooks =
       // aba dos jogadores entra/sai do interior junto com ele.
       alignInteriorWithPlayerCam();
     }
+    // PR 40: vínculo/papel podem ter mudado — joystick e status
+    // do jogador acompanham o estado recebido, mesmo se o mapa
+    // ainda não terminou de carregar.
+    if (deps.movement && typeof deps.movement.refreshUI === "function") deps.movement.refreshUI();
     if (!cam.playersGotFirst && runtime.map) {
       cam.playersGotFirst = true;
       if (state.camMode === "free") {
@@ -278,6 +285,11 @@ export function createSync({ state, geo, region, runtime = {}, env = {}, hooks =
     for (const c of m.cars) {
       const car = getObject(state, c.id);
       if (!isVehicle(car)) continue;
+      // PR 40: o piloto dirigindo otimista no próprio aparelho
+      // não é puxado para trás pela posição (atrasada) do
+      // mestre; ao soltar as teclas, o próximo cars/state
+      // converge para a posição autoritativa.
+      if (typeof hooks.isLocallyDriving === "function" && hooks.isLocallyDriving(c.id)) continue;
       const moved = car.cx !== c.cx || car.cy !== c.cy;
       car.cx = c.cx;
       car.cy = c.cy;

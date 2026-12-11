@@ -883,6 +883,13 @@
         <label class="field"><span>Stand</span><input id="tk-stand" type="text" maxlength="40" placeholder="Ex.: Silver Chariot" /></label>
       </div>
       <label class="check"><span>Adicionar ao rastreador de iniciativa</span><input id="tk-initiative" type="checkbox" checked /></label>
+      <!-- PR 40: vínculo token↔jogador da sala (um token por jogador) -->
+      <label class="field">
+        <span>Jogador que controla este token</span>
+        <select id="tk-owner">
+          <option value="">Ninguém (só o mestre move)</option>
+        </select>
+      </label>
 
       <div class="grid3">
         <label class="field">
@@ -987,6 +994,17 @@
 
   <!-- PR 34: selo da marca na sala dos jogadores (só ?view=players) -->
   <div id="player-brand" class="brand-logo" aria-hidden="true"><img src="assets/logo.svg" alt="Xandre" draggable="false"></div>
+
+  <!-- PR 40: joystick de movimentação do personagem (só ?view=players com token vinculado) -->
+  <div id="move-joystick" hidden aria-label="Movimentação do personagem">
+    <div id="move-status" role="status"></div>
+    <div class="move-pad">
+      <button type="button" class="move-btn move-up" data-move-dir="up" aria-label="Andar para cima / avançar">▲</button>
+      <button type="button" class="move-btn move-left" data-move-dir="left" aria-label="Andar para a esquerda">◀</button>
+      <button type="button" class="move-btn move-right" data-move-dir="right" aria-label="Andar para a direita">▶</button>
+      <button type="button" class="move-btn move-down" data-move-dir="down" aria-label="Andar para baixo / recuar">▼</button>
+    </div>
+  </div>
 
   <!-- Celular dos jogadores (só aparece em ?view=players) -->
   <button id="phone-fab" type="button" hidden aria-label="Abrir celular" title="Celular (P)"><svg class="ic"><use href="#i-phone" /></svg></button>
