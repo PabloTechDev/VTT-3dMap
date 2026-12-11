@@ -510,6 +510,18 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     const c = getCloud();
     return c && typeof c.feedComment === "function" ? c.feedComment(postId, text) : null;
   };
+  // PR 39 — Gazeta: o cloud escuta a notícia do dia do mestre
+  // (`chats/gazeta_{uidDoMestre}/atual`) e guarda em
+  // `cloud.gmNews`; a tela só lê daí. Sem cloud (local), a
+  // Gazeta fica só com a edição automática.
+  const cloudListenGazeta = () => {
+    const c = getCloud();
+    if (c && typeof c.listenGazeta === "function") c.listenGazeta();
+  };
+  const gmNews = () => {
+    const c = getCloud();
+    return (c && c.gmNews) || null;
+  };
   // `FileReader`/`Image` resolvidos na hora do uso (como o
   // `Audio` da PR 35): no navegador vêm da janela; nos testes,
   // de `hooks`. Sem eles, importar foto avisa em vez de lançar.
@@ -1272,7 +1284,11 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         </div>
         <p class="ph-map-attrib">© OpenFreeMap © OpenStreetMap contributors</p></div>`;
     } else if (phone.view === "gazeta") {
-      v.innerHTML = renderGazeta();
+      // PR 39: garante o listener da notícia do mestre
+      // (idempotente no cloud, padrão do InstaGrão) e desenha
+      // a manchete dele no topo da edição automática.
+      if (isOnline()) cloudListenGazeta();
+      v.innerHTML = renderGazeta(new Date(), gmNews());
     } else if (phone.view === "horoscopo") {
       v.innerHTML = renderHoroscopo(phone.arg || "aries");
     } else if (phone.view === "clima") {

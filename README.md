@@ -7,24 +7,22 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 38 — Ajustes dos celulares, chamadas
-> entre contas e InstaGrão do mestre.** A chamada de quem
-> aceitou o contato para quem solicitou não encerra mais na
-> hora (reconciliação do aceite nos três momentos: entrar,
-> ligar e receber); Horóscopo Bizarro sem Stands; Gazeta com
-> 1–2 notícias por dia; sementes novas do InstaGrão
-> (Marcelinho Mete Bala, promoção nova do Seu Zé, Tio do
-> Pavê, sem publicação da Mãe); e a seção "InstaGrão do
-> mestre" para publicar como qualquer NPC (nome, legenda e
-> imagem), com exclusão. Sem nó novo no Firebase e sem
-> passo no console. Ver `docs/PR38.md`, `docs/PR37.md`,
-> `docs/PR36.md`, `docs/PR35.md`, `docs/PR34.md`,
-> `docs/PR33.md`, `docs/PR32.md`, `docs/PR31.md`,
-> `docs/PR30.md`, `docs/PR29.md`, `docs/PR28.md`,
-> `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md`,
-> `docs/PR24.md`, `docs/PR23.md`, `docs/PR22.md`,
-> `docs/PR21.md`, `docs/PR20.md` e `docs/PR1.md` a
-> `docs/PR19.md`.
+> **Estado atual: PR 39 — Gazeta do mestre (notícia do
+> dia).** Nova seção "Gazeta do mestre" no painel: o mestre
+> cria a notícia do dia (título + conteúdo), ela aparece
+> destacada no topo da Gazeta Bizarra dos jogadores, acima
+> da edição automática de 1–2 notícias (PR 38), e pode ser
+> editada/substituída ou excluída quando ele quiser. Sem nó
+> novo no Firebase (`chats/gazeta_{uidDoMestre}/atual`, regra
+> atual) e sem passo no console; notícia forjada por jogador
+> não vira manchete. Ver `docs/PR39.md`, `docs/PR38.md`,
+> `docs/PR37.md`, `docs/PR36.md`, `docs/PR35.md`,
+> `docs/PR34.md`, `docs/PR33.md`, `docs/PR32.md`,
+> `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`,
+> `docs/PR28.md`, `docs/PR27.md`, `docs/PR26.md`,
+> `docs/PR25.md`, `docs/PR24.md`, `docs/PR23.md`,
+> `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md` e
+> `docs/PR1.md` a `docs/PR19.md`.
 
 ## Estrutura
 
@@ -56,10 +54,10 @@ src/
     index.js              # barrel da câmera
   phone/
     phone.js              # celular do jogador: LilZap (1:1 + grupos), InstaGrão, galeria, Mapinha, Ajustes, câmera, Spotifai, ligações (seção 12c + PR 36 + sementes/persona PR 38)
-    extras.js             # apps fictícios: Gazeta Bizarra (1–2/dia), Horóscopo Bizarro, Clima Bizarro, Relógio (PR 36 + PR 38)
+    extras.js             # apps fictícios: Gazeta Bizarra (1–2/dia + notícia do mestre PR 39), Horóscopo Bizarro, Clima Bizarro, Relógio (PR 36 + PR 38)
     index.js              # barrel do celular
   online/
-    cloud.js              # online/Firebase: conta, sala, persistência (PR 33), chat, grupos/feed sem nó novo (PR 36), ligações WebRTC/ocupado/timeout (PR 35) + reconciliação do aceite (PR 38), NPCs do mestre (PR 37), InstaGrão do mestre (PR 38)
+    cloud.js              # online/Firebase: conta, sala, persistência (PR 33), chat, grupos/feed sem nó novo (PR 36), ligações WebRTC/ocupado/timeout (PR 35) + reconciliação do aceite (PR 38), NPCs do mestre (PR 37), InstaGrão do mestre (PR 38), Gazeta do mestre (PR 39)
     plans.js              # seam de planos: canUse(feature, plan), liberado por enquanto
     index.js              # barrel do online
   main.js                 # createApp(ctx): wiring + bootstrap (seção 13)

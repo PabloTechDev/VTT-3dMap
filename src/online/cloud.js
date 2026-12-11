@@ -88,6 +88,22 @@
  * mestre, comprimida no padrão do feed (520px q0.6, teto
  * 600 mil) reusando o `compressImageDataURL` do celular.
  *
+ * PR 39 — área administrativa da Gazeta Bizarra, mesmo padrão
+ * da PR 38 e sem nó novo: a notícia do dia do mestre vive em
+ * `chats/gazeta_{uidDoMestre}/atual` (`{from, t, title,
+ * body}`), dentro do `chats/` já existente — a regra atual
+ * `chats/$c.contains(auth.uid)` só libera a escrita para o
+ * dono do nome, ou seja, o mestre. O jogador escuta só esse
+ * nó (uid via `meta/master`, `cloud.masterUid`); notícia
+ * forjada no nó do próprio jogador nunca é lida, e sem
+ * mestre conhecido o listener nem liga (fail-closed).
+ * Publicar de novo substitui o registro único (editar);
+ * excluir apaga e o listener `value` tira a manchete da
+ * tela de quem está com a Gazeta aberta. A composição com a
+ * edição automática (1–2 notícias, PR 38) vive no
+ * `renderGazeta` do celular: manchete do mestre no topo,
+ * automáticas abaixo, intactas.
+ *
  * PR 35 — chamadas consistentes nos dois sentidos: quem
  * recebe toca com vibração e o ringtone é liberado no primeiro
  * gesto da página (autoplay), segunda ligação simultânea
@@ -187,6 +203,7 @@
 "use strict";
 
 import { $, escapeHTML, clamp } from "../core/utils.js";
+import { sanitizeGmNews, GM_NEWS_TITLE_MAX, GM_NEWS_BODY_MAX } from "../phone/extras.js";
 
 /** Chave do localStorage com a última sala do jogador. */
 export const ONLINE_KEY = "jojo_vtt_online_v1";
@@ -448,6 +465,12 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     feedByUid: {},
     feedRefs: {},
     feedPlayersOn: false,
+    // PR 39 — notícia do dia do mestre na Gazeta Bizarra
+    // (`chats/gazeta_{uidDoMestre}/atual`, saneada), de quem é
+    // o nó escutado e o desligamento do listener.
+    gmNews: null,
+    gazetaUid: "",
+    gazetaUnsub: null,
     // PR 37 — NPCs administrados pelo mestre: registro
     // (`inbox/{mestre}/npcAdmin`, chave
     // `{playerUid}_{número}`) e mensagens por conversa.
@@ -542,6 +565,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     renderOnlineUI();
     renderGmPhones();
     renderGmFeed(true);
+    renderGmGazeta(true);
   }
 
   /** Formulário de login (e-mail/senha, criar conta, Google, esqueci a senha). Usado no mestre e na tela dos jogadores. */
@@ -624,6 +648,19 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     gmFeedUi.img = "";
     gmFeedUi.error = "";
     gmFeedUi.notice = "";
+    // PR 39: listener e rascunho da Gazeta do mestre idem (a
+    // notícia publicada vive no Firebase, não aqui).
+    if (cloud.gazetaUnsub) {
+      try { cloud.gazetaUnsub(); } catch (_) {}
+      cloud.gazetaUnsub = null;
+    }
+    cloud.gazetaUid = "";
+    cloud.gmNews = null;
+    gmGazetaUi.title = "";
+    gmGazetaUi.body = "";
+    gmGazetaUi.error = "";
+    gmGazetaUi.notice = "";
+    gmGazetaUi.busy = false;
     // PR 37: listeners de NPC vivem em chatRefs (limpos
     // acima); o estado da administração zera junto.
     cloud.npcAdmin = {};
@@ -876,6 +913,10 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     try {
       cloudListenFeed();
       renderGmFeed(true);
+      // PR 39: notícia do dia da Gazeta (o painel mostra a
+      // atual e permite substituir/excluir).
+      cloudListenGazeta();
+      renderGmGazeta(true);
     } catch (err) {
       warn("feed do mestre:", err);
     }
@@ -908,6 +949,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     renderOnlineUI();
     renderGmPhones();
     renderGmFeed(true);
+    renderGmGazeta(true);
   }
 
   function cloudSend(msg) {
@@ -1468,9 +1510,64 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
         });
       });
     }
+    // PR 39: formulário/notícia atual da "Gazeta do mestre".
+    const gz = getEl("gm-gazeta");
+    if (gz) {
+      gz.addEventListener("input", (e) => {
+        if (e.target.matches("[data-gm-gazeta-title]")) gmGazetaUi.title = e.target.value;
+        else if (e.target.matches("[data-gm-gazeta-body]")) gmGazetaUi.body = e.target.value;
+      });
+      gz.addEventListener("submit", (e) => {
+        if (!(e.target.dataset && e.target.dataset.gmGazetaForm !== undefined)) return;
+        e.preventDefault();
+        if (gmGazetaUi.busy) return;
+        gmGazetaUi.busy = true;
+        gmNewsPublish({ title: gmGazetaUi.title, body: gmGazetaUi.body }).then((r) => {
+          gmGazetaUi.busy = false;
+          if (r.ok) {
+            gmGazetaUi.title = "";
+            gmGazetaUi.body = "";
+            gmGazetaUi.error = "";
+            gmGazetaUi.notice = "Notícia do dia publicada na Gazeta dos jogadores.";
+          } else {
+            gmGazetaUi.error = r.error;
+            gmGazetaUi.notice = "";
+          }
+          renderGmGazeta(true);
+        });
+      });
+      gz.addEventListener("click", (e) => {
+        if (e.target.closest("[data-gm-gazeta-edit]")) {
+          const cur = gmNewsCurrent();
+          if (cur) {
+            gmGazetaUi.title = cur.title;
+            gmGazetaUi.body = cur.body;
+            gmGazetaUi.error = "";
+            gmGazetaUi.notice = "";
+            renderGmGazeta(true);
+          }
+          return;
+        }
+        if (!e.target.closest("[data-gm-gazeta-del]")) return;
+        const cur = gmNewsCurrent();
+        openConfirm({
+          title: "Excluir notícia do dia?",
+          message: `A notícia "${cur ? cur.title : ""}" sai da Gazeta de todos os jogadores. A edição automática continua.`,
+          confirmText: "Excluir",
+          onConfirm: async () => {
+            const r = await gmNewsDelete();
+            if (!r.ok) {
+              gmGazetaUi.error = r.error;
+              renderGmGazeta(true);
+            }
+          },
+        });
+      });
+    }
     renderOnlineUI();
     renderGmPhones();
     renderGmFeed(true);
+    renderGmGazeta(true);
     if (cloudOk)
       cloudSetup()
         .then(() => {
@@ -1541,6 +1638,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     // (convite pelo inbox, mescla sem tocar na agenda).
     cloudListen(rref(`inbox/${cloud.uid}/npcs`), "value", (snap) => onNpcInvites(snap.val() || {}));
     cloudListenFeed(); // PR 36 — InstaGrão (players + chats/feed_{uid})
+    cloudListenGazeta(); // PR 39 — notícia do dia (chats/gazeta_{mestre}/atual)
 
     // transmissão do mestre
     cloudListen(rref("state"), "value", (snap) => onCloudState(snap.val()));
@@ -2433,6 +2531,131 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       </div>`;
   }
 
+  // ---------- PR 39: Gazeta do mestre (notícia do dia) ----------
+  // O mestre cria a notícia do dia pelo painel (título +
+  // conteúdo); ela vive em `chats/gazeta_{uidDoMestre}/atual`,
+  // dentro do `chats/` já existente — a regra atual
+  // `chats/$c.contains(auth.uid)` só libera a escrita para o
+  // dono do nome. Jogador escuta só o nó do mestre conhecido
+  // (`meta/master`): forja no próprio nó nunca é lida, e sem
+  // mestre conhecido o listener nem liga (fail-closed).
+  // Publicar de novo substitui o registro único (editar);
+  // excluir apaga e o listener `value` tira a manchete da
+  // tela de quem está com a Gazeta aberta.
+  const gmGazetaUi = { title: "", body: "", error: "", notice: "", busy: false };
+
+  /** Escuta a notícia do dia (idempotente; troca de nó se o mestre mudar). */
+  function cloudListenGazeta() {
+    if (!cloud.db || !cloud.room || !cloud.uid) return;
+    const target = cloud.master ? cloud.uid : cloud.masterUid;
+    if (!target) return; // sem mestre conhecido: nada é aceito
+    if (cloud.gazetaUid === target && cloud.gazetaUnsub) return;
+    if (cloud.gazetaUnsub) {
+      try { cloud.gazetaUnsub(); } catch (_) {}
+      cloud.gazetaUnsub = null;
+    }
+    cloud.gazetaUid = target;
+    const ref = rref(`chats/gazeta_${target}/atual`);
+    const fn = (snap) => {
+      cloud.gmNews = sanitizeGmNews(snap.val());
+      if (cloud.master) renderGmGazeta();
+      const ph = phoneObj();
+      if (ph && ph.open && ph.view === "gazeta") {
+        const phoneRender = phoneFn("phoneRender");
+        if (phoneRender) phoneRender();
+      }
+    };
+    ref.on("value", fn);
+    cloud.gazetaUnsub = () => ref.off("value", fn);
+  }
+
+  /** Notícia do dia no ar (saneada) ou `null`. */
+  function gmNewsCurrent() {
+    return cloud.gmNews || null;
+  }
+
+  /**
+   * Publica (ou substitui) a notícia do dia. Devolve
+   * `{ ok }` ou `{ ok:false, error }` com o erro real para o
+   * painel mostrar — validação nunca descarta em silêncio e
+   * nada inválido é gravado.
+   */
+  async function gmNewsPublish({ title = "", body = "" } = {}) {
+    const fail = (error) => ({ ok: false, error });
+    if (!cloud.room || !cloud.master || !cloud.uid)
+      return fail("Crie uma sala online para publicar a notícia do dia na Gazeta dos jogadores.");
+    if (!String(title || "").trim()) return fail("Dê um título à notícia do dia.");
+    if (!String(body || "").trim()) return fail("Escreva o conteúdo da notícia do dia.");
+    const clean = sanitizeGmNews({ title, body, t: Date.now() });
+    if (!clean) return fail("Dê um título e um conteúdo à notícia do dia.");
+    const record = { from: cloud.uid, t: clean.t, title: clean.title, body: clean.body };
+    try {
+      await rref(`chats/gazeta_${cloud.uid}/atual`).set(record);
+    } catch (err) {
+      warn("gm gazeta publish:", err);
+      return fail(`Não consegui publicar: ${err && err.message ? err.message : "erro no Firebase."}`);
+    }
+    cloud.gmNews = clean;
+    renderGmGazeta(true);
+    return { ok: true };
+  }
+
+  /** Exclui a notícia do dia: some da Gazeta de todos os jogadores. */
+  async function gmNewsDelete() {
+    const fail = (error) => ({ ok: false, error });
+    if (!cloud.room || !cloud.master || !cloud.uid)
+      return fail("Crie uma sala online para administrar a Gazeta.");
+    try {
+      await rref(`chats/gazeta_${cloud.uid}/atual`).remove();
+    } catch (err) {
+      warn("gm gazeta delete:", err);
+      return fail(`Não consegui excluir: ${err && err.message ? err.message : "erro no Firebase."}`);
+    }
+    cloud.gmNews = null;
+    renderGmGazeta(true);
+    return { ok: true };
+  }
+
+  /** Seção "Gazeta do mestre" do painel. `force` ignora a guarda de digitação. */
+  function renderGmGazeta(force = false) {
+    const box = getEl("gm-gazeta");
+    if (!box) return;
+    if (!cloud.room || !cloud.master) {
+      box.innerHTML = '<p class="hint" style="margin:0">Crie uma sala online para publicar a notícia do dia na Gazeta dos jogadores.</p>';
+      return;
+    }
+    const ae = activeEl();
+    if (!force && ae && typeof box.contains === "function" && box.contains(ae) &&
+        (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) return;
+    const cur = gmNewsCurrent();
+    const atual = cur
+      ? `<div class="gm-gazeta-current">
+          <div class="gm-feed-post-head"><b>${escapeHTML(cur.title)}</b><small>${escapeHTML(gmFeedTime(cur.t))}</small></div>
+          ${cur.body.split(/\n{2,}/).map((p) => `<p class="gm-feed-post-text">${escapeHTML(p.replace(/\n/g, " "))}</p>`).join("")}
+          <div class="gm-gazeta-actions">
+            <button class="btn btn-sm gm-gazeta-btn" type="button" data-gm-gazeta-edit>Editar</button>
+            <button class="btn btn-sm btn-danger gm-gazeta-btn" type="button" data-gm-gazeta-del>Excluir</button>
+          </div>
+        </div>`
+      : '<p class="hint" style="margin:0">Nenhuma notícia do mestre no ar — os jogadores veem só a edição automática do dia.</p>';
+    box.innerHTML = `<form class="gm-gazeta-form" data-gm-gazeta-form autocomplete="off">
+        <label class="gm-gazeta-label">Título da notícia
+          <input type="text" maxlength="${GM_NEWS_TITLE_MAX}" placeholder="Manchete do dia" data-gm-gazeta-title value="${escapeHTML(gmGazetaUi.title)}" autocomplete="off" />
+        </label>
+        <label class="gm-gazeta-label">Conteúdo
+          <textarea maxlength="${GM_NEWS_BODY_MAX}" rows="5" placeholder="O que aconteceu em Diadema hoje? Linha em branco separa parágrafos." data-gm-gazeta-body>${escapeHTML(gmGazetaUi.body)}</textarea>
+        </label>
+        ${gmGazetaUi.error ? `<p class="gm-feed-err" role="alert">${escapeHTML(gmGazetaUi.error)}</p>` : ""}
+        ${gmGazetaUi.notice ? `<p class="gm-feed-ok" role="status">${escapeHTML(gmGazetaUi.notice)}</p>` : ""}
+        <button class="btn btn-sm btn-block btn-primary gm-gazeta-btn" type="submit" ${gmGazetaUi.busy ? "disabled" : ""}>${cur ? "Substituir notícia do dia" : "Publicar notícia do dia"}</button>
+        <p class="hint" style="margin:0">Aparece destacada no topo da Gazeta Bizarra de todos os jogadores, acima da edição automática do dia. Publicar de novo substitui a notícia atual.</p>
+      </form>
+      <div class="gm-gazeta-list">
+        <div class="gm-feed-title">Notícia atual no ar</div>
+        ${atual}
+      </div>`;
+  }
+
   // ---------- ligações (sinalização no Firebase, voz por WebRTC) ----------
   let rtc = null;
   function rtcCleanup() {
@@ -2920,6 +3143,12 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     gmFeedPosts,
     gmFeedDelete,
     renderGmFeed,
+    // PR 39 — notícia do dia do mestre na Gazeta.
+    cloudListenGazeta,
+    gmNewsPublish,
+    gmNewsDelete,
+    gmNewsCurrent,
+    renderGmGazeta,
     rtcCleanup,
     rtcStart,
     watchCall,
@@ -2946,6 +3175,8 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     feedPublish: cloudFeedPublish,
     feedLike: cloudFeedLike,
     feedComment: cloudFeedComment,
+    // PR 39 — Gazeta (notícia do dia do mestre)
+    listenGazeta: cloudListenGazeta,
     callStart: cloudCallStart,
     callAccept: cloudCallAccept,
     callEnd: cloudCallEnd,

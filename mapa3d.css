@@ -2329,6 +2329,63 @@ body.players-only #phone-fab:not([hidden]) {
   overflow-wrap: anywhere;
 }
 
+/* PR 39 — notícia do dia do mestre na Gazeta. Mesma
+   identidade preto e branco (tokens), alvos de 44px e
+   fonte de 16px nos campos (sem zoom no iOS). */
+.gm-gazeta,
+.gm-gazeta-form,
+.gm-gazeta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gm-gazeta-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.gm-gazeta-label input,
+.gm-gazeta-label textarea {
+  min-height: 44px;
+  padding: 9px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 400;
+}
+.gm-gazeta-label textarea {
+  resize: vertical;
+}
+.gm-gazeta-label input:focus,
+.gm-gazeta-label textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.gm-gazeta-btn {
+  min-height: 44px;
+}
+.gm-gazeta-current {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.gm-gazeta-actions {
+  display: flex;
+  gap: 8px;
+}
+.gm-gazeta-actions .gm-gazeta-btn {
+  flex: 1;
+}
+
 #join-screen {
   position: fixed;
   inset: 0;
@@ -2728,6 +2785,22 @@ body.players-only #phone-fab:not([hidden]) {
   font-size: 0.78em;
   line-height: 1.5;
   color: #d4d4d4;
+}
+/* PR 39 — manchete do mestre: borda forte e selo invertido
+   (preto e branco, como o resto do aparelho). */
+.ph-news-gm {
+  border: 1px solid var(--ph-text);
+  background: var(--ph-surface);
+}
+.ph-news-gm h5 {
+  font-size: 1em;
+}
+.ph-news-tag-gm {
+  display: inline-block;
+  padding: 0.15em 0.5em;
+  border-radius: 999px;
+  background: var(--ph-text);
+  color: var(--ph-bg, #000);
 }
 .ph-extra-nums {
   display: flex;
