@@ -6,7 +6,7 @@
  * Quatro aplicativos locais do celular do jogador, sem
  * Firebase e sem tocar nos dados existentes do aparelho
  * (contatos, mensagens, galeria, notas): Gazeta Bizarra,
- * Horóscopo do Stand, Clima Bizarro e Relógio (cronômetro).
+ * Horóscopo Bizarro, Clima Bizarro e Relógio (cronômetro).
  *
  * O conteúdo "vivo" é determinístico por data: a mesma
  * edição/previsão vale o dia inteiro e para todo mundo na
@@ -87,14 +87,24 @@ const MANCHETES = [
   { editoria: "Mistério", titulo: "Telefone público fora de serviço toca toda noite às 3h33", resumo: "Quem atende ouve a própria voz dizendo 'não atende amanhã'. A operadora promete remover o aparelho 'quando ele deixar'." },
 ];
 
-/** Edição do dia da Gazeta Bizarra: 4 manchetes distintas. */
+/**
+ * Edição do dia da Gazeta Bizarra (PR 38): só 1 ou 2 notícias
+ * por dia. A quantidade alterna pela paridade do dia (número
+ * de dias desde a epoch, pela data local), então a virada do
+ * dia sempre muda a edição — sem depender da edição anterior
+ * e igual para a mesa inteira. Quais manchetes entram continua
+ * semeado pela data.
+ */
 export function gazetaDoDia(date = new Date()) {
-  const rng = rngDoDia("gazeta", date);
-  return { data: chaveDoDia(date), manchetes: amostra(rng, MANCHETES, 4) };
+  const d = date instanceof Date ? date : new Date(date);
+  const rng = rngDoDia("gazeta", d);
+  const diaNumero = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+  const quantidade = 1 + (Math.abs(diaNumero) % 2);
+  return { data: chaveDoDia(d), manchetes: amostra(rng, MANCHETES, quantidade) };
 }
 
 // ---------------------------------------------------------------------------
-// Horóscopo do Stand
+// Horóscopo Bizarro — tradicional, com presságios do universo bizarro (PR 38)
 // ---------------------------------------------------------------------------
 
 export const SIGNOS = [
@@ -113,36 +123,36 @@ export const SIGNOS = [
 ];
 
 const PREVISÕES = [
-  "Seu Stand amanheceu inquieto: hoje ele reage meio segundo antes de você decidir. Confie no reflexo, desconfie da pressa.",
-  "Uma pose dramática no momento certo vale mais que força bruta. O destino premia quem sabe a hora de apontar o dedo.",
-  "Alguém do passado volta com uma proposta estranha. Ouça tudo, aceite só metade — e confira se a sombra da pessoa combina com ela.",
-  "Dia de guardar energia: seu Stand rende o dobro depois do pôr do sol. Evite confrontos antes do almoço.",
-  "Um objeto comum vai parecer importante demais. É porque é. Guarde no bolso e não mostre para ninguém.",
-  "Sua aura está chamativa hoje: aliados se aproximam, rivais também. Escolha bem quem fica a menos de 2 metros.",
-  "O caminho mais curto está bloqueado por algo bizarro. O desvio, por outro lado, guarda exatamente o que você procura.",
-  "Hoje seu Stand entende comandos vagos melhor que os precisos. Fale com o coração, aponte com convicção.",
-  "Uma coincidência se repete três vezes. Na terceira, não é coincidência: é convite. Aceite com cautela.",
-  "Dia favorável para revelar uma carta na manga — mas só uma. O resto do baralho continua sendo segredo.",
-  "Seu Stand está sincronizado com o seu humor: se você rir, ele fica mais forte. Leve a batalha a sério, você não.",
+  "O dia amanhece com um presságio no ar: algo que você perdeu volta sozinho para o seu bolso. Confira os bolsos antes de sair — e não estranhe se encontrar algo que nunca foi seu.",
+  "No amor, uma coincidência se repete três vezes. Na terceira, não é coincidência: é convite. Aceite com cautela e repare se a sombra da pessoa combina com ela.",
+  "Alguém do passado volta com uma proposta estranha. Ouça tudo, aceite só metade — e desconfie se a pessoa souber coisas que você nunca contou.",
+  "Dia de guardar energia: as forças misteriosas da cidade rendem o dobro depois do pôr do sol. Evite decisões importantes antes do almoço.",
+  "Um objeto comum vai parecer importante demais. É porque é. Guarde no bolso e não mostre para ninguém até entender o porquê.",
+  "Sua presença está chamativa hoje: aliados se aproximam, rivais também. Escolha bem quem fica a menos de 2 metros de você.",
+  "O caminho mais curto está bloqueado por algo inexplicável. O desvio, por outro lado, guarda exatamente o que você procura.",
+  "No trabalho, uma frase dita sem pensar vai ser lembrada por todo mundo. Fale com o coração, mas escolha as palavras como quem desarma uma armadilha.",
+  "Dinheiro esquecido em lugar improvável tende a reaparecer hoje. Se o valor for maior do que você lembra, não gaste: pode ser de outra época.",
+  "Dia favorável para revelar um segredo guardado há tempos — mas só um. O resto continua sendo segredo, e a cidade agradece.",
+  "O humor comanda o dia: se você rir, as coisas estranhas ficam do seu lado. Leve os problemas a sério, você não.",
   "Evite espelhos, vidraças e superfícies que devolvem o olhar por tempo demais. Hoje, o reflexo pisca primeiro.",
 ];
 
-const STANDS_DO_DIA = [
-  "um Stand de curto alcance e paciência curta",
-  "um Stand que só aparece quando ninguém está olhando",
-  "um Stand com mania de poses impossíveis",
-  "um Stand silencioso que julga suas decisões",
-  "um Stand que imita o seu penteado",
-  "um Stand de suporte que cura com abraços constrangedores",
-  "um Stand que coleciona objetos brilhantes",
-  "um Stand que aparece atrasado, mas resolve tudo",
+const PRESSAGIOS_DO_DIA = [
+  "uma sombra que chega em casa antes do dono",
+  "um eco que responde antes da pergunta",
+  "um relógio que atrasa exatamente 7 minutos",
+  "uma porta que só aparece para quem não está procurando",
+  "um vento que sussurra o seu nome na esquina",
+  "uma moeda antiga que sempre cai do mesmo lado",
+  "um cachorro que encara o nada — e o nada encara de volta",
+  "uma luz acesa numa janela que ontem não existia",
 ];
 
 const CONSELHOS = [
   "Anote o nome de quem te ajudar hoje. Dívida de gratidão também é poder.",
   "Carregue o celular: uma ligação importante vem de um número desconhecido.",
   "Não aceite desafios de estranhos com chapéu chamativo.",
-  "Coma bem antes de sair. Stand nenhum luta de barriga vazia.",
+  "Coma bem antes de sair. Presságio nenhum se cumpre de barriga vazia.",
   "Se ouvir música vinda de lugar nenhum, siga o ritmo — mas de longe.",
   "Guarde uma foto do céu de hoje. Amanhã ele pode estar diferente.",
   "Confie em quem lembra do seu aniversário sem olhar o celular.",
@@ -157,7 +167,7 @@ export function horoscopoDoDia(signoId, date = new Date()) {
   return {
     signo,
     previsao: escolhe(rng, PREVISÕES),
-    stand: escolhe(rng, STANDS_DO_DIA),
+    pressagio: escolhe(rng, PRESSAGIOS_DO_DIA),
     conselho: escolhe(rng, CONSELHOS),
     numero: 1 + Math.floor(rng() * 99),
     energia: 1 + Math.floor(rng() * 5),
@@ -285,7 +295,7 @@ export function renderGazeta(date = new Date()) {
 
 export function renderHoroscopo(signoId, date = new Date()) {
   const h = horoscopoDoDia(signoId, date) || horoscopoDoDia("aries", date);
-  return `<div class="ph-page ph-extra"><h4>🔮 Horóscopo do Stand</h4>
+  return `<div class="ph-page ph-extra"><h4>🔮 Horóscopo Bizarro</h4>
     <div class="ph-signos">${SIGNOS.map(
       (s) =>
         `<button type="button" class="ph-signo${s.id === h.signo.id ? " is-on" : ""}" data-signo="${s.id}" aria-pressed="${s.id === h.signo.id}"><span>${s.ico}</span><small>${escapeHTML(s.nome)}</small></button>`,
@@ -293,7 +303,7 @@ export function renderHoroscopo(signoId, date = new Date()) {
     <div class="ph-extra-card">
       <h5>${h.signo.ico} ${escapeHTML(h.signo.nome)} <small>${escapeHTML(h.signo.datas)}</small></h5>
       <p>${escapeHTML(h.previsao)}</p>
-      <p><b>Stand do dia:</b> ${escapeHTML(h.stand)}.</p>
+      <p><b>Presságio do dia:</b> ${escapeHTML(h.pressagio)}.</p>
       <p><b>Conselho:</b> ${escapeHTML(h.conselho)}</p>
       <div class="ph-extra-nums"><span>Número <b>${h.numero}</b></span><span>Energia <b>${"★".repeat(h.energia)}${"☆".repeat(5 - h.energia)}</b></span></div>
     </div></div>`;

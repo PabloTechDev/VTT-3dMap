@@ -74,6 +74,20 @@
  * (`limitToLast(50)`); a agregação vive no celular
  * (`aggregateFeed`). Nenhum passo no console do Firebase.
  *
+ * PR 38 — publicações do mestre no InstaGrão, sem nó novo: o
+ * mestre publica no PRÓPRIO `chats/feed_{uidDoMestre}` com
+ * `authorName` (persona: NPC/personagem qualquer) no registro,
+ * pelo painel ("InstaGrão do mestre", `renderGmFeed`). O
+ * jogador aprende o uid do mestre em `meta/master` ao entrar
+ * (`cloud.masterUid`) e escuta também esse nó; a agregação só
+ * aceita `authorName` quando o dono do nó é esse mestre —
+ * jogador não forja persona no próprio nó. Excluir apaga o
+ * registro do nó do mestre e o `child_removed` tira o post da
+ * tela dos jogadores (curtidas/comentários órfãos são só
+ * ignorados na agregação). Imagem: upload do aparelho do
+ * mestre, comprimida no padrão do feed (520px q0.6, teto
+ * 600 mil) reusando o `compressImageDataURL` do celular.
+ *
  * PR 35 — chamadas consistentes nos dois sentidos: quem
  * recebe toca com vibração e o ringtone é liberado no primeiro
  * gesto da página (autoplay), segunda ligação simultânea
@@ -133,6 +147,24 @@
  * TUDO de `phone.data` (antes só gallery/notes/contacts:
  * campo novo era apagado no save online).
  *
+ * PR 38 — chamadas nos dois sentidos após solicitação→aceite:
+ * quem aceita grava o contato local `accepted` na hora; quem
+ * solicitou nasce `pending` e dependia só do listener
+ * `requests/{peer}/{me}` para virar `accepted`. Se quem
+ * aceitou ligava antes de o aceite chegar ao aparelho de
+ * quem pediu (notificação em trânsito, aba suspensa, save
+ * antigo `pending`), `onIncomingCall` recusava na hora pelo
+ * status local velho — a chamada tocava uma fração de
+ * segundo e encerrava, só nesse sentido. Agora o status é
+ * reconciliado a partir de `requests` (os dois sentidos) ao
+ * entrar na sala, ao ligar e ao receber, reparando o contato
+ * local sem apagar nome/agenda; desconhecido/recusado/
+ * ocupado/celular morto/NPC continuam recusando, chamada
+ * cancelada durante a verificação não toca depois, e erro
+ * de escrita ao iniciar a chamada (ou ao gravar o aceite)
+ * aparece para o usuário com o erro real. Nenhum nó novo:
+ * só leituras/escritas que as regras atuais já liberam.
+ *
  * PR 37 — administração dos celulares pelo mestre (NPCs por
  * mensagem), também sem nó novo e sem passo no console para
  * o fluxo principal: o NPC tem uid derivado
@@ -176,6 +208,8 @@ export const CLOUD_THROTTLE_BATTERY_MS = 150;
 export const CALL_RING_TIMEOUT_MS = 45000;
 /** Tempo mostrando "Celular ocupado." antes de limpar a tela (PR 35). */
 export const CALL_BUSY_CLEAR_MS = 2500;
+/** Teto da verificação de aceite em `requests` ao ligar/receber (PR 38). */
+export const CALL_RECONCILE_TIMEOUT_MS = 8000;
 
 /** Mensagens de erro de login (verbatim, seção 12e). */
 export const AUTH_ERR = {
@@ -396,6 +430,10 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     uid: null,
     room: null,
     master: false,
+    // PR 38: uid do mestre da sala (`meta/master`); o jogador
+    // escuta o `chats/feed_{masterUid}` e só aceita persona
+    // (`authorName`) vinda desse nó. No mestre, é o próprio uid.
+    masterUid: "",
     name: "",
     number: "",
     images: {},
@@ -493,6 +531,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloudStop();
     cloud.room = null;
     cloud.master = false;
+    cloud.masterUid = "";
     cloud.stateBlocked = false;
     cloud.blockedAt = 0;
     cloud.restoredFromCloud = false;
@@ -502,6 +541,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloudSetUser(null);
     renderOnlineUI();
     renderGmPhones();
+    renderGmFeed(true);
   }
 
   /** Formulário de login (e-mail/senha, criar conta, Google, esqueci a senha). Usado no mestre e na tela dos jogadores. */
@@ -562,6 +602,11 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloud.unsubs.push(() => ref.off(ev, fn));
   }
   function cloudStop() {
+    // PR 38: verificação de chamada recebida e início de
+    // chamada aguardando reconciliação morrem com a sessão —
+    // nada toca/inicia depois de sair da sala ou trocar de conta.
+    incomingCheck = null;
+    callStartSeq++;
     cloud.unsubs.forEach((f) => {
       try { f(); } catch (_) {}
     });
@@ -574,6 +619,11 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloud.feedRefs = {};
     cloud.feedByUid = {};
     cloud.feedPlayersOn = false;
+    // PR 38: rascunho do painel do InstaGrão zera junto (o
+    // post publicado vive no Firebase, não aqui).
+    gmFeedUi.img = "";
+    gmFeedUi.error = "";
+    gmFeedUi.notice = "";
     // PR 37: listeners de NPC vivem em chatRefs (limpos
     // acima); o estado da administração zera junto.
     cloud.npcAdmin = {};
@@ -800,6 +850,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
   function cloudStartMaster(code) {
     cloud.room = code;
     cloud.master = true;
+    cloud.masterUid = cloud.uid || "";
     cloudIndexRoom(code, { role: "master" });
     try { cloudStorage.setItem(ROOM_KEY, code); } catch (_) {}
     cloudListen(rref("players"), "value", (snap) => {
@@ -817,6 +868,17 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     });
     // PR 37: registro dos NPCs administrados (inbox do mestre).
     cloudListen(rref(`inbox/${cloud.uid}/npcAdmin`), "value", (snap) => onNpcAdmin(snap.val() || {}));
+    // PR 38: o mestre também escuta o feed (o próprio nó e o
+    // dos jogadores) para o painel listar suas publicações
+    // com curtidas/comentários e refletir exclusões. É
+    // cosmético perto de transmitir a campanha: uma falha
+    // aqui nunca pode impedir o broadcast abaixo.
+    try {
+      cloudListenFeed();
+      renderGmFeed(true);
+    } catch (err) {
+      warn("feed do mestre:", err);
+    }
     // PR 33: se restaurou da nuvem, os retratos já estão em
     // rooms/{code}/images e o imgSig da restauração evita
     // reenviá-los; sala nova zera para forçar o envio.
@@ -835,6 +897,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     try { await cloud.db.ref(`rooms/${code}`).remove(); } catch (err) { warn(err); }
     cloud.room = null;
     cloud.master = false;
+    cloud.masterUid = "";
     cloud.stateBlocked = false;
     cloud.blockedAt = 0;
     cloud.restoredFromCloud = false;
@@ -844,6 +907,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     try { cloud.db.ref(`userRooms/${cloud.uid}/${code}`).remove().catch(() => {}); } catch (_) {}
     renderOnlineUI();
     renderGmPhones();
+    renderGmFeed(true);
   }
 
   function cloudSend(msg) {
@@ -1339,8 +1403,74 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       if (a && a.blur) a.blur();
       renderGmPhones();
     };
+    // PR 38: formulário/lista do "InstaGrão do mestre".
+    const gf = getEl("gm-feed");
+    if (gf) {
+      gf.addEventListener("input", (e) => {
+        if (e.target.matches("[data-gm-feed-name]")) gmFeedUi.name = e.target.value;
+        else if (e.target.matches("[data-gm-feed-text]")) gmFeedUi.text = e.target.value;
+      });
+      gf.addEventListener("change", (e) => {
+        if (!e.target.matches("[data-gm-feed-file]")) return;
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        gmFeedUi.busy = true;
+        gmFeedUi.error = "";
+        gmFeedUi.notice = "";
+        renderGmFeed(true);
+        gmFeedPrepareImage(file).then((r) => {
+          gmFeedUi.busy = false;
+          if (r.ok) gmFeedUi.img = r.img;
+          else gmFeedUi.error = r.error;
+          renderGmFeed(true);
+        });
+      });
+      gf.addEventListener("submit", (e) => {
+        if (!(e.target.dataset && e.target.dataset.gmFeedForm !== undefined)) return;
+        e.preventDefault();
+        if (gmFeedUi.busy) return;
+        gmFeedUi.busy = true;
+        gmFeedPublish({ authorName: gmFeedUi.name, text: gmFeedUi.text, img: gmFeedUi.img }).then((r) => {
+          gmFeedUi.busy = false;
+          if (r.ok) {
+            gmFeedUi.text = "";
+            gmFeedUi.img = "";
+            gmFeedUi.error = "";
+            gmFeedUi.notice = "Publicado no InstaGrão dos jogadores.";
+          } else {
+            gmFeedUi.error = r.error;
+            gmFeedUi.notice = "";
+          }
+          renderGmFeed(true);
+        });
+      });
+      gf.addEventListener("click", (e) => {
+        if (e.target.closest("[data-gm-feed-img-clear]")) {
+          gmFeedUi.img = "";
+          renderGmFeed(true);
+          return;
+        }
+        const del = e.target.closest("[data-gm-feed-del]");
+        if (!del) return;
+        const key = del.dataset.gmFeedDel;
+        const post = gmFeedPosts().find((p) => p.key === key);
+        openConfirm({
+          title: "Excluir publicação?",
+          message: `O post de "${post ? post.authorName : ""}" sai do InstaGrão de todos os jogadores.`,
+          confirmText: "Excluir",
+          onConfirm: async () => {
+            const r = await gmFeedDelete(key);
+            if (!r.ok) {
+              gmFeedUi.error = r.error;
+              renderGmFeed(true);
+            }
+          },
+        });
+      });
+    }
     renderOnlineUI();
     renderGmPhones();
+    renderGmFeed(true);
     if (cloudOk)
       cloudSetup()
         .then(() => {
@@ -1365,6 +1495,9 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     if (!meta.exists()) throw new Error("Sala não encontrada.");
     cloud.room = code;
     cloud.master = false;
+    // PR 38: quem é o mestre (meta/master) — o feed escuta o
+    // nó dele e só de lá aceita persona (`authorName`).
+    cloud.masterUid = (meta.val() && meta.val().master) || "";
     cloud.name = name;
     // número fictício único (reaproveitado se o jogador voltar)
     const me = await rref(`players/${cloud.uid}`).once("value");
@@ -1439,6 +1572,18 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       if (phoneApplyHealth) phoneApplyHealth();
     });
     cloudListen(rref(`inbox/${cloud.uid}/call`), "value", (snap) => onIncomingCall(snap.val()));
+    // PR 38: status local pode estar velho (save `pending` com
+    // aceite já gravado, aceite regravável de quem aceitou
+    // offline etc.) — reconcilia a partir de `requests` antes
+    // de a pessoa tentar ligar ou receber. Falha aqui não
+    // impede a entrada: ligar/receber reconciliam de novo.
+    // Sem bloquear a entrada (rede lenta não segura a tela):
+    // enquanto reconcilia, chamada recebida de desconhecido
+    // também verifica em vez de recusar na hora.
+    joinReconciling = true;
+    reconcileContactsOnJoin()
+      .catch((e) => warn("reconciliar contatos na entrada:", e))
+      .finally(() => { joinReconciling = false; });
     const phoneRender = phoneFn("phoneRender");
     if (phoneRender) phoneRender();
     phoneMigrateContacts();
@@ -1509,15 +1654,181 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     await ref.set({ status: "pending", number: cloud.number, t: Date.now() });
     return "pending";
   }
+  // ---------- PR 38: reconciliação de status a partir de `requests` ----------
+  // O contato local de quem solicitou é eventualmente
+  // consistente (nasce `pending`, vira `accepted` quando o
+  // listener entrega o aceite). Ligar/receber NÃO pode
+  // depender só dele: a fonte da verdade é o registro em
+  // `requests` — `requests/{peer}/{me}` (eu pedi, peer
+  // aceitou/recusou) e `requests/{me}/{peer}` (peer pediu, eu
+  // aceitei/recusei). Aceite em qualquer sentido vale; contato
+  // local `accepted` sem registro (contato antigo) continua
+  // valendo e, se o pedido que recebi ainda está `pending` no
+  // servidor (a gravação do meu aceite falhou), ele é
+  // regravado. Reparar nunca apaga nome/agenda/dados: só o
+  // `status` muda (contato ausente com aceite comprovado é
+  // recriado com o número do registro).
+  let incomingCheck = null; // {id, from} verificando aceite antes de tocar
+  let callStartSeq = 0; // invalida início de chamada cancelado na verificação
+  let joinReconciling = false;
+
+  function withReconcileTimeout(promise) {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        const t = setTimeoutFn(
+          () => reject(new Error("tempo esgotado ao verificar o contato no Firebase")),
+          CALL_RECONCILE_TIMEOUT_MS,
+        );
+        // Não segura o processo/aba se a leitura voltar antes.
+        if (t && typeof t.unref === "function") t.unref();
+      }),
+    ]);
+  }
+  /** Repara (ou recria) o contato local; devolve [número, contato] ou null. */
+  function repairContact(peerUid, status, fallback = {}) {
+    const ph = phoneObj();
+    const p = getPhone();
+    if (!ph || !p) return null;
+    if (!ph.data.contacts || typeof ph.data.contacts !== "object") ph.data.contacts = {};
+    let entry = p.contactByUid(peerUid);
+    if (entry) {
+      const [digits, c] = entry;
+      // Nunca rebaixa um contato já aceito por registro velho.
+      if (c.status !== status && !(p.contactStatus(c) === "accepted" && status !== "accepted")) {
+        c.status = status;
+        const phoneSave = phoneFn("phoneSave");
+        if (phoneSave) phoneSave();
+        if (ph.open) {
+          const phoneRender = phoneFn("phoneRender");
+          if (phoneRender) phoneRender();
+        }
+      }
+      return [digits, c];
+    }
+    const digits = String(fallback.number || "").replace(/\D/g, "");
+    if (status !== "accepted" || !digits || ph.data.contacts[digits]) return null;
+    const name = String(fallback.name || "").trim() || fmtNumber(digits);
+    ph.data.contacts[digits] = { name: name.slice(0, 30), uid: peerUid, status: "accepted" };
+    const phoneSave = phoneFn("phoneSave");
+    if (phoneSave) phoneSave();
+    cloudListenChat(digits, peerUid);
+    if (ph.open) {
+      const phoneRender = phoneFn("phoneRender");
+      if (phoneRender) phoneRender();
+    }
+    return [digits, ph.data.contacts[digits]];
+  }
+  /**
+   * Lê os dois sentidos de `requests` para o par e repara o
+   * contato local. Devolve `{status, contact, error}` com
+   * status `accepted|declined|pending|null` (null = sem
+   * registro/sem prova, ou erro de leitura em `error`).
+   */
+  async function reconcileContact(peerUid, fallback = {}) {
+    const ph = phoneObj();
+    const p = getPhone();
+    if (!cloud.room || !cloud.uid || !peerUid || peerUid === cloud.uid)
+      return { status: null, contact: null, error: null };
+    const room = cloud.room;
+    const me = cloud.uid;
+    const known = p ? p.contactByUid(peerUid) : null;
+    const localStatus = known ? p.contactStatus(known[1]) : null;
+    let outgoing = null; // requests/{peer}/{me}: eu pedi
+    let incoming = null; // requests/{me}/{peer}: peer pediu
+    try {
+      const [outSnap, inSnap] = await withReconcileTimeout(
+        Promise.all([
+          rref(`requests/${peerUid}/${me}`).once("value"),
+          rref(`requests/${me}/${peerUid}`).once("value"),
+        ]),
+      );
+      outgoing = outSnap.exists() ? outSnap.val() : null;
+      incoming = inSnap.exists() ? inSnap.val() : null;
+    } catch (err) {
+      warn("reconciliar contato:", err);
+      return { status: null, contact: known, error: err };
+    }
+    if (cloud.room !== room || cloud.uid !== me)
+      return { status: null, contact: null, error: null }; // trocou de sala/conta no meio
+    const number = (incoming && incoming.number) || fallback.number || (known && known[0]) || "";
+    const recordAccepted =
+      (outgoing && outgoing.status === "accepted") || (incoming && incoming.status === "accepted");
+    if (recordAccepted || localStatus === "accepted") {
+      // Meu aceite local com pedido ainda `pending` no
+      // servidor = a gravação do aceite falhou um dia:
+      // regrava (só eu, o $to, posso — as regras liberam).
+      if (incoming && incoming.status === "pending" && localStatus === "accepted")
+        rref(`requests/${me}/${peerUid}`)
+          .update({ status: "accepted" })
+          .catch((e) => warn("requests (regravar aceite):", e));
+      const contact = repairContact(peerUid, "accepted", { number, name: fallback.name });
+      return { status: "accepted", contact: contact || known, error: null };
+    }
+    const recordDeclined =
+      (outgoing && outgoing.status === "declined") || (incoming && incoming.status === "declined");
+    if (recordDeclined) {
+      const contact = repairContact(peerUid, "declined", { number });
+      return { status: "declined", contact: contact || known, error: null };
+    }
+    if (outgoing || incoming) return { status: "pending", contact: known, error: null };
+    return { status: null, contact: known, error: null };
+  }
+  /**
+   * Ao entrar na sala: repara contatos a partir de `requests`
+   * sem depender da entrega dos listeners — save antigo
+   * `pending` com aceite gravado, contato apagado com aceite
+   * nos dois sentidos e aceite meu que não gravou. Lê o nó
+   * `requests` uma vez (sala de RPG, leitura já liberada para
+   * autenticados) e reconcilia cada par relevante.
+   */
+  async function reconcileContactsOnJoin() {
+    const ph = phoneObj();
+    if (!ph || !cloud.room || !cloud.uid) return;
+    let all = {};
+    try {
+      const snap = await withReconcileTimeout(rref("requests").once("value"));
+      all = (snap.exists() && snap.val()) || {};
+    } catch (err) {
+      warn("reconciliar contatos na entrada:", err);
+      return;
+    }
+    const peers = new Set();
+    for (const [peerUid, r] of Object.entries(all[cloud.uid] || {}))
+      if (r && (r.status === "accepted" || r.status === "pending")) peers.add(peerUid);
+    for (const [peerUid, byFrom] of Object.entries(all))
+      if (byFrom && byFrom[cloud.uid] && byFrom[cloud.uid].status === "accepted") peers.add(peerUid);
+    const p = getPhone();
+    for (const [, c] of Object.entries(ph.data.contacts || {}))
+      if (c && c.uid && p && p.contactStatus(c) !== "accepted") peers.add(c.uid);
+    await Promise.all(
+      [...peers].map((peerUid) => {
+        const incoming = (all[cloud.uid] || {})[peerUid];
+        return reconcileContact(peerUid, { number: incoming && incoming.number });
+      }),
+    );
+  }
   /** Quem pediu fica sabendo quando o outro aceita ou recusa. */
   function cloudWatchRequest(digits, uid) {
-    const key = `req:${uid}`;
+    // PR 38: a chave inclui sala e conta — watcher de outra
+    // sessão na mesma aba não bloqueia nem contamina esta.
+    const room = cloud.room;
+    const me = cloud.uid;
+    const key = `req:${room}:${me}:${uid}`;
     if (cloud.chatRefs[key]) return;
-    const ref = rref(`requests/${uid}/${cloud.uid}`);
+    const ref = rref(`requests/${uid}/${me}`);
     const fn = (snap) => {
+      if (cloud.room !== room || cloud.uid !== me) {
+        ref.off("value", fn);
+        delete cloud.chatRefs[key];
+        return;
+      }
       const v = snap.val();
       const ph = phoneObj();
-      const c = ph && ph.data.contacts[digits];
+      const p = getPhone();
+      const entry = (ph && ph.data.contacts[digits] && [digits, ph.data.contacts[digits]]) ||
+        (p ? p.contactByUid(uid) : null);
+      const c = entry && entry[1];
       if (!v || !c || !v.status || c.status === v.status) return;
       const was = c.status;
       c.status = v.status;
@@ -1542,9 +1853,21 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     if (ph) ph.requests = map;
     let fresh = false;
     for (const [uid, r] of Object.entries(map)) {
-      if (!r || !r.number || r.status !== "pending") continue;
+      if (!r || !r.number) continue;
       const n = String(r.number);
       const mine = ph && ph.data.contacts[n];
+      // PR 38: aceite/recusa já gravados reparam o contato
+      // local na hora (save velho, contato ausente), sem
+      // esperar watcher nem reentrada.
+      if (r.status === "accepted") {
+        repairContact(uid, "accepted", { number: n });
+        continue;
+      }
+      if (r.status === "declined") {
+        if (mine && mine.uid === uid) repairContact(uid, "declined", { number: n });
+        continue;
+      }
+      if (r.status !== "pending") continue;
       if (mine && mine.uid === uid && mine.status !== "declined") {
         phoneAcceptRequest(uid, ""); // os dois se adicionaram: aceita sozinho
         continue;
@@ -1567,14 +1890,29 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
   // `onRequestDeclined` — ver o cabeçalho).
   function onRequestAccepted(uid) {
     const ph = phoneObj();
+    const p = getPhone();
     const r = ph && ph.requests[uid];
-    if (!r) return;
-    const n = String(r.number);
-    cloudListenChat(n, uid);
-    rref(`requests/${cloud.uid}/${uid}`).update({ status: "accepted" }).catch((e) => warn("requests:", e));
+    const known = p ? p.contactByUid(uid) : null;
+    const n = String((r && r.number) || (known && known[0]) || "");
+    if (n) cloudListenChat(n, uid);
+    // PR 38: se o aceite não gravar, quem aceitou fica sabendo
+    // com o erro real — antes era só `warn` e o outro lado
+    // ficava `pending` para sempre (e era recusado ao ligar).
+    // Na reentrada, `reconcileContactsOnJoin` regrava sozinho.
+    rref(`requests/${cloud.uid}/${uid}`)
+      .update({ status: "accepted" })
+      .catch((e) => {
+        warn("requests:", e);
+        notify(`Não foi possível gravar o aceite do contato: ${(e && e.message) || e}`, "warn");
+      });
   }
   function onRequestDeclined(uid) {
-    rref(`requests/${cloud.uid}/${uid}`).update({ status: "declined" }).catch((e) => warn("requests:", e));
+    rref(`requests/${cloud.uid}/${uid}`)
+      .update({ status: "declined" })
+      .catch((e) => {
+        warn("requests:", e);
+        notify(`Não foi possível gravar a recusa do contato: ${(e && e.message) || e}`, "warn");
+      });
   }
   function phoneAcceptRequest(uid, name) {
     const p = getPhone();
@@ -1847,11 +2185,27 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
         if (!entry || typeof entry !== "object") return;
         cloud.feedByUid[uid][snap.key] = entry;
         renderFeedSoon();
+        // PR 38: painel do mestre acompanha (contagens/lista).
+        if (cloud.master) cloudThrottle("gm-feed-render", 150, () => renderGmFeed());
+      };
+      // PR 38: post excluído pelo mestre some da tela de quem
+      // está com o feed aberto (e da lista do painel).
+      const gone = (snap) => {
+        if (cloud.feedByUid[uid]) delete cloud.feedByUid[uid][snap.key];
+        renderFeedSoon();
+        if (cloud.master) cloudThrottle("gm-feed-render", 150, () => renderGmFeed());
       };
       ref.on("child_added", fn);
-      cloud.feedRefs[uid] = () => ref.off("child_added", fn);
+      ref.on("child_removed", gone);
+      cloud.feedRefs[uid] = () => {
+        ref.off("child_added", fn);
+        ref.off("child_removed", gone);
+      };
     };
     ensure(cloud.uid);
+    // PR 38: posts de persona do mestre vivem no nó dele —
+    // jogador escuta esse nó além dos jogadores da sala.
+    ensure(cloud.masterUid);
     for (const uid of Object.keys(cloud.players || {})) ensure(uid);
     if (cloud.feedPlayersOn) return;
     cloud.feedPlayersOn = true;
@@ -1884,6 +2238,199 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     const clean = String(text || "").trim().slice(0, 200);
     if (typeof postId !== "string" || !postId.includes("/") || !clean) return null;
     return cloudFeedPush({ kind: "comment", post: postId.slice(0, 160), text: clean });
+  }
+
+  // ---------- PR 38: publicações do mestre no InstaGrão ----------
+  // O mestre publica como qualquer NPC/personagem pelo painel:
+  // nome de quem publicou (`authorName`), legenda e imagem do
+  // próprio aparelho, no PRÓPRIO `chats/feed_{uid}` (regra
+  // atual, sem nó novo). Jogadores escutam esse nó via
+  // `meta/master` e a agregação só aceita a persona de lá.
+  const GM_FEED_AUTHOR_MAX = 40;
+  const GM_FEED_TEXT_MAX = 500;
+  const GM_FEED_IMG_MAX = 600000;
+  // Estado só da interface do mestre (não persiste): rascunho,
+  // imagem preparada, erro/aviso do formulário.
+  const gmFeedUi = { name: "", text: "", img: "", error: "", notice: "", busy: false };
+  const gmFeedName = (raw) =>
+    String(raw || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, GM_FEED_AUTHOR_MAX);
+
+  /**
+   * Publica como persona. Devolve `{ ok, key }` ou
+   * `{ ok:false, error }` com o erro real para o painel
+   * mostrar — validação nunca descarta em silêncio.
+   */
+  async function gmFeedPublish({ authorName = "", text = "", img = "" } = {}) {
+    const fail = (error) => ({ ok: false, error });
+    if (!cloud.room || !cloud.master || !cloud.uid)
+      return fail("Crie uma sala online para publicar no InstaGrão dos jogadores.");
+    const name = gmFeedName(authorName);
+    if (!name) return fail("Dê um nome a quem está publicando (NPC ou personagem).");
+    const clean = String(text || "").trim().slice(0, GM_FEED_TEXT_MAX);
+    const image = typeof img === "string" ? img : "";
+    if (image && !(image.startsWith("data:image/") && image.length <= GM_FEED_IMG_MAX))
+      return fail("Essa imagem não pôde ser postada (inválida ou grande demais).");
+    if (!clean && !image) return fail("Escreva uma legenda ou escolha uma imagem para publicar.");
+    const entry = { kind: "post", authorName: name, text: clean };
+    if (image) entry.img = image;
+    try {
+      const ref = cloudFeedPush(entry);
+      if (!ref) return fail("Sem conexão com a sala.");
+      await ref; // push do Firebase é thenable: permissão negada vira erro aqui
+      return { ok: true, key: ref.key };
+    } catch (err) {
+      warn("gm feed publish:", err);
+      return fail(`Não consegui publicar: ${err && err.message ? err.message : "erro no Firebase."}`);
+    }
+  }
+
+  /**
+   * Prepara a imagem enviada pelo mestre: lê o arquivo do
+   * aparelho e comprime no padrão do feed (520px q0.6, teto
+   * de 600 mil), reusando o compressor do celular. Erro real
+   * devolvido para a interface, como na importação da galeria.
+   */
+  async function gmFeedPrepareImage(file) {
+    const fail = (error) => ({ ok: false, error });
+    if (!file) return fail("Escolha uma imagem.");
+    try {
+      if (file.type && !String(file.type).startsWith("image/"))
+        return fail("Esse arquivo não é uma imagem.");
+      if (file.size && file.size > 20 * 1024 * 1024)
+        return fail("Essa imagem é grande demais (máx. 20 MB).");
+      const Reader =
+        hooks.FileReader || (win && win.FileReader) ||
+        (typeof FileReader !== "undefined" ? FileReader : null);
+      if (!Reader) return fail("Este navegador não conseguiu ler o arquivo.");
+      const raw = await new Promise((resolve, reject) => {
+        const reader = new Reader();
+        reader.onerror = () => reject(new Error("Falha ao ler o arquivo da imagem."));
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.readAsDataURL(file);
+      });
+      if (!raw.startsWith("data:image/")) return fail("Esse arquivo não é uma imagem.");
+      const compress = phoneFn("compressImageDataURL");
+      if (!compress) return fail("Este navegador não conseguiu processar a imagem.");
+      const img = await compress(raw, 520, 0.6);
+      if (!(typeof img === "string" && img.startsWith("data:image/") && img.length <= GM_FEED_IMG_MAX))
+        return fail("Essa imagem ficou grande demais para o post. Tente outra.");
+      return { ok: true, img };
+    } catch (err) {
+      warn("gm feed imagem:", err);
+      return fail(err && err.message ? err.message : "Não consegui preparar essa imagem.");
+    }
+  }
+
+  /** Publicações de persona do mestre (mais novas primeiro), com contagens. */
+  function gmFeedPosts() {
+    const mine = (cloud.uid && cloud.feedByUid[cloud.uid]) || {};
+    const counts = new Map(); // postId -> { likes: Map(uid->{on,t}), comments }
+    for (const [uid, entries] of Object.entries(cloud.feedByUid || {})) {
+      for (const e of Object.values(entries || {})) {
+        if (!e || typeof e !== "object" || typeof e.post !== "string") continue;
+        if (!counts.has(e.post)) counts.set(e.post, { likes: new Map(), comments: 0 });
+        const c = counts.get(e.post);
+        if (e.kind === "like" && typeof e.on === "boolean") {
+          const prev = c.likes.get(uid);
+          if (!prev || e.t >= prev.t) c.likes.set(uid, { on: e.on, t: e.t });
+        } else if (e.kind === "comment") c.comments += 1;
+      }
+    }
+    return Object.entries(mine)
+      .filter(([, e]) => e && e.kind === "post" && typeof e.authorName === "string" && e.authorName.trim())
+      .map(([key, e]) => {
+        const c = counts.get(`${cloud.uid}/${key}`) || { likes: new Map(), comments: 0 };
+        const post = {
+          key,
+          authorName: gmFeedName(e.authorName),
+          text: String(e.text || "").slice(0, GM_FEED_TEXT_MAX),
+          t: typeof e.t === "number" ? e.t : 0,
+          likes: [...c.likes.values()].filter((l) => l.on).length,
+          comments: c.comments,
+        };
+        if (typeof e.img === "string" && e.img.startsWith("data:image/") && e.img.length <= GM_FEED_IMG_MAX)
+          post.img = e.img;
+        return post;
+      })
+      .sort((a, b) => b.t - a.t);
+  }
+
+  /**
+   * Exclui uma publicação do mestre: apaga o registro do
+   * próprio nó; o `child_removed` tira o post da tela dos
+   * jogadores. Curtidas/comentários órfãos ficam nos nós dos
+   * jogadores e são ignorados na agregação.
+   */
+  async function gmFeedDelete(key) {
+    const fail = (error) => ({ ok: false, error });
+    if (!cloud.room || !cloud.master || !cloud.uid)
+      return fail("Crie uma sala online para administrar as publicações.");
+    if (typeof key !== "string" || !/^[A-Za-z0-9_-]+$/.test(key))
+      return fail("Publicação inválida.");
+    try {
+      await rref(`chats/feed_${cloud.uid}/${key}`).remove();
+    } catch (err) {
+      warn("gm feed delete:", err);
+      return fail(`Não consegui excluir: ${err && err.message ? err.message : "erro no Firebase."}`);
+    }
+    if (cloud.feedByUid[cloud.uid]) delete cloud.feedByUid[cloud.uid][key];
+    renderGmFeed(true);
+    return { ok: true };
+  }
+
+  const gmFeedTime = (t) => {
+    try {
+      return new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    } catch (_) {
+      return "";
+    }
+  };
+
+  /** Seção "InstaGrão do mestre" do painel. `force` ignora a guarda de digitação. */
+  function renderGmFeed(force = false) {
+    const box = getEl("gm-feed");
+    if (!box) return;
+    if (!cloud.room || !cloud.master) {
+      box.innerHTML = '<p class="hint" style="margin:0">Crie uma sala online para publicar no InstaGrão dos jogadores como qualquer NPC ou personagem.</p>';
+      return;
+    }
+    // Não refaz o formulário enquanto o mestre digita (o
+    // rascunho guarda o texto; render forçado pós-ação passa).
+    const ae = activeEl();
+    if (!force && ae && typeof box.contains === "function" && box.contains(ae) &&
+        (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) return;
+    const posts = gmFeedPosts();
+    const rows = posts
+      .map((p) => `<div class="gm-feed-post">
+          ${p.img ? `<img class="gm-feed-thumb" src="${p.img}" alt="Imagem do post de ${escapeHTML(p.authorName)}" />` : ""}
+          <div class="gm-feed-post-body">
+            <div class="gm-feed-post-head"><b>${escapeHTML(p.authorName)}</b><small>${escapeHTML(gmFeedTime(p.t))} · ❤️ ${p.likes} · 💬 ${p.comments}</small></div>
+            ${p.text ? `<p class="gm-feed-post-text">${escapeHTML(p.text)}</p>` : ""}
+          </div>
+          <button class="btn btn-sm btn-danger gm-feed-btn" type="button" data-gm-feed-del="${escapeHTML(p.key)}">Excluir</button>
+        </div>`)
+      .join("");
+    box.innerHTML = `<form class="gm-feed-form" data-gm-feed-form autocomplete="off">
+        <label class="gm-feed-label">Quem está publicando
+          <input type="text" maxlength="${GM_FEED_AUTHOR_MAX}" placeholder="Nome do NPC ou personagem" data-gm-feed-name value="${escapeHTML(gmFeedUi.name)}" autocomplete="off" />
+        </label>
+        <label class="gm-feed-label">Legenda
+          <textarea maxlength="${GM_FEED_TEXT_MAX}" rows="3" placeholder="O que essa persona postou?" data-gm-feed-text>${escapeHTML(gmFeedUi.text)}</textarea>
+        </label>
+        ${gmFeedUi.img ? `<img class="gm-feed-preview" src="${gmFeedUi.img}" alt="Imagem escolhida para o post" />
+        <button class="btn btn-sm gm-feed-btn" type="button" data-gm-feed-img-clear>Remover imagem</button>` : ""}
+        <label class="gm-feed-label">Imagem do seu aparelho (opcional)
+          <input type="file" accept="image/*" data-gm-feed-file />
+        </label>
+        ${gmFeedUi.error ? `<p class="gm-feed-err" role="alert">${escapeHTML(gmFeedUi.error)}</p>` : ""}
+        ${gmFeedUi.notice ? `<p class="gm-feed-ok" role="status">${escapeHTML(gmFeedUi.notice)}</p>` : ""}
+        <button class="btn btn-sm btn-block btn-primary gm-feed-btn" type="submit" ${gmFeedUi.busy ? "disabled" : ""}>Publicar no InstaGrão</button>
+        <p class="hint" style="margin:0">Aparece no InstaGrão de todos os jogadores, com curtidas e comentários. Publique como qualquer NPC ou personagem, sem alterar código.</p>
+      </form>
+      <div class="gm-feed-list">
+        <div class="gm-feed-title">Suas publicações</div>
+        ${rows || '<p class="hint" style="margin:0">Nenhuma publicação ainda.</p>'}
+      </div>`;
   }
 
   // ---------- ligações (sinalização no Firebase, voz por WebRTC) ----------
@@ -2017,6 +2564,10 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     callWatch = () => ref.off("value", fn);
   }
   function callFinish(write) {
+    // PR 38: desligar/cancelar também invalida um início de
+    // chamada ainda verificando o aceite — ele não inicia
+    // depois que a pessoa desistiu.
+    callStartSeq++;
     const ph = phoneObj();
     const c = ph && ph.call;
     clearCallTimeout();
@@ -2030,13 +2581,76 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     const callClear = phoneFn("callClear");
     if (callClear) callClear();
   }
-  function cloudCallStart(peerUid, name) {
+  /** Mostra a chamada recebida (toca) — caminho comum do aceite local e do reconciliado. */
+  function ringIncoming(v, name) {
+    const ph = phoneObj();
+    if (!ph) return;
+    ph.call = { id: v.id, role: "callee", peer: v.from, name: name || v.fromName || "Número desconhecido", status: "ringing" };
+    watchCall(v.id);
+    const ringStart = phoneFn("ringStart");
+    if (ringStart) ringStart({ vibrate: true });
+    const callShow = phoneFn("callShow");
+    if (callShow) callShow();
+    armCallTimeout(v.id);
+  }
+  function rejectIncoming(v, status) {
+    rref(`calls/${v.id}/status`).set(status).catch(() => {});
+    rref(`inbox/${cloud.uid}/call`).remove().catch(() => {});
+  }
+  async function cloudCallStart(peerUid, name) {
     const ph = phoneObj();
     if (!ph || ph.call) return;
+    // PR 37/38: NPC administrado não atende — nem por chamada
+    // direta ao cloud (o celular já desvia para o fluxo falso).
+    if (isNpcUid(peerUid)) return;
+    const seq = ++callStartSeq;
+    const p = getPhone();
+    const known = p ? p.contactByUid(peerUid) : null;
+    const localStatus = known ? p.contactStatus(known[1]) : null;
+    if (known && localStatus !== "accepted") {
+      // PR 38: quem solicitou pode estar `pending` só no
+      // aparelho, com o aceite já gravado — reconcilia antes
+      // de desistir em silêncio (era no-op mudo no celular).
+      // Sem contato local, mantém o comportamento antigo
+      // (quem chama direto o cloud decide; a UI só liga para
+      // contato da agenda).
+      const res = await reconcileContact(peerUid, { name, number: known[0] });
+      if (seq !== callStartSeq || ph.call) return; // cancelou durante a verificação
+      if (res.status !== "accepted") {
+        notify(
+          res.error
+            ? `Não foi possível verificar o contato: ${(res.error && res.error.message) || res.error}`
+            : res.status === "declined"
+              ? `${name || "A pessoa"} recusou o seu contato.`
+              : `Aguardando ${name || "a pessoa"} aceitar o seu contato para ligar.`,
+          "warn",
+        );
+        return;
+      }
+      if (res.contact && res.contact[1].name) name = res.contact[1].name;
+    }
     const id = rref("calls").push().key;
     ph.call = { id, role: "caller", peer: peerUid, name, status: "calling" };
-    rref(`calls/${id}`).set({ from: cloud.uid, to: peerUid, fromName: cloud.name, status: "ringing", n: Date.now() });
-    rref(`inbox/${peerUid}/call`).set({ id, from: cloud.uid, fromName: cloud.name });
+    // PR 38: erro ao gravar a chamada não é silencioso — quem
+    // ligou vê o erro real, a tela limpa e nada fica tocando
+    // órfão do outro lado.
+    let writeFailed = false;
+    const onWriteError = (err) => {
+      if (writeFailed) return;
+      writeFailed = true;
+      warn("iniciar ligação:", err);
+      if (!ph.call || ph.call.id !== id) return;
+      notify(`Não foi possível iniciar a ligação: ${(err && err.message) || err}`, "warn");
+      callFinish(false);
+      rref(`calls/${id}/status`).set("ended").catch(() => {});
+      rref(`inbox/${peerUid}/call`).remove().catch(() => {});
+    };
+    rref(`calls/${id}`)
+      .set({ from: cloud.uid, to: peerUid, fromName: cloud.name, status: "ringing", n: Date.now() })
+      .catch(onWriteError);
+    rref(`inbox/${peerUid}/call`)
+      .set({ id, from: cloud.uid, fromName: cloud.name })
+      .catch(onWriteError);
     watchCall(id);
     const ringStart = phoneFn("ringStart");
     if (ringStart) ringStart();
@@ -2054,33 +2668,89 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       // em vez de ser ignorada e tocar 45 s no vazio. A
       // ligação atual não é tocada. Reentrega da MESMA
       // ligação (listener refazendo o valor) é ignorada.
-      if (ph.call.id !== v.id) {
-        rref(`calls/${v.id}/status`).set("busy").catch(() => {});
-        rref(`inbox/${cloud.uid}/call`).remove().catch(() => {});
-      }
+      if (ph.call.id !== v.id) rejectIncoming(v, "busy");
+      return;
+    }
+    if (incomingCheck) {
+      // PR 38: já verificando o aceite de uma chamada; outra
+      // simultânea recebe `busy` sem perturbar a verificação.
+      if (incomingCheck.id !== v.id) rejectIncoming(v, "busy");
       return;
     }
     const phoneDead = phoneFn("phoneDead");
     if (phoneDead && phoneDead()) {
-      rref(`calls/${v.id}/status`).set("rejected").catch(() => {});
-      rref(`inbox/${cloud.uid}/call`).remove().catch(() => {});
+      rejectIncoming(v, "rejected");
       return;
     }
     const p = getPhone();
     const known = p ? p.contactByUid(v.from) : null;
-    if (!known || p.contactStatus(known[1]) !== "accepted") {
-      // só toca para quem está nos seus contatos
-      rref(`calls/${v.id}/status`).set("rejected").catch(() => {});
-      rref(`inbox/${cloud.uid}/call`).remove().catch(() => {});
+    if (known && p.contactStatus(known[1]) === "accepted") {
+      ringIncoming(v, known[1].name);
       return;
     }
-    ph.call = { id: v.id, role: "callee", peer: v.from, name: known[1].name || v.fromName || "Número desconhecido", status: "ringing" };
-    watchCall(v.id);
-    const ringStart = phoneFn("ringStart");
-    if (ringStart) ringStart({ vibrate: true });
-    const callShow = phoneFn("callShow");
-    if (callShow) callShow();
-    armCallTimeout(v.id);
+    const requestTrace = ph.requests && ph.requests[v.from];
+    if (!known && !(requestTrace && requestTrace.status === "accepted") && !joinReconciling) {
+      // Desconhecido sem nenhum rastro de contato/pedido: só
+      // toca para quem está nos seus contatos (recusa na hora,
+      // como sempre). Contato ausente com aceite gravado é
+      // recriado na entrada (`reconcileContactsOnJoin`).
+      rejectIncoming(v, "rejected");
+      return;
+    }
+    // PR 38 — o coração do bug: contato local `pending`/
+    // `declined` (ou ausente com aceite no registro) pode ser
+    // só status velho de quem solicitou. Verifica `requests`
+    // antes de recusar; se o aceite estiver gravado, repara o
+    // contato e toca. Recusado/desconhecido de verdade
+    // continuam recusados depois da verificação.
+    const check = { id: v.id, from: v.from };
+    incomingCheck = check;
+    (async () => {
+      try {
+        const res = await reconcileContact(v.from, {
+          name: v.fromName,
+          number: requestTrace && requestTrace.number,
+        });
+        if (incomingCheck !== check) return; // sessão trocou/parou no meio
+        // Quem ligou pode ter cancelado durante a verificação:
+        // confere status e inbox antes de tocar — chamada
+        // cancelada não toca depois nem ganha recusa tardia.
+        let status = null;
+        let inbox = null;
+        try {
+          const [statusSnap, inboxSnap] = await withReconcileTimeout(
+            Promise.all([
+              rref(`calls/${v.id}/status`).once("value"),
+              rref(`inbox/${cloud.uid}/call`).once("value"),
+            ]),
+          );
+          status = statusSnap.exists() ? statusSnap.val() : null;
+          inbox = inboxSnap.exists() ? inboxSnap.val() : null;
+        } catch (err) {
+          warn("verificar chamada recebida:", err);
+        }
+        if (incomingCheck !== check) return;
+        if (status && status !== "ringing") return; // encerrada/recusada/ocupada/ativa
+        if (inbox && inbox.id !== v.id) return; // outra chamada tomou o inbox
+        if (ph.call) {
+          rejectIncoming(v, "busy");
+          return;
+        }
+        const deadNow = phoneFn("phoneDead");
+        if (deadNow && deadNow()) {
+          rejectIncoming(v, "rejected");
+          return;
+        }
+        if (res.status === "accepted") {
+          ringIncoming(v, res.contact && res.contact[1].name);
+          return;
+        }
+        if (res.error) warn("chamada recebida sem prova de aceite:", res.error);
+        rejectIncoming(v, "rejected");
+      } finally {
+        if (incomingCheck === check) incomingCheck = null;
+      }
+    })();
   }
   function cloudCallAccept() {
     const ph = phoneObj();
@@ -2226,6 +2896,8 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     chatId,
     cloudSendRequest,
     cloudWatchRequest,
+    reconcileContact,
+    reconcileContactsOnJoin,
     onRequests,
     phoneAcceptRequest,
     phoneDeclineRequest,
@@ -2242,6 +2914,12 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloudFeedPublish,
     cloudFeedLike,
     cloudFeedComment,
+    // PR 38 — publicações do mestre no InstaGrão.
+    gmFeedPublish,
+    gmFeedPrepareImage,
+    gmFeedPosts,
+    gmFeedDelete,
+    renderGmFeed,
     rtcCleanup,
     rtcStart,
     watchCall,

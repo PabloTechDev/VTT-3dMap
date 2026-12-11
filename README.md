@@ -7,25 +7,24 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 37 — Administração dos celulares dos
-> jogadores pelo mestre.** Na seção "Celulares dos
-> jogadores", o mestre adiciona um número (manual ou
-> aleatório, sem colidir com a sala) ao celular de um
-> jogador, cria o contato e conversa como NPC: a mensagem
-> aparece no LilZap do jogador como mensagem normal daquele
-> número (sem selo de mestre), a resposta volta para o
-> painel e o histórico fica preservado — inclusive com o
-> jogador entrando depois. Sem nó novo no Firebase e sem
-> passo no console para o fluxo principal; remover o NPC
-> não apaga contato nem histórico do jogador, e recriar o
-> mesmo número reconecta na mesma conversa. Ver
-> `docs/PR37.md`, `docs/PR36.md`, `docs/PR35.md`,
-> `docs/PR34.md`, `docs/PR33.md`, `docs/PR32.md`,
-> `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`,
-> `docs/PR28.md`, `docs/PR27.md`, `docs/PR26.md`,
-> `docs/PR25.md`, `docs/PR24.md`, `docs/PR23.md`,
-> `docs/PR22.md`, `docs/PR21.md`, `docs/PR20.md`
-> e `docs/PR1.md` a `docs/PR19.md`.
+> **Estado atual: PR 38 — Ajustes dos celulares, chamadas
+> entre contas e InstaGrão do mestre.** A chamada de quem
+> aceitou o contato para quem solicitou não encerra mais na
+> hora (reconciliação do aceite nos três momentos: entrar,
+> ligar e receber); Horóscopo Bizarro sem Stands; Gazeta com
+> 1–2 notícias por dia; sementes novas do InstaGrão
+> (Marcelinho Mete Bala, promoção nova do Seu Zé, Tio do
+> Pavê, sem publicação da Mãe); e a seção "InstaGrão do
+> mestre" para publicar como qualquer NPC (nome, legenda e
+> imagem), com exclusão. Sem nó novo no Firebase e sem
+> passo no console. Ver `docs/PR38.md`, `docs/PR37.md`,
+> `docs/PR36.md`, `docs/PR35.md`, `docs/PR34.md`,
+> `docs/PR33.md`, `docs/PR32.md`, `docs/PR31.md`,
+> `docs/PR30.md`, `docs/PR29.md`, `docs/PR28.md`,
+> `docs/PR27.md`, `docs/PR26.md`, `docs/PR25.md`,
+> `docs/PR24.md`, `docs/PR23.md`, `docs/PR22.md`,
+> `docs/PR21.md`, `docs/PR20.md` e `docs/PR1.md` a
+> `docs/PR19.md`.
 
 ## Estrutura
 
@@ -56,11 +55,11 @@ src/
     sync.js               # sync mestre ↔ jogadores (seção 12b) + sessão de interior derivada do `playerCam` (PR 23)
     index.js              # barrel da câmera
   phone/
-    phone.js              # celular do jogador: LilZap (1:1 + grupos), InstaGrão, galeria, Mapinha, Ajustes, câmera, Spotifai, ligações (seção 12c + PR 36)
-    extras.js             # apps fictícios: Gazeta Bizarra, Horóscopo do Stand, Clima Bizarro, Relógio (PR 36)
+    phone.js              # celular do jogador: LilZap (1:1 + grupos), InstaGrão, galeria, Mapinha, Ajustes, câmera, Spotifai, ligações (seção 12c + PR 36 + sementes/persona PR 38)
+    extras.js             # apps fictícios: Gazeta Bizarra (1–2/dia), Horóscopo Bizarro, Clima Bizarro, Relógio (PR 36 + PR 38)
     index.js              # barrel do celular
   online/
-    cloud.js              # online/Firebase: conta, sala, persistência (PR 33), chat, grupos/feed sem nó novo (PR 36), ligações WebRTC/ocupado/timeout (PR 35), NPCs administrados pelo mestre (PR 37)
+    cloud.js              # online/Firebase: conta, sala, persistência (PR 33), chat, grupos/feed sem nó novo (PR 36), ligações WebRTC/ocupado/timeout (PR 35) + reconciliação do aceite (PR 38), NPCs do mestre (PR 37), InstaGrão do mestre (PR 38)
     plans.js              # seam de planos: canUse(feature, plan), liberado por enquanto
     index.js              # barrel do online
   main.js                 # createApp(ctx): wiring + bootstrap (seção 13)
@@ -160,6 +159,9 @@ tests/
   pr36-groups.test.mjs    # 13 testes: grupos do LilZap + preservação dos dados (PR 36)
   pr36-feed.test.mjs      # 22 testes: InstaGrão, galeria com importação, Ajustes (PR 36)
   pr36-extras.test.mjs    # 16 testes: Mapinha, logo-marca, apps extras (PR 36)
+  pr38-calls.test.mjs     # 12 testes: chamadas solicitação→aceite nos dois sentidos (PR 38)
+  pr38-content.test.mjs   # 8 testes: horóscopo/gazeta/sementes (PR 38)
+  pr38-gm-feed.test.mjs   # 13 testes: InstaGrão do mestre + anti-forja (PR 38)
   pr23.test.mjs           # 17 testes Node, sem dependências (PR 23)
   history-undo.test.mjs   # 21 testes Node, sem dependências (PR 24)
   mobile.test.mjs         # 18 testes Node estáticos de mobile/desktop (PR 15)
@@ -198,6 +200,8 @@ docs/
   PR27.md                 # idem, com o pai fantasma dentro do interior e o piso abaixo do 3D, as decisões e a verificação fail-before (PR 27)
   PR28.md                 # idem, com o diagnóstico da logo sumindo (height: 100% numa linha de grid automática → img 500×500 recortado numa faixa transparente), a correção (altura em px + aspect-ratio do viewBox + sem arraste) e a prova de render; mais o diagnóstico da sincronização de veículos/tokens (hooks `refreshCars`/`syncTokenMarkers` faltando no `main.js`) e os matos refeitos como pontinhas verticais (PR 28)
   PR36.md                 # idem, com os aplicativos dos celulares (grupos, InstaGrão, galeria, Ajustes, Mapinha, extras), onde os dados vivem sem nó novo no Firebase, a preservação dos dados antigos e o roteiro de validação manual (PR 36)
+  PR37.md                 # idem, com a administração dos celulares pelo mestre (NPCs por mensagem) (PR 37)
+  PR38.md                 # idem, com a causa raiz das chamadas entre contas, conteúdo sem Stands, Gazeta 1–2/dia, sementes novas e InstaGrão do mestre (PR 38)
   PR29.md                 # idem, com o modo de edição de interiores (pai travado, Esc em 2 níveis), o eixo Z (`zOffset`, alça ⇕), a câmera acompanhando o veículo (hooks `sendCars`/`broadcastStateSoon` faltando no `main.js`), as 4 estruturas novas e a varredura permanente de hooks (PR 29)
   COMO-CRIAR-UMA-ESTRUTURA.md  # tutorial: como criar uma estrutura nova em 3 passos (PR 14)
   XPRPG-DESIGN.md         # engenharia reversa do XPRPG (xprpgofc) — fontes, paleta, botões, cards, animações (PR 13)
@@ -209,8 +213,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-883 testes (880 pass + 3 skipped pré-existentes; base PR 1–35
-com 831 + 52 novos da PR 36), sem dependências, sem build.
+932 testes (929 pass + 3 skipped pré-existentes; base PR 1–37
+com 899 + 33 novos da PR 38), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`
