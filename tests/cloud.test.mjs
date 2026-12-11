@@ -361,6 +361,11 @@ function makeCloudCtx({ search = "?view=players&room=ABC123", firebase = null } 
   const deps = {
     chrome: base.chrome, fog: base.fog, tokens: base.tokens, pins: base.pins,
     drawings: base.drawings, wind: base.wind, vehicles: base.vehicles,
+    // PR 33: em produção o cloud recebe a caixa `boxes` inteira
+    // (store/tokenList/build/initiative incluídos) — o fake
+    // espelha isso para a restauração da campanha rodar aqui.
+    store: base.store, tokenList: base.tokenList, build: base.build,
+    initiative: base.initiative,
   };
   const sync = createSync({
     state, geo, region, runtime, env, hooks, deps,
