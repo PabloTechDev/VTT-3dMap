@@ -91,6 +91,14 @@
  * Horóscopo do Stand, Clima Bizarro, Relógio) entram na
  * grade. Ícones dos apps em tons de cinza (identidade P&B).
  * Nada disso lê ou grava os dados existentes do celular.
+ *
+ * PR 37 — NPC administrado pelo mestre: o contato chega
+ * pelo inbox e aparece como contato normal (sem selo
+ * nenhum); a conversa é o 1:1 de sempre. Aqui só duas
+ * guardas pelo uid derivado (`isNpcUid`, via `hooks.cloud`):
+ * ligar para o NPC segue o fluxo dos contatos falsos ("não
+ * atende", nenhuma chamada gravada) e o NPC não entra na
+ * seleção de grupo (a administração é 1:1 por celular).
  */
 
 "use strict";
@@ -440,6 +448,13 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
   const cloudCallStart = (uid, name) => {
     const c = getCloud();
     if (c && typeof c.callStart === "function") c.callStart(uid, name);
+  };
+  // PR 37 — o contato é um NPC administrado pelo mestre? A
+  // definição do uid derivado vive no cloud (`isNpcUid`);
+  // sem cloud (local/teste isolado), o padrão do uid basta.
+  const isNpcUid = (uid) => {
+    const c = getCloud();
+    return c && typeof c.isNpcUid === "function" ? c.isNpcUid(uid) : /^npc~[^~]+~\d{11}$/.test(String(uid || ""));
   };
   const cloudCallAccept = () => {
     const c = getCloud();
@@ -802,8 +817,11 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       .join("");
   }
   function renderNewGroup(v) {
+    // PR 37: NPC administrado pelo mestre não entra em grupo
+    // (a administração é 1:1 por celular; o convite iria
+    // para um inbox que ninguém lê).
     const eligible = Object.entries(phone.data.contacts || {}).filter(
-      ([, c]) => c && c.uid && contactStatus(c) === "accepted",
+      ([, c]) => c && c.uid && contactStatus(c) === "accepted" && !isNpcUid(c.uid),
     );
     const draft = phone.groupDraft;
     v.innerHTML = `<div class="ph-page"><h4>Novo grupo</h4>
@@ -1749,8 +1767,12 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
   }
   function phoneCallStart() {
     const fake = PHONE_CONTACTS.find((x) => x.id === phone.arg);
-    if (fake) {
-      phone.call = { role: "caller", name: fake.name, status: "calling", fake: true };
+    const c = phone.data.contacts[phone.arg];
+    // PR 37: NPC administrado pelo mestre não atende ligação
+    // — mesmo fluxo dos contatos falsos, sem gravar chamada
+    // nenhuma no Firebase. A conversa com ele é por mensagem.
+    if (fake || (c && isNpcUid(c.uid))) {
+      phone.call = { role: "caller", name: fake ? fake.name : c.name, status: "calling", fake: true };
       ringStart();
       callShow();
       setTimeoutFn(() => {
@@ -1762,7 +1784,6 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       }, PHONE_FAKE_NOPE_MS);
       return;
     }
-    const c = phone.data.contacts[phone.arg];
     if (c && contactStatus(c) === "accepted") cloudCallStart(c.uid, c.name);
   }
 

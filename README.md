@@ -7,20 +7,19 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 36 — Expansão dos aplicativos dos
-> celulares dos jogadores.** O celular vira parte do RPG:
-> grupos no LilZap (com a agenda de cada um — desconhecido
-> aparece pelo número e pode ser salvo com nome
-> personalizado), InstaGrão (feed com posts, fotos, curtidas
-> e comentários + memes dos NPCs), galeria com importação do
-> aparelho real, Ajustes (brilho, papel de parede, Sobre),
-> Mapinha (mapa navegável dentro do celular, mesma fonte
-> gratuita do mapa principal), logo do Xandre como marca do
-> aparelho, interior redesenhado em preto e branco e 4 apps
-> extras (Gazeta Bizarra, Horóscopo do Stand, Clima Bizarro,
-> Relógio). Sem nó novo no Firebase e sem tocar em
-> contatos/históricos — a preservação dos dados antigos foi
-> corrigida e testada. Ver `docs/PR36.md`, `docs/PR35.md`,
+> **Estado atual: PR 37 — Administração dos celulares dos
+> jogadores pelo mestre.** Na seção "Celulares dos
+> jogadores", o mestre adiciona um número (manual ou
+> aleatório, sem colidir com a sala) ao celular de um
+> jogador, cria o contato e conversa como NPC: a mensagem
+> aparece no LilZap do jogador como mensagem normal daquele
+> número (sem selo de mestre), a resposta volta para o
+> painel e o histórico fica preservado — inclusive com o
+> jogador entrando depois. Sem nó novo no Firebase e sem
+> passo no console para o fluxo principal; remover o NPC
+> não apaga contato nem histórico do jogador, e recriar o
+> mesmo número reconecta na mesma conversa. Ver
+> `docs/PR37.md`, `docs/PR36.md`, `docs/PR35.md`,
 > `docs/PR34.md`, `docs/PR33.md`, `docs/PR32.md`,
 > `docs/PR31.md`, `docs/PR30.md`, `docs/PR29.md`,
 > `docs/PR28.md`, `docs/PR27.md`, `docs/PR26.md`,
@@ -61,7 +60,7 @@ src/
     extras.js             # apps fictícios: Gazeta Bizarra, Horóscopo do Stand, Clima Bizarro, Relógio (PR 36)
     index.js              # barrel do celular
   online/
-    cloud.js              # online/Firebase: conta, sala, persistência (PR 33), chat, grupos/feed sem nó novo (PR 36), ligações WebRTC/ocupado/timeout (PR 35)
+    cloud.js              # online/Firebase: conta, sala, persistência (PR 33), chat, grupos/feed sem nó novo (PR 36), ligações WebRTC/ocupado/timeout (PR 35), NPCs administrados pelo mestre (PR 37)
     plans.js              # seam de planos: canUse(feature, plan), liberado por enquanto
     index.js              # barrel do online
   main.js                 # createApp(ctx): wiring + bootstrap (seção 13)
