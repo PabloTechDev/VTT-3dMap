@@ -198,12 +198,48 @@
  * convite: contato e histórico do jogador ficam intactos, e
  * recriar o mesmo número reconecta na mesma conversa (o uid
  * derivado é determinístico).
+ *
+ * PR 45 — banco do celular, sem nó novo e sem passo no
+ * console (padrões das PRs 36–40): o livro-razão da mesa vive
+ * em `chats/bank_{uidDoMestre}/ledger` — a regra atual
+ * `chats/$c.contains(auth.uid)` só libera a escrita para o
+ * dono do nome, então SÓ o mestre grava lançamento e não
+ * existe campo "saldo" para o jogador adulterar. Transferir
+ * é intenção do jogador em `chats/bank_{uid}/intent` (só ele
+ * escreve no próprio nó, como o movimento da PR 40); o mestre
+ * escuta um nó por jogador, valida (conta existe pelo número,
+ * valor válido, saldo cobre) e lança no livro-razão com o
+ * mesmo id da intenção (idempotente) + resultado em
+ * `chats/bank_{uidDoMestre}/results/{id}` para o jogador ver
+ * a confirmação ou a recusa com o motivo. Ajustes do mestre
+ * (adicionar/retirar/definir, jogador ou NPC da PR 37) são
+ * lançamentos `kind:"gm"` no mesmo livro-razão e aparecem no
+ * extrato do dono da conta. Saldo/extrato são derivados do
+ * livro-razão (`src/phone/bank.js`), começando em R$ 0.
+ * Limite honesto: sem o mestre online a transferência fica
+ * pendente (a intenção espera na nuvem e é processada quando
+ * ele voltar — nunca some nem é aplicada duas vezes); a
+ * leitura da sala já é de qualquer autenticado nas regras
+ * atuais, então o livro-razão é legível pela mesa (a tela de
+ * cada um mostra só o próprio extrato).
  */
 
 "use strict";
 
 import { $, escapeHTML, clamp } from "../core/utils.js";
 import { sanitizeGmNews, GM_NEWS_TITLE_MAX, GM_NEWS_BODY_MAX } from "../phone/extras.js";
+import {
+  BANK_DESC_MAX,
+  bankBalanceOf,
+  bankBalances,
+  formatBRL,
+  gmAdjustDelta,
+  npcBankAccounts,
+  parseAmountToCents,
+  resolveBankAccount,
+  sanitizeLedger,
+  validateTransfer,
+} from "../phone/bank.js";
 
 /** Chave do localStorage com a última sala do jogador. */
 export const ONLINE_KEY = "jojo_vtt_online_v1";
@@ -482,6 +518,18 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     // entrada, para intenção velha não ser reaplicada).
     moveRefs: {},
     moveSeqSeen: {},
+    // PR 45 — banco: livro-razão saneado do nó do mestre
+    // (`chats/bank_{mestre}/ledger`), resultados das intenções
+    // (`.../results`), de quem é o nó escutado, se a primeira
+    // leitura já chegou (intenção só processa depois dela,
+    // para nunca validar contra saldo incompleto) e os
+    // listeners de intenção por jogador (no mestre).
+    bankEntries: [],
+    bankResults: {},
+    bankUid: "",
+    bankUnsub: null,
+    bankLoaded: false,
+    bankRefs: {},
     throttles: {},
     unsubs: [],
     // PR 33: envio de `state` pausado porque a restauração da
@@ -682,6 +730,22 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     });
     cloud.moveRefs = {};
     cloud.moveSeqSeen = {};
+    // PR 45: listeners e estado do banco morrem com a sessão
+    // (o livro-razão vive no Firebase, não aqui).
+    if (cloud.bankUnsub) {
+      try { cloud.bankUnsub(); } catch (_) {}
+      cloud.bankUnsub = null;
+    }
+    cloud.bankUid = "";
+    cloud.bankEntries = [];
+    cloud.bankResults = {};
+    cloud.bankLoaded = false;
+    Object.values(cloud.bankRefs).forEach((f) => {
+      try { f(); } catch (_) {}
+    });
+    cloud.bankRefs = {};
+    gmBankUi.errors = {};
+    gmBankUi.notices = {};
   }
   function cloudThrottle(key, ms, fn) {
     const t = cloud.throttles[key] || (cloud.throttles[key] = { last: 0, timer: 0, fn: null });
@@ -910,6 +974,8 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       cloud.players = snap.val() || {};
       // PR 40: escuta a intenção de movimento de cada jogador.
       for (const uid of Object.keys(cloud.players)) ensureMoveListener(uid);
+      // PR 45: idem para a intenção de transferência do banco.
+      for (const uid of Object.keys(cloud.players)) ensureBankListener(uid);
       renderOnlineUI();
       // PR 37: os cartões de "Celulares dos jogadores" leem
       // `cloud.players`; sem redesenhar aqui, jogador que
@@ -923,6 +989,8 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     });
     // PR 37: registro dos NPCs administrados (inbox do mestre).
     cloudListen(rref(`inbox/${cloud.uid}/npcAdmin`), "value", (snap) => onNpcAdmin(snap.val() || {}));
+    // PR 45: livro-razão do banco (o próprio nó do mestre).
+    cloudListenBank();
     // PR 38: o mestre também escuta o feed (o próprio nó e o
     // dos jogadores) para o painel listar suas publicações
     // com curtidas/comentários e refletir exclusões. É
@@ -1090,6 +1158,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     // não refaz a lista enquanto o mestre está mexendo num controle
     const ae = activeEl();
     if (ae && typeof box.contains === "function" && box.contains(ae) && ae.matches("input")) return;
+    const balances = bankBalances(cloud.bankEntries);
     box.innerHTML = list
       .map(([uid, p]) => {
         const ph = cloud.phones[uid] || { battery: 100, broken: false };
@@ -1103,10 +1172,11 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
             <button class="btn btn-sm" type="button" data-bat-set="100">100%</button>
           </div>
           <label class="check"><span>Celular quebrado (tela falhando)</span><input type="checkbox" data-broken ${ph.broken ? "checked" : ""} /></label>
+          ${gmBankFormHTML(uid, balances[uid] || 0)}
           ${gmNpcSectionHTML(uid)}
         </div>`;
       })
-      .join("");
+      .join("") + gmBankNpcSectionHTML(balances);
   }
   function gmSetPhone(uid, patch) {
     if (!cloud.room || !cloud.master) return;
@@ -1390,6 +1460,270 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       .catch((e) => warn("npc chat:", e));
     return true;
   }
+
+  // ---------- PR 45: banco do celular ----------
+  // Ver o cabeçalho do arquivo e `src/phone/bank.js`: livro-
+  // razão só do mestre, transferência por intenção validada
+  // pelo mestre, ajuste do mestre como lançamento visível no
+  // extrato. Nada aqui toca `phoneData`/contatos/mensagens.
+  const gmBankUi = { drafts: {}, errors: {}, notices: {} };
+  const bankIntentId = () =>
+    `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+
+  /** Estado do banco para a tela do celular (só leitura). */
+  function bankState() {
+    return {
+      entries: cloud.bankEntries,
+      results: cloud.bankResults,
+      loaded: cloud.bankLoaded,
+      online: !!(cloud.room && cloud.uid && !cloud.master),
+    };
+  }
+
+  /**
+   * Escuta o livro-razão + resultados do nó do mestre
+   * (idempotente; fail-closed sem mestre conhecido, padrão da
+   * Gazeta PR 39). Lançamento forjado em outro nó nunca é
+   * lido; lançamento malformado no nó certo é saneado fora.
+   */
+  function cloudListenBank() {
+    if (!cloud.db || !cloud.room || !cloud.uid) return;
+    const target = cloud.master ? cloud.uid : cloud.masterUid;
+    if (!target) return;
+    if (cloud.bankUid === target && cloud.bankUnsub) return;
+    if (cloud.bankUnsub) {
+      try { cloud.bankUnsub(); } catch (_) {}
+      cloud.bankUnsub = null;
+    }
+    cloud.bankUid = target;
+    cloud.bankLoaded = false;
+    const ledgerRef = rref(`chats/bank_${target}/ledger`);
+    const resultsRef = rref(`chats/bank_${target}/results`);
+    const onLedger = (snap) => {
+      cloud.bankEntries = sanitizeLedger(snap.val() || {});
+      cloud.bankLoaded = true;
+      if (cloud.master) {
+        renderGmPhones();
+        // Intenções que esperavam o livro-razão carregado.
+        for (const uid of Object.keys(cloud.bankRefs)) processBankIntent(uid);
+      } else {
+        const ph = phoneObj();
+        if (ph && ph.open && ph.view === "banco") {
+          const phoneRender = phoneFn("phoneRender");
+          if (phoneRender) phoneRender();
+        }
+      }
+    };
+    const onResults = (snap) => {
+      const map = snap.val() || {};
+      const next = {};
+      for (const [id, r] of Object.entries(map)) {
+        if (!r || typeof r !== "object") continue;
+        next[id] = {
+          ok: !!r.ok,
+          error: typeof r.error === "string" ? r.error.slice(0, 200) : "",
+          from: typeof r.from === "string" ? r.from : "",
+          t: Number.isFinite(Number(r.t)) ? Number(r.t) : 0,
+        };
+      }
+      cloud.bankResults = next;
+      const ph = phoneObj();
+      if (!cloud.master && ph && ph.open && ph.view === "banco") {
+        const phoneRender = phoneFn("phoneRender");
+        if (phoneRender) phoneRender();
+      }
+    };
+    ledgerRef.on("value", onLedger);
+    resultsRef.on("value", onResults);
+    cloud.bankUnsub = () => {
+      ledgerRef.off("value", onLedger);
+      resultsRef.off("value", onResults);
+    };
+  }
+
+  /**
+   * Jogador pede transferência: grava a intenção no próprio
+   * nó e devolve `{ ok, id }`. Quem decide é o mestre; a tela
+   * mostra "aguardando confirmação" até o resultado chegar
+   * (nunca sucesso fingido). Recusa local imediata só para o
+   * que já dá para saber aqui (valor/número/saldo conhecido).
+   */
+  async function bankTransfer({ number = "", amount = "", desc = "" } = {}) {
+    const fail = (error) => ({ ok: false, error });
+    if (!cloud.room || cloud.master || !cloud.uid)
+      return fail("Entre numa sala online para usar o banco.");
+    const digits = String(number || "").replace(/\D/g, "");
+    if (digits.length !== 11) return fail("Número inválido: use 11 dígitos com DDD.");
+    if (digits === String(cloud.number || "")) return fail("Esse número é o seu. Escolha outra conta.");
+    const cents = parseAmountToCents(amount);
+    if (!cents) return fail("Valor inválido: digite um valor maior que zero.");
+    if (cloud.bankLoaded && bankBalanceOf(cloud.bankEntries, cloud.uid) < cents)
+      return fail(`Saldo insuficiente: você tem ${formatBRL(bankBalanceOf(cloud.bankEntries, cloud.uid))}.`);
+    const id = bankIntentId();
+    const intent = {
+      id, from: cloud.uid, toNumber: digits, cents,
+      desc: String(desc || "").trim().slice(0, BANK_DESC_MAX), t: Date.now(),
+    };
+    try {
+      await rref(`chats/bank_${cloud.uid}/intent`).set(intent);
+    } catch (err) {
+      warn("bank intent:", err);
+      return fail(`Não consegui enviar a transferência: ${err && err.message ? err.message : "erro no Firebase."}`);
+    }
+    return { ok: true, id };
+  }
+
+  // Intenção mais recente vista por jogador (o listener guarda
+  // aqui; o processamento espera o livro-razão carregado).
+  const bankPendingIntents = {};
+
+  /** Mestre escuta a intenção de transferência de um jogador. */
+  function ensureBankListener(uid) {
+    if (!cloud.room || !cloud.master || !uid || cloud.bankRefs[uid]) return;
+    const ref = rref(`chats/bank_${uid}/intent`);
+    const fn = (snap) => {
+      const v = snap.val();
+      if (!v || typeof v !== "object" || typeof v.id !== "string" || !v.id) return;
+      bankPendingIntents[uid] = v;
+      processBankIntent(uid);
+    };
+    ref.on("value", fn);
+    cloud.bankRefs[uid] = () => ref.off("value", fn);
+  }
+
+  /**
+   * Valida e aplica (ou recusa) a intenção pendente de um
+   * jogador. Idempotente pelo id: se já há lançamento ou
+   * resultado com esse id, nada é refeito — intenção velha
+   * reentregue ao reabrir a sala não transfere de novo, e
+   * intenção enviada com o mestre offline é processada uma
+   * única vez quando ele volta.
+   */
+  async function processBankIntent(uid) {
+    if (!cloud.room || !cloud.master || !cloud.uid || !cloud.bankLoaded) return false;
+    const intent = bankPendingIntents[uid];
+    if (!intent) return false;
+    const id = String(intent.id || "").slice(0, 80);
+    if (!id) return false;
+    if (cloud.bankResults[id] || cloud.bankEntries.some((e) => e.id === id)) {
+      delete bankPendingIntents[uid];
+      return false;
+    }
+    // Reivindica antes de qualquer await: reentrega simultânea
+    // do listener não processa duas vezes.
+    delete bankPendingIntents[uid];
+    const sender = cloud.players[uid];
+    const to = resolveBankAccount({ players: cloud.players, npcAdmin: cloud.npcAdmin }, intent.toNumber);
+    const cents = Number.isInteger(intent.cents) ? intent.cents : null;
+    const check = !sender
+      ? { ok: false, error: "Esse jogador não está mais na sala." }
+      : validateTransfer({ entries: cloud.bankEntries, from: uid, to, cents });
+    const result = { ok: !!check.ok, error: check.ok ? "" : check.error, from: uid, t: Date.now() };
+    try {
+      if (check.ok) {
+        const entry = {
+          id, kind: "transfer", from: uid, to: to.account, cents,
+          fromName: String(sender.name || "Jogador").slice(0, 40),
+          toName: to.name,
+          fromNumber: String(sender.number || ""),
+          toNumber: to.number,
+          desc: String(intent.desc || "").trim().slice(0, BANK_DESC_MAX),
+          t: Date.now(),
+        };
+        await rref(`chats/bank_${cloud.uid}/ledger`).push(entry);
+        cloud.bankEntries = sanitizeLedger(
+          Object.fromEntries([...cloud.bankEntries, entry].map((e) => [e.id, e])),
+        );
+      }
+      await rref(`chats/bank_${cloud.uid}/results/${id}`).set(result);
+      cloud.bankResults = { ...cloud.bankResults, [id]: result };
+    } catch (err) {
+      warn("bank process:", err);
+      // Sem confirmar na nuvem, devolve a intenção para a
+      // próxima entrega do listener tentar de novo.
+      bankPendingIntents[uid] = intent;
+      return false;
+    }
+    renderGmPhones();
+    return true;
+  }
+
+  /**
+   * Ajuste do mestre numa conta (jogador ou NPC): adicionar,
+   * retirar ou definir o saldo, com descrição. Vira
+   * lançamento `kind:"gm"` visível no extrato do dono.
+   * Devolve `{ ok, balance }` ou `{ ok:false, error }`.
+   */
+  async function gmBankAdjust({ account = "", op = "", amount = "", desc = "" } = {}) {
+    const fail = (error) => ({ ok: false, error });
+    if (!cloud.room || !cloud.master || !cloud.uid)
+      return fail("Crie uma sala online para administrar o banco.");
+    if (!cloud.bankLoaded) return fail("O livro-razão ainda está carregando. Tente de novo em instantes.");
+    const player = cloud.players[account];
+    const npc = npcBankAccounts(cloud.npcAdmin).find((a) => a.account === account);
+    const target = player
+      ? { account, name: String(player.name || "Jogador").slice(0, 40), number: String(player.number || "") }
+      : npc;
+    if (!target) return fail("Conta não encontrada na mesa.");
+    const cents = op === "set" && String(amount).trim() === "0" ? 0 : parseAmountToCents(amount);
+    const check = gmAdjustDelta({ entries: cloud.bankEntries, account, op, cents });
+    if (!check.ok) return fail(check.error);
+    const entry = {
+      id: bankIntentId(), kind: "gm", account,
+      deltaCents: check.deltaCents,
+      name: target.name, number: target.number,
+      desc: String(desc || "").trim().slice(0, BANK_DESC_MAX),
+      t: Date.now(),
+    };
+    try {
+      await rref(`chats/bank_${cloud.uid}/ledger`).push(entry);
+    } catch (err) {
+      warn("bank adjust:", err);
+      return fail(`Não consegui lançar o ajuste: ${err && err.message ? err.message : "erro no Firebase."}`);
+    }
+    cloud.bankEntries = sanitizeLedger(
+      Object.fromEntries([...cloud.bankEntries, entry].map((e) => [e.id, e])),
+    );
+    renderGmPhones();
+    return { ok: true, balance: bankBalanceOf(cloud.bankEntries, account) };
+  }
+
+  /** Formulário de ajuste do banco (cartão do jogador ou NPC). */
+  function gmBankFormHTML(account, balance) {
+    const draft = gmBankUi.drafts[account] || { amount: "", desc: "" };
+    const err = gmBankUi.errors[account] || "";
+    const notice = gmBankUi.notices[account] || "";
+    return `<div class="gm-bank">
+      <div class="gm-bank-head"><span>Saldo no banco</span><b>${escapeHTML(formatBRL(balance))}</b></div>
+      <form class="gm-bank-form" data-bank-form="${escapeHTML(account)}">
+        <div class="row">
+          <input type="text" inputmode="decimal" maxlength="20" placeholder="Valor (ex.: 50,00)" data-bank-amount="${escapeHTML(account)}" value="${escapeHTML(draft.amount)}" autocomplete="off" aria-label="Valor do ajuste" />
+          <input type="text" maxlength="${BANK_DESC_MAX}" placeholder="Descrição (opcional)" data-bank-desc="${escapeHTML(account)}" value="${escapeHTML(draft.desc)}" autocomplete="off" aria-label="Descrição do ajuste" />
+        </div>
+        ${err ? `<p class="gm-npc-err">${escapeHTML(err)}</p>` : ""}
+        ${notice ? `<p class="gm-bank-ok">${escapeHTML(notice)}</p>` : ""}
+        <div class="row">
+          <button class="btn btn-sm gm-npc-btn" type="button" data-bank-op="add" data-bank-account="${escapeHTML(account)}">Adicionar</button>
+          <button class="btn btn-sm gm-npc-btn" type="button" data-bank-op="remove" data-bank-account="${escapeHTML(account)}">Retirar</button>
+          <button class="btn btn-sm gm-npc-btn" type="button" data-bank-op="set" data-bank-account="${escapeHTML(account)}">Definir saldo</button>
+        </div>
+      </form>
+    </div>`;
+  }
+
+  /** Contas de NPC no banco (uma por número), abaixo dos jogadores. */
+  function gmBankNpcSectionHTML(balances) {
+    const accounts = npcBankAccounts(cloud.npcAdmin);
+    if (!accounts.length) return "";
+    return `<div class="gm-bank-npcs">
+      <div class="gm-npcs-title">Banco — contas de NPCs</div>
+      ${accounts.map((a) => `<div class="gm-phone" data-bank-npc="${escapeHTML(a.account)}">
+        <div class="gm-phone-head"><b>${escapeHTML(a.name)}</b><small>${escapeHTML(fmtNumber(a.number))}</small></div>
+        ${gmBankFormHTML(a.account, balances[a.account] || 0)}
+      </div>`).join("")}
+    </div>`;
+  }
+
   function bindOnlineEvents() {
     getEl("btn-room-create").addEventListener("click", () =>
       cloudCreateRoom().catch((err) => {
@@ -1429,7 +1763,12 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       // completo é barrado enquanto digita, e o rascunho
       // guarda o texto para o próximo render não apagar.
       const d = e.target.dataset || {};
-      if (e.target.matches("[data-npc-draft]")) gmNpcUi.drafts[d.npcDraft] = e.target.value;
+      // PR 45: rascunhos do banco (valor/descrição por conta).
+      if (e.target.matches("[data-bank-amount]"))
+        (gmBankUi.drafts[d.bankAmount] ||= { amount: "", desc: "" }).amount = e.target.value;
+      else if (e.target.matches("[data-bank-desc]"))
+        (gmBankUi.drafts[d.bankDesc] ||= { amount: "", desc: "" }).desc = e.target.value;
+      else if (e.target.matches("[data-npc-draft]")) gmNpcUi.drafts[d.npcDraft] = e.target.value;
       else if (e.target.matches("[data-npc-name]"))
         (gmNpcUi.addDrafts[d.npcName] ||= { name: "", number: "" }).name = e.target.value;
       else if (e.target.matches("[data-npc-number]"))
@@ -1438,6 +1777,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     // PR 37: formulários de NPC (criar contato / mandar mensagem).
     gp.addEventListener("submit", (e) => {
       const d = (e.target && e.target.dataset) || {};
+      if (d.bankForm) { e.preventDefault(); return; } // PR 45: ação nos botões Adicionar/Retirar/Definir
       if (d.npcAdd) {
         e.preventDefault();
         const draft = gmNpcUi.addDrafts[d.npcAdd] || { name: "", number: "" };
@@ -1466,6 +1806,24 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       if (w && e.target.matches("[data-broken]")) gmSetPhone(w.dataset.uid, { broken: e.target.checked });
     });
     gp.addEventListener("click", (e) => {
+      // PR 45: ajuste de saldo do banco (jogador ou NPC).
+      const bankBtn = e.target.closest("[data-bank-op]");
+      if (bankBtn) {
+        const account = bankBtn.dataset.bankAccount;
+        const draft = gmBankUi.drafts[account] || { amount: "", desc: "" };
+        gmBankAdjust({ account, op: bankBtn.dataset.bankOp, amount: draft.amount, desc: draft.desc }).then((r) => {
+          if (r.ok) {
+            gmBankUi.drafts[account] = { amount: "", desc: "" };
+            delete gmBankUi.errors[account];
+            gmBankUi.notices[account] = `Lançado. Novo saldo: ${formatBRL(r.balance)}.`;
+          } else {
+            gmBankUi.errors[account] = r.error;
+            delete gmBankUi.notices[account];
+          }
+          renderGmPhones();
+        });
+        return;
+      }
       // PR 37: botões da administração de NPCs (antes da bateria).
       const npcOpen = e.target.closest("[data-npc-open]");
       const npcRemove = e.target.closest("[data-npc-remove]");
@@ -1706,6 +2064,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloudListen(rref(`inbox/${cloud.uid}/npcs`), "value", (snap) => onNpcInvites(snap.val() || {}));
     cloudListenFeed(); // PR 36 — InstaGrão (players + chats/feed_{uid})
     cloudListenGazeta(); // PR 39 — notícia do dia (chats/gazeta_{mestre}/atual)
+    cloudListenBank(); // PR 45 — banco (chats/bank_{mestre}/ledger + results)
 
     // transmissão do mestre
     cloudListen(rref("state"), "value", (snap) => onCloudState(snap.val()));
@@ -3219,6 +3578,13 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     gmNewsDelete,
     gmNewsCurrent,
     renderGmGazeta,
+    // PR 45 — banco do celular + administração do mestre.
+    cloudListenBank,
+    bankTransfer,
+    bankState,
+    gmBankAdjust,
+    ensureBankListener,
+    processBankIntent,
     rtcCleanup,
     rtcStart,
     watchCall,
@@ -3247,6 +3613,10 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     feedComment: cloudFeedComment,
     // PR 39 — Gazeta (notícia do dia do mestre)
     listenGazeta: cloudListenGazeta,
+    // PR 45 — Banco (livro-razão do mestre + intenção)
+    listenBank: cloudListenBank,
+    bankTransfer,
+    bankState,
     callStart: cloudCallStart,
     callAccept: cloudCallAccept,
     callEnd: cloudCallEnd,

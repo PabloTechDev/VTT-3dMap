@@ -110,6 +110,31 @@ body.dark-mode #star-container { display: block; }
 /* A logo é preta sobre fundo transparente: no modo escuro ela some no
    fundo preto, então inverte para branco (a identidade continua P&B). */
 body.dark-mode .logo-slot img { filter: invert(1); }
+
+/* PR 45 — navbar invertida (rolada ou mobile): o botão ghost
+   ("Entrar") e a logo acompanham a cor do cabeçalho. `.btn`
+   fixa `color: var(--text)`, então sem isto o "Entrar" some no
+   fundo invertido (contraste 1,0:1 nos dois temas) e a logo
+   preta some junto; no mobile (≤768px) a navbar já nasce
+   invertida, então sumia o tempo todo. `color: inherit`
+   resolve topo, rolado e mobile de uma vez, porque a navbar
+   já carrega a cor certa em cada estado; o hover usa
+   `currentColor` para não quebrar com o texto corrigido. */
+.navbar .btn-ghost {
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.navbar .btn-ghost:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-color: currentColor;
+}
+/* Logo: inverte quando o fundo da navbar inverte. */
+.navbar.scrolled .logo-slot img { filter: invert(1); }
+body.dark-mode .navbar.scrolled .logo-slot img { filter: none; }
+@media (max-width: 768px) {
+  .navbar .logo-slot img { filter: invert(1); }
+  body.dark-mode .navbar .logo-slot img { filter: none; }
+}
 .logo-ph { font-size: 9px; letter-spacing: 0.12em; opacity: 0.7; }
 
 .nav-links { display: flex; gap: 32px; align-items: center; }
