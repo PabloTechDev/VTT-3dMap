@@ -109,6 +109,13 @@
  * nunca em `phone.data`, para não poluir/sincronizar os
  * dados do celular. LilZap: as ações (adicionar contato /
  * novo grupo) ganham respiro e hierarquia antes da lista.
+ *
+ * PR 44 — câmera fiel à tela: `captureScene` compõe o canvas do
+ * mapa com os elementos HTML da cena nos retângulos reais da
+ * tela (recorte em pé do PR 43 sem clip circular, sombra, base,
+ * rótulo, inicial, pins e fichinhas de ocupante), respeitando
+ * ocultos (FOV/interior/veículo/portal) e a ordem vertical.
+ * Limites da foto e fluxo galeria/InstaGrão intactos.
  */
 
 "use strict";
@@ -1407,6 +1414,24 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     return a && a.length ? a[a.length - 1].text : "";
   };
 
+  // PR 44 — foto fiel à tela. Até o PR 43 a câmera redesenhava
+  // cada token como um círculo colorido com borda branca e
+  // recortava a imagem do token DENTRO do círculo (arc+clip+
+  // drawImage quadrado): réplica da era pré-Rota A, que achatava
+  // o recorte em pé do PR 43 e ainda omitia nome e sombra. Agora
+  // a foto compõe o canvas do mapa com os elementos HTML da cena
+  // nos retângulos REAIS que eles ocupam na tela
+  // (getBoundingClientRect): figura em pé com transparência
+  // (object-fit: contain, pés embaixo, escala do PR 43 já
+  // embutida no retângulo), sombra elíptica, base, rótulo de
+  // nome, círculo de inicial de quem não tem imagem, pins e
+  // fichinhas de ocupante (veículo/portal). O que está oculto na
+  // tela (display:none — FOV, interior, dentro de veículo/portal)
+  // fica fora da foto; painéis, celular e controles do MapLibre
+  // NÃO entram: a foto é da cena, não da interface. A ordem de
+  // desenho segue a posição vertical na tela (quem está mais
+  // embaixo, mais perto da câmera, desenha por cima) e o canvas
+  // recorta naturalmente o que passa das bordas da foto.
   function captureScene(maxW = 960, quality = 0.78) {
     const map = getMap();
     const cv = map.getCanvas();
@@ -1416,41 +1441,431 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     out.height = Math.max(1, Math.round(cv.height * k));
     const g = out.getContext("2d");
     g.drawImage(cv, 0, 0, out.width, out.height);
-    // os tokens são elementos HTML (não estão no canvas): desenhados por cima
     const cr = cv.getBoundingClientRect();
+    if (!cr.width || !cr.height) return out.toDataURL("image/jpeg", quality);
     const sx = out.width / cr.width, sy = out.height / cr.height;
+    const s = Math.min(sx, sy);
+
+    const rectOf = (el) => {
+      if (!el || typeof el.getBoundingClientRect !== "function") return null;
+      const r = el.getBoundingClientRect();
+      if (!r || !(r.width > 0) || !(r.height > 0)) return null;
+      return {
+        x: (r.left - cr.left) * sx,
+        y: (r.top - cr.top) * sy,
+        w: r.width * sx,
+        h: r.height * sy,
+      };
+    };
+    const onPhoto = (r) =>
+      r && r.x < out.width && r.y < out.height && r.x + r.w > 0 && r.y + r.h > 0;
+    const hasClass = (el, cls) =>
+      !!el && String(el.className || "").split(/\s+/).includes(cls);
+    // querySelector de verdade no navegador; a varredura dos
+    // filhos cobre ambientes cujo querySelector não desce na
+    // árvore (fakes de teste) sem mudar o caminho real.
+    const findByClass = (el, cls) => {
+      if (!el) return null;
+      if (typeof el.querySelector === "function") {
+        const hit = el.querySelector(`.${cls}`);
+        if (hit) return hit;
+      }
+      for (const child of el.children || []) {
+        if (hasClass(child, cls)) return child;
+        const deep = findByClass(child, cls);
+        if (deep) return deep;
+      }
+      return null;
+    };
+    const findAllByClass = (el, cls, acc = []) => {
+      if (!el) return acc;
+      if (typeof el.querySelectorAll === "function") {
+        const hits = el.querySelectorAll(`.${cls}`);
+        if (hits && hits.length) return [...hits];
+      }
+      for (const child of el.children || []) {
+        if (hasClass(child, cls)) acc.push(child);
+        findAllByClass(child, cls, acc);
+      }
+      return acc;
+    };
+    const computed = (el) => {
+      try {
+        return win && typeof win.getComputedStyle === "function"
+          ? win.getComputedStyle(el)
+          : null;
+      } catch (_) {
+        return null;
+      }
+    };
+    const styleProp = (el, prop) => {
+      const cs = computed(el);
+      const v = cs && cs[prop];
+      // Só cor que o canvas aceita: computed pode devolver
+      // color-mix()/var() não resolvidos em alguns navegadores,
+      // e atribuir isso ao fillStyle é ignorado em silêncio
+      // (a pílula sairia com a cor anterior, texto ilegível).
+      if (typeof v !== "string") return "";
+      // color-mix resolvido pelo Chrome vira color(srgb r g b / a),
+      // que o canvas nem sempre aceita: converte para rgba().
+      const cm = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)$/.exec(v);
+      if (cm) {
+        const a = cm[4] === undefined ? 1 : Number(cm[4]);
+        if (!(a > 0)) return "";
+        const ch = (n) => Math.round(Math.min(1, Math.max(0, Number(n))) * 255);
+        return `rgba(${ch(cm[1])}, ${ch(cm[2])}, ${ch(cm[3])}, ${a})`;
+      }
+      return /^(#|rgba?\(|hsla?\()/.test(v) && v !== "rgba(0, 0, 0, 0)" ? v : "";
+    };
+    // Fundo de pílula quando o computed não resolve: contrasta
+    // com a cor do texto (tema claro = texto escuro = pílula
+    // clara; tema escuro = o inverso), como o CSS faz via --bg.
+    const pillBg = (el) => {
+      const bg = styleProp(el, "backgroundColor");
+      if (bg) return bg;
+      const m = /rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(styleProp(el, "color"));
+      const lum = m ? (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) / 255 : 1;
+      return lum < 0.4 ? "rgba(243, 244, 246, 0.92)" : "rgba(16, 16, 16, 0.92)";
+    };
+    const isShown = (el) => {
+      if (!el || el.hidden) return false;
+      if (el.style && el.style.display === "none") return false;
+      const cs = computed(el);
+      if (cs && (cs.display === "none" || cs.visibility === "hidden")) return false;
+      return true;
+    };
+    const opacityOf = (el) => {
+      const cs = computed(el);
+      const v = Number(cs && cs.opacity !== undefined ? cs.opacity : el.style && el.style.opacity);
+      return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
+    };
+    const roundRectPath = (r, radius) => {
+      const rad = Math.max(0, Math.min(radius, r.w / 2, r.h / 2));
+      g.beginPath();
+      if (typeof g.roundRect === "function") {
+        g.roundRect(r.x, r.y, r.w, r.h, rad);
+        return;
+      }
+      g.moveTo(r.x + rad, r.y);
+      g.lineTo(r.x + r.w - rad, r.y);
+      g.arc(r.x + r.w - rad, r.y + rad, rad, -Math.PI / 2, 0);
+      g.lineTo(r.x + r.w, r.y + r.h - rad);
+      g.arc(r.x + r.w - rad, r.y + r.h - rad, rad, 0, Math.PI / 2);
+      g.lineTo(r.x + rad, r.y + r.h);
+      g.arc(r.x + rad, r.y + r.h - rad, rad, Math.PI / 2, Math.PI);
+      g.lineTo(r.x, r.y + rad);
+      g.arc(r.x + rad, r.y + rad, rad, Math.PI, Math.PI * 1.5);
+      g.closePath();
+    };
+    const ellipsePath = (cx, cy, rx, ry) => {
+      g.beginPath();
+      if (typeof g.ellipse === "function") {
+        g.ellipse(cx, cy, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, Math.PI * 2);
+        return;
+      }
+      g.save();
+      g.translate(cx, cy);
+      g.scale(Math.max(0.1, rx), Math.max(0.1, ry));
+      g.arc(0, 0, 1, 0, Math.PI * 2);
+      g.restore();
+    };
+    const fitText = (text, maxW) => {
+      let t = String(text || "");
+      if (typeof g.measureText !== "function" || g.measureText(t).width <= maxW) return t;
+      while (t.length > 1 && g.measureText(`${t}…`).width > maxW) t = t.slice(0, -1);
+      return `${t}…`;
+    };
+    // Pílula de texto (rótulo do token, pin, selo de névoa):
+    // fundo/borda/cor/fonte do estilo computado quando existe,
+    // senão o visual do CSS (fundo escuro translúcido, texto
+    // claro, borda na cor do dono).
+    const drawPill = (el, r, text, borderColor, radiusCss = 4) => {
+      if (!onPhoto(r) || !text) return;
+      g.save();
+      roundRectPath(r, radiusCss * s);
+      g.fillStyle = pillBg(el);
+      g.fill();
+      g.lineWidth = Math.max(1, s);
+      g.strokeStyle = styleProp(el, "borderTopColor") || borderColor || "#ffffff";
+      g.stroke();
+      const cs = computed(el);
+      const fontPx = cs && parseFloat(cs.fontSize) > 0
+        ? parseFloat(cs.fontSize) * sy
+        : Math.max(7, r.h * 0.62);
+      const weight = (cs && cs.fontWeight) || "600";
+      g.font = `${weight} ${fontPx}px Inter, sans-serif`;
+      g.fillStyle = styleProp(el, "color") || "#f5f5f5";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(fitText(text, Math.max(4, r.w - 10 * sx)), r.x + r.w / 2, r.y + r.h / 2 + fontPx * 0.04);
+      g.restore();
+    };
+    // Imagem decodificada e segura para o canvas: data:/blob:
+    // não mancham o canvas; https: de outra origem sem CORS
+    // mancharia e o toDataURL lançaria, derrubando a foto
+    // inteira — por isso continua fora (limitação documentada).
+    const findImg = (el) => {
+      if (!el) return null;
+      if (typeof el.querySelector === "function") {
+        const hit = el.querySelector("img");
+        if (hit) return hit;
+      }
+      for (const child of el.children || []) {
+        if (String(child.tagName || "").toUpperCase() === "IMG") return child;
+        const deep = findImg(child);
+        if (deep) return deep;
+      }
+      return null;
+    };
+    const drawableImg = (img) =>
+      img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0 &&
+      /^(data:|blob:)/.test(String(img.src || ""))
+        ? img
+        : null;
+    // object-fit: contain + object-position: bottom, SEM recorte
+    // circular: o recorte em pé inteiro, com a transparência.
+    const drawContainBottom = (img, r) => {
+      const scale = Math.min(r.w / img.naturalWidth, r.h / img.naturalHeight);
+      const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
+      try {
+        g.drawImage(img, r.x + (r.w - dw) / 2, r.y + r.h - dh, dw, dh);
+      } catch (_) {}
+    };
+
+    const items = []; // { bottom, draw } — ordenados no fim
+
+    // --- tokens (marcadores HTML do runtime) ---
     for (const [id, entry] of tokenMarkers()) {
       const t = state.tokens.find((x) => x.id === id);
-      const fig = entry.el.querySelector(".tk-figure");
-      if (!t || !fig || entry.el.style.display === "none") continue;
-      const r = fig.getBoundingClientRect();
-      const cx = (r.left + r.width / 2 - cr.left) * sx, cy = (r.top + r.height / 2 - cr.top) * sy;
-      const rad = (Math.max(r.width, r.height) / 2) * Math.min(sx, sy);
-      if (cx < -rad || cy < -rad || cx > out.width + rad || cy > out.height + rad || rad < 2) continue;
-      g.save();
-      g.beginPath();
-      g.arc(cx, cy, rad, 0, Math.PI * 2);
-      g.fillStyle = t.color;
-      g.fill();
-      g.lineWidth = Math.max(1.5, rad * 0.12);
-      g.strokeStyle = "#fff";
-      g.stroke();
-      const img = fig.querySelector("img");
-      if (img && img.complete && img.naturalWidth && /^data:/.test(img.src)) {
-        g.clip();
-        try { g.drawImage(img, cx - rad, cy - rad, rad * 2, rad * 2); } catch (_) {}
-      } else {
-        g.fillStyle = "#fff";
-        g.font = `700 ${Math.max(8, rad)}px Inter, sans-serif`;
-        g.textAlign = "center";
-        g.textBaseline = "middle";
-        g.fillText(initials(t.name), cx, cy);
-      }
-      g.restore();
+      const el = entry && entry.el;
+      if (!t || !el || !isShown(el)) continue;
+      const figure = findByClass(el, "tk-figure");
+      const figureRect = rectOf(figure);
+      const baseRect = rectOf(findByClass(el, "tk-base"));
+      const anchor = baseRect || figureRect || rectOf(el);
+      if (!onPhoto(anchor) && !onPhoto(figureRect)) continue;
+      items.push({
+        bottom: anchor ? anchor.y + anchor.h : 0,
+        draw: () => {
+          g.save();
+          g.globalAlpha = opacityOf(el);
+          // Sombra elíptica macia no chão (gradiente do CSS).
+          const shadowRect = rectOf(findByClass(el, "tk-shadow"));
+          if (onPhoto(shadowRect)) {
+            const cx = shadowRect.x + shadowRect.w / 2;
+            const cy = shadowRect.y + shadowRect.h / 2;
+            const rx = shadowRect.w / 2, ry = shadowRect.h / 2;
+            if (typeof g.createRadialGradient === "function") {
+              g.save();
+              g.translate(cx, cy);
+              g.scale(Math.max(0.1, rx), Math.max(0.1, ry));
+              const grad = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+              grad.addColorStop(0, "rgba(0, 0, 0, 0.55)");
+              grad.addColorStop(0.55, "rgba(0, 0, 0, 0.28)");
+              grad.addColorStop(0.72, "rgba(0, 0, 0, 0)");
+              grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+              g.beginPath();
+              g.arc(0, 0, 1, 0, Math.PI * 2);
+              g.fillStyle = grad;
+              g.fill();
+              g.restore();
+            } else {
+              ellipsePath(cx, cy, rx, ry);
+              g.fillStyle = "rgba(0, 0, 0, 0.4)";
+              g.fill();
+            }
+          }
+          // Base elíptica colorida (identidade/seleção).
+          if (onPhoto(baseRect)) {
+            const cx = baseRect.x + baseRect.w / 2;
+            const cy = baseRect.y + baseRect.h / 2;
+            ellipsePath(cx, cy, baseRect.w / 2, baseRect.h / 2);
+            g.save();
+            g.globalAlpha *= 0.3;
+            g.fillStyle = t.color;
+            g.fill();
+            g.restore();
+            ellipsePath(cx, cy, baseRect.w / 2, baseRect.h / 2);
+            g.lineWidth = Math.max(1, 2 * s);
+            g.strokeStyle = t.color;
+            g.stroke();
+          }
+          // Figura: recorte em pé OU círculo de inicial, como na tela.
+          const img = figure ? drawableImg(findImg(figure)) : null;
+          const initialEl = findByClass(el, "tk-initial");
+          if (img && onPhoto(figureRect)) {
+            g.save();
+            // drop-shadow(0 2px 3px rgba(0,0,0,.7)) do CSS.
+            g.shadowColor = "rgba(0, 0, 0, 0.7)";
+            g.shadowBlur = 3 * s;
+            g.shadowOffsetY = 2 * s;
+            drawContainBottom(img, figureRect);
+            g.restore();
+          } else if (initialEl) {
+            const r = rectOf(initialEl) || figureRect;
+            if (onPhoto(r)) {
+              const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+              const rad = Math.min(r.w, r.h) / 2;
+              g.beginPath();
+              g.arc(cx, cy, rad, 0, Math.PI * 2);
+              g.fillStyle = styleProp(initialEl, "backgroundColor") || t.color;
+              g.fill();
+              g.lineWidth = Math.max(1, 2 * s);
+              g.strokeStyle = "rgba(0, 0, 0, 0.55)";
+              g.stroke();
+              g.fillStyle = styleProp(initialEl, "color") || "#111111";
+              g.font = `700 ${Math.max(7, rad * 0.82)}px Inter, sans-serif`;
+              g.textAlign = "center";
+              g.textBaseline = "middle";
+              g.fillText(initials(t.name), cx, cy + rad * 0.04);
+            }
+          }
+          // Rótulo de nome (some no zoom afastado via CSS — o
+          // retângulo/estilo computado já reflete isso).
+          const label = findByClass(el, "tk-label");
+          if (label && isShown(label)) {
+            drawPill(label, rectOf(label), label.textContent || t.name, t.color, 4);
+          }
+          const fog = findByClass(el, "tk-fog");
+          if (fog && isShown(fog)) {
+            drawPill(fog, rectOf(fog), fog.textContent || "Névoa", "#888888", 3);
+          }
+          g.restore();
+        },
+      });
     }
+
+    // --- pins (marcadores HTML do runtime) ---
+    const pinMarkers = runtime.pinMarkers || new Map();
+    for (const [id, entry] of pinMarkers) {
+      const pin = (state.pins || []).find((p) => p.id === id);
+      const el = entry && entry.el;
+      if (!pin || !el || !isShown(el)) continue;
+      const r = rectOf(el);
+      if (!onPhoto(r)) continue;
+      items.push({
+        bottom: r.y + r.h,
+        draw: () => {
+          g.save();
+          g.globalAlpha = opacityOf(el);
+          roundRectPath(r, 4 * s);
+          g.fillStyle = pillBg(el);
+          g.fill();
+          g.lineWidth = Math.max(1, s);
+          g.strokeStyle = pin.color || "#ffffff";
+          g.stroke();
+          // O ícone é um <svg><use> do sprite: na foto vira um
+          // ponto na cor do pin (limitação documentada no PR 44).
+          const dotR = Math.max(2, Math.min(r.h * 0.22, 5 * s));
+          g.beginPath();
+          g.arc(r.x + 9 * sx + dotR * 0.4, r.y + r.h / 2, dotR, 0, Math.PI * 2);
+          g.fillStyle = pin.color || "#ffffff";
+          g.fill();
+          const cs = computed(el);
+          const fontPx = cs && parseFloat(cs.fontSize) > 0
+            ? parseFloat(cs.fontSize) * sy
+            : Math.max(7, r.h * 0.58);
+          g.font = `${(cs && cs.fontWeight) || "600"} ${fontPx}px Inter, sans-serif`;
+          g.fillStyle = styleProp(el, "color") || "#f5f5f5";
+          g.textAlign = "left";
+          g.textBaseline = "middle";
+          const tx = r.x + 9 * sx + dotR * 2 + 5 * sx;
+          g.fillText(fitText(pin.name, Math.max(4, r.x + r.w - tx - 6 * sx)), tx, r.y + r.h / 2 + fontPx * 0.04);
+          g.restore();
+        },
+      });
+    }
+
+    // --- fichinhas de ocupante (veículo/portal) ---
+    // Vivem só no DOM do mapa (.car-badge > .cb-chip); a busca é
+    // restrita ao contêiner do mapa para painel/celular nunca
+    // entrarem na foto.
+    let badgeRoot = null;
+    try {
+      badgeRoot =
+        (typeof map.getContainer === "function" && map.getContainer()) ||
+        (doc && typeof doc.getElementById === "function" && doc.getElementById("map")) ||
+        doc;
+    } catch (_) {
+      badgeRoot = doc;
+    }
+    for (const badge of findAllByClass(badgeRoot, "car-badge")) {
+      if (!isShown(badge)) continue;
+      const badgeRect = rectOf(badge);
+      if (!onPhoto(badgeRect)) continue;
+      const chips = findAllByClass(badge, "cb-chip");
+      items.push({
+        bottom: badgeRect.y + badgeRect.h,
+        draw: () => {
+          g.save();
+          g.globalAlpha = opacityOf(badge);
+          roundRectPath(badgeRect, 12 * s);
+          g.fillStyle = styleProp(badge, "backgroundColor") || "rgba(24, 24, 24, 0.95)";
+          g.fill();
+          g.lineWidth = Math.max(1, s);
+          g.strokeStyle = styleProp(badge, "borderTopColor") || "rgba(255, 255, 255, 0.35)";
+          g.stroke();
+          for (const chip of chips) {
+            if (!isShown(chip)) continue;
+            const r = rectOf(chip);
+            if (!onPhoto(r)) continue;
+            const tokenId = chip.dataset && chip.dataset.tk;
+            const t = state.tokens.find((x) => x.id === tokenId);
+            const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+            const rad = Math.min(r.w, r.h) / 2;
+            g.save();
+            g.beginPath();
+            g.arc(cx, cy, rad, 0, Math.PI * 2);
+            g.fillStyle = (t && t.color) || styleProp(chip, "backgroundColor") || "#888888";
+            g.fill();
+            // Na bicicleta (photo) o chip mostra o recorte
+            // inteiro dentro do círculo — aqui o recorte
+            // circular É o visual da tela, então clip é fiel.
+            // A imagem decodificada vem do marcador do token
+            // (oculto dentro do veículo, mas já decodificado).
+            if (hasClass(chip, "has-img") && t) {
+              const entry = tokenMarkers().get(t.id);
+              const markerImg = entry && entry.el
+                ? findByClass(entry.el, "tk-figure")
+                : null;
+              const img = drawableImg(findImg(markerImg));
+              if (img) {
+                g.beginPath();
+                g.arc(cx, cy, rad, 0, Math.PI * 2);
+                g.clip();
+                drawContainBottom(img, r);
+              }
+            } else if (t) {
+              g.fillStyle = "#ffffff";
+              g.font = `700 ${Math.max(7, rad * 0.85)}px Inter, sans-serif`;
+              g.textAlign = "center";
+              g.textBaseline = "middle";
+              g.fillText(initials(t.name), cx, cy + rad * 0.04);
+            }
+            g.restore();
+            g.beginPath();
+            g.arc(cx, cy, rad, 0, Math.PI * 2);
+            g.lineWidth = Math.max(1, 2 * s);
+            g.strokeStyle = "#ffffff";
+            g.stroke();
+            if (hasClass(chip, "selected")) {
+              g.beginPath();
+              g.arc(cx, cy, rad + Math.max(1.5, 2 * s), 0, Math.PI * 2);
+              g.lineWidth = Math.max(1, 2 * s);
+              g.strokeStyle = "#ffffff";
+              g.stroke();
+            }
+          }
+          g.restore();
+        },
+      });
+    }
+
+    // Mais perto da câmera (mais embaixo na tela) por cima.
+    items.sort((a, b) => a.bottom - b.bottom);
+    for (const item of items) item.draw();
     return out.toDataURL("image/jpeg", quality);
   }
-
   function phoneShoot() {
     try {
       const data = isOnline() ? captureScene(520, 0.6) : captureScene();
