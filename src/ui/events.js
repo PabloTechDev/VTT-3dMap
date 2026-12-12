@@ -588,7 +588,10 @@ export function createEvents({
         else if (typeof hooks.setTokenPreview === "function")
           hooks.setTokenPreview(draft.image);
       } catch (err) {
-        notify("Não foi possível ler essa imagem.", "warn");
+        // PR 43: o motivo de verdade (tipo/tamanho/formato),
+        // não um genérico que esconde a causa.
+        notify(err && err.message ? err.message : "Não foi possível ler essa imagem.", "warn");
+        e.target.value = "";
       }
     });
     getEl("tk-url").addEventListener("input", (e) => {
@@ -609,6 +612,25 @@ export function createEvents({
       if (tokens && typeof tokens.setTokenPreview === "function")
         tokens.setTokenPreview("");
       else if (typeof hooks.setTokenPreview === "function") hooks.setTokenPreview("");
+    });
+
+    // PR 43: slider de escala do recorte — prévia ao vivo no
+    // marcador do mapa (sem persistir) e restauração ao fechar
+    // o diálogo sem salvar. Passa pelo `tokens` real montado
+    // no main.js; sem ele, só o rótulo acompanha.
+    getEl("tk-scale").addEventListener("input", (e) => {
+      const draft = runtime.tokenDraft;
+      const scale = Number(e.target.value) || 1;
+      if (draft) draft.scale = scale;
+      const out = getEl("tk-scale-val");
+      if (out) out.textContent = `${Math.round(scale * 100)}%`;
+      if (draft && draft.id && tokens && typeof tokens.previewTokenScale === "function")
+        tokens.previewTokenScale(draft.id, scale);
+    });
+    getEl("dlg-token").addEventListener("close", () => {
+      const draft = runtime.tokenDraft;
+      if (draft && draft.id && tokens && typeof tokens.restoreTokenScalePreview === "function")
+        tokens.restoreTokenScalePreview(draft.id);
     });
 
     getEl("token-list").addEventListener("click", (e) => {

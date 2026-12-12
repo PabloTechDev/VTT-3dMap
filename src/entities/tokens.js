@@ -77,12 +77,33 @@ import { getObject as getObjectFromState } from "./objects.js";
 import { isVehicle } from "./specs.js";
 import { createHistory } from "../core/history.js";
 import { assignTokenOwner } from "./player-move.js";
+import {
+  TOKEN_IMAGE_LIMITS,
+  alphaBBox,
+  clampTokenScale,
+  normalizeRepresentation,
+  pickTokenImageEncoding,
+  resizeImageSize,
+  tokenHasImage,
+  tokenImageSizeSteps,
+  tokenScale,
+  validateTokenImageFile,
+} from "./token-image.js";
+
+// PR 43: a lógica pura do token-imagem mora em
+// `token-image.js` (o store lê a mesma regra no sanitize);
+// reexportada daqui para quem já importava de `tokens.js`.
+export { resizeImageSize } from "./token-image.js";
 
 /** Assinatura de um token (para não recriar o marcador à toa). */
 export function tokenSignature(t) {
   // PR 40: ownerUid entra na assinatura — vincular/desvincular
   // recria o marcador com a classe `mine` certa no jogador.
-  return [t.name, t.stand, t.color, t.size, t.image, t.ownerUid || ""].join("|");
+  // PR 43: kind/escala da representação também — trocar a
+  // imagem ou a escala recria o marcador no tamanho novo, na
+  // tela do mestre e na dos jogadores (broadcast).
+  const rep = normalizeRepresentation(t.representation, t.image);
+  return [t.name, t.stand, t.color, t.size, t.image, t.ownerUid || "", rep.kind, rep.scale].join("|");
 }
 
 /** Token selecionado (ou `null`). Pura. */
@@ -129,27 +150,27 @@ export function isTokenVisibleToPlayers(state, geo, token, poleLit, opts = {}) {
 }
 
 /**
- * Tamanho final de uma imagem redimensionada para caber em
- * `maxSide` (o maior lado vira `maxSide`, proporção mantida,
- * mínimo 1 px). Pura — a matemática de `fileToDataURL`.
- */
-export function resizeImageSize(width, height, maxSide = 320) {
-  const k = Math.min(1, maxSide / Math.max(width, height));
-  return {
-    w: Math.max(1, Math.round(width * k)),
-    h: Math.max(1, Math.round(height * k)),
-  };
-}
-
-/**
- * Lê um arquivo de imagem e devolve um PNG redimensionado
- * (maior lado 320 px) como data URL. `FileReader`/`Image`/
- * criação de canvas são injetáveis para os testes usarem stubs;
- * sem eles, usa os globais do navegador e lança erro claro se
- * não existirem (Node sem injeção).
+ * Lê um arquivo de imagem e devolve o data URL do recorte do
+ * token (PR 43): valida tipo/tamanho, redimensiona no canvas
+ * (maior lado `maxSide`), apara as margens transparentes e
+ * codifica preservando o alfa — WebP (qualidade 0,85) e PNG
+ * são tentados e o menor que couber no teto de
+ * `TOKEN_IMAGE_LIMITS.maxDataUrlChars` vence; se nenhum couber,
+ * o lado desce em degraus até caber. Nunca JPEG: achataria a
+ * transparência em fundo (o padrão JPEG do celular/InstaGrão
+ * serve para foto, não para recorte). Navegador sem WebP no
+ * canvas (Safari antigo) devolve PNG ao pedir WebP — o
+ * candidato continua válido e o PNG é o resultado.
+ * `FileReader`/`Image`/criação de canvas são injetáveis para os
+ * testes usarem stubs; sem eles, usa os globais do navegador e
+ * lança erro claro se não existirem (Node sem injeção).
+ * O padrão de `maxSide` (320) é o histórico desta função; o
+ * caminho do token passa `TOKEN_IMAGE_LIMITS.maxSide` (512).
  */
 export function fileToDataURL(file, opts = {}) {
   const maxSide = opts.maxSide !== undefined ? opts.maxSide : 320;
+  const invalid = validateTokenImageFile(file);
+  if (invalid) return Promise.reject(new Error(invalid));
   const FileReaderCtor =
     opts.FileReader || (typeof FileReader !== "undefined" ? FileReader : null);
   const ImageCtor =
@@ -169,14 +190,48 @@ export function fileToDataURL(file, opts = {}) {
     const reader = new FileReaderCtor();
     reader.onerror = () => reject(new Error("Falha ao ler o arquivo"));
     reader.onload = () => {
+      if (!String(reader.result || "").startsWith("data:image/"))
+        return reject(new Error("Esse arquivo não é uma imagem. Use PNG (com fundo removido), WebP ou JPG."));
       const img = new ImageCtor();
-      img.onerror = () => reject(new Error("Imagem inválida"));
+      img.onerror = () => reject(new Error("Imagem inválida — não consegui abrir esse arquivo (formato não suportado pelo navegador?)."));
       img.onload = () => {
-        const { w, h } = resizeImageSize(img.width, img.height, maxSide);
-        const canvas = createCanvas(w, h);
-        if (!canvas) return reject(new Error("Canvas indisponível"));
-        canvas.getContext("2d").drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/png"));
+        try {
+          const w0 = img.naturalWidth || img.width || 0;
+          const h0 = img.naturalHeight || img.height || 0;
+          if (!w0 || !h0) return reject(new Error("Imagem inválida — não consegui abrir esse arquivo."));
+          if (Math.max(w0, h0) > TOKEN_IMAGE_LIMITS.maxSourceSide)
+            return reject(new Error(`Essa imagem é grande demais (${w0}×${h0} px; máx. ${TOKEN_IMAGE_LIMITS.maxSourceSide} px por lado). Exporte menor e tente de novo.`));
+          for (const side of tokenImageSizeSteps(maxSide)) {
+            const { w, h } = resizeImageSize(w0, h0, side);
+            let canvas = createCanvas(w, h);
+            if (!canvas) return reject(new Error("Canvas indisponível"));
+            const g = canvas.getContext("2d");
+            g.drawImage(img, 0, 0, w, h);
+            // Apara margem transparente (arte exportada costuma
+            // vir com respiro; sem aparar, o personagem flutua
+            // acima da base e a escala mente).
+            if (typeof g.getImageData === "function") {
+              const bbox = alphaBBox(g.getImageData(0, 0, w, h).data, w, h);
+              if (bbox && !bbox.w)
+                return reject(new Error("Essa imagem é toda transparente — não sobrou personagem para o token."));
+              if (bbox) {
+                const cropped = createCanvas(bbox.w, bbox.h);
+                if (cropped) {
+                  cropped.getContext("2d").drawImage(canvas, bbox.x, bbox.y, bbox.w, bbox.h, 0, 0, bbox.w, bbox.h);
+                  canvas = cropped;
+                }
+              }
+            }
+            const encoded = pickTokenImageEncoding([
+              canvas.toDataURL("image/webp", TOKEN_IMAGE_LIMITS.webpQuality),
+              canvas.toDataURL("image/png"),
+            ]);
+            if (encoded) return resolve(encoded);
+          }
+          reject(new Error("Não consegui reduzir essa imagem o bastante para o token. Tente uma arte menor ou com menos detalhe."));
+        } catch (err) {
+          reject(err);
+        }
       };
       img.src = String(reader.result);
     };
@@ -326,9 +381,15 @@ export function createTokens({
   function createTokenElement(token) {
     if (!doc) return null;
     const el = doc.createElement("div");
-    el.className = "tk";
+    // PR 43: com imagem, o token é o recorte de papel em pé
+    // (billboard do marcador HTML do MapLibre, sempre de frente
+    // para a câmera, ancorado embaixo na posição do token);
+    // sem imagem, exatamente o círculo de inicial de sempre.
+    const hasImage = tokenHasImage(token);
+    el.className = hasImage ? "tk has-image" : "tk";
     el.style.setProperty("--token-color", token.color);
     el.style.setProperty("--size-m", SIZE_METERS_CFG[token.size] || 5);
+    el.style.setProperty("--tk-scale", tokenScale(token));
     el.title = token.stand ? `${token.name} · ${token.stand}` : token.name;
 
     const fogEl = doc.createElement("span");
@@ -342,10 +403,15 @@ export function createTokens({
 
     const figure = doc.createElement("div");
     figure.className = "tk-figure";
-    if (token.image) {
+    if (hasImage) {
       const img = doc.createElement("img");
       img.alt = token.name;
       img.draggable = false;
+      // Decodifica uma vez, fora do caminho crítico: o marcador
+      // só é recriado quando a assinatura muda (imagem/escala/
+      // nome...), nunca por frame — custo por frame zero além
+      // do que o marcador HTML já custava.
+      img.decoding = "async";
       img.src = token.image;
       img.onerror = () => {
         const fallback = doc.createElement("div");
@@ -365,7 +431,16 @@ export function createTokens({
     base.className = "tk-base";
 
     figure.appendChild(fogEl);
-    el.append(label, figure, base);
+    if (hasImage) {
+      // Sombra elíptica macia no chão, sob os pés do recorte —
+      // é ela que vende o "está pisando no mapa". A base
+      // colorida continua embaixo (identidade/seleção).
+      const shadow = doc.createElement("div");
+      shadow.className = "tk-shadow";
+      el.append(label, figure, shadow, base);
+    } else {
+      el.append(label, figure, base);
+    }
 
     // PR 40: o próprio token do jogador é arrastável na visão
     // dele (pointer events delegados ao player-move no main.js);
@@ -652,6 +727,25 @@ export function createTokens({
     });
   }
 
+  /**
+   * PR 43: prévia ao vivo da escala enquanto o mestre arrasta
+   * o slider do diálogo — só mexe na variável CSS do marcador
+   * existente (sem recriar elemento, sem persistir, sem
+   * broadcast). `restoreTokenScalePreview` volta para a escala
+   * gravada no token (cancelar o diálogo não muda o mapa; ao
+   * salvar, a escala gravada já é a nova e restaurar é no-op
+   * visual). Ligados em `src/ui/events.js` (slider + fechar o
+   * diálogo) sobre o `tokens` real que o `main.js` monta.
+   */
+  function previewTokenScale(id, scale) {
+    const entry = (runtime.tokenMarkers || new Map()).get(id);
+    if (entry && entry.el) entry.el.style.setProperty("--tk-scale", clampTokenScale(scale));
+  }
+  function restoreTokenScalePreview(id) {
+    const token = state.tokens.find((t) => t.id === id);
+    if (token) previewTokenScale(id, tokenScale(token));
+  }
+
   // ---------- Diálogo de token ----------
   function setTokenPreview(src) {
     const box = getEl("tk-preview");
@@ -678,6 +772,8 @@ export function createTokens({
     runtime.tokenDraft = {
       id: token ? token.id : null,
       image: token ? token.image : "",
+      // PR 43: escala editável do recorte (slider do diálogo).
+      scale: token ? tokenScale(token) : 1,
     };
     const title = getEl("token-dlg-title");
     if (title) title.textContent = token ? "Editar token" : "Novo token";
@@ -726,6 +822,9 @@ export function createTokens({
     }
     setVal("tk-url", token && /^https?:/i.test(token.image) ? token.image : "");
     setVal("tk-file", "");
+    setVal("tk-scale", runtime.tokenDraft.scale);
+    const scaleVal = getEl("tk-scale-val");
+    if (scaleVal) scaleVal.textContent = `${Math.round(runtime.tokenDraft.scale * 100)}%`;
     setTokenPreview(runtime.tokenDraft.image);
     const dlg = getEl("dlg-token");
     if (dlg && typeof dlg.showModal === "function") dlg.showModal();
@@ -758,6 +857,13 @@ export function createTokens({
       initiative: checked("tk-initiative"),
       image: validImage(draft.image) ? draft.image : "",
     };
+    // PR 43: representação extensível (kind + escala). A imagem
+    // continua em `image` (fonte da verdade, referência @img:
+    // na nuvem); a escala vem do slider (draft) e é clampada.
+    data.representation = normalizeRepresentation(
+      { scale: draft.scale !== undefined ? draft.scale : val("tk-scale") },
+      data.image,
+    );
 
     let token;
     if (draft.id) {
@@ -829,11 +935,15 @@ export function createTokens({
     moveTokenToCell,
     deleteToken,
     focusToken,
+    previewTokenScale,
+    restoreTokenScalePreview,
     setTokenPreview,
     openTokenDialog,
     fileToDataURL: (file, maxSide) =>
       fileToDataURL(file, {
-        maxSide,
+        // PR 43: o upload do token usa o teto de 512 px (a
+        // função genérica mantém o padrão histórico de 320).
+        maxSide: maxSide !== undefined ? maxSide : TOKEN_IMAGE_LIMITS.maxSide,
         FileReader: hooks.FileReader,
         Image: hooks.Image,
         createCanvas: hooks.createCanvas,

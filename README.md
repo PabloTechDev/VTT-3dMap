@@ -7,15 +7,16 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 42 — passada de performance do mapa.**
-> Três portões, nenhuma mudança visual no zoom de jogo: o
-> vento para de reescrever as 588 árvores com o mapa
-> afastado (congela uma vez abaixo do zoom 14,5), os 4 ticks
-> visuais respeitam aba oculta (ocupante do portal
-> ressincroniza ao voltar) e o flicker de postes não varre
-> mais todos os drawings a cada 70 ms (cache de faulty com
-> revarredura de 1 s). Nada para configurar. Ver
-> `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> **Estado atual: PR 43 — token-imagem (Rota A).**
+> Personagem em pé no mapa: PNG sem fundo vira recorte de
+> papel (billboard com sombra elíptica) para jogador, NPC e
+> inimigo, com escala editável por slider (prévia ao vivo),
+> compressão no cliente preservando transparência
+> (WebP/PNG, teto de 350 mil caracteres) sobre o padrão de
+> imagem existente (data URL + nó `images` no Firebase) e
+> representação extensível (`kind`/`scale`) como terreno da
+> Rota B. Nada para configurar. Ver
+> `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
 > `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,
@@ -106,7 +107,8 @@ styles/
                           # (`refreshCars`/`syncTokenMarkers` ligados no
                           #  `main.js` no PR 28 — sem eles, `cars-source`
                           #  ficava vazia e o token duplicava ao embarcar)
-    tokens.js             # tokens: marcadores, movimento, alcance, diálogo (+ vínculo com jogador, PR 40)
+    tokens.js             # tokens: marcadores, movimento, alcance, diálogo (+ vínculo com jogador, PR 40; recorte/escala, PR 43)
+    token-image.js        # token-imagem puro: validação/compressão do upload, representação kind/scale (PR 43)
     player-move.js        # movimentação do jogador: vínculo, intenções, piloto/passageiro, joystick sem dica permanente (PR 40 + PR 41)
     pins.js               # pins editáveis: marcadores, lista, placing (visibilidade pelo FOV atual, PR 22; só dentro da pegada do pai lá dentro, PR 23)
     index.js              # barrel das entidades
@@ -213,8 +215,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-970 testes (967 pass + 3 skipped pré-existentes; base PR 1–41
-com 964 + 6 novos da PR 42), sem dependências, sem build.
+984 testes (981 pass + 3 skipped pré-existentes; base PR 1–42
+com 970 + 14 novos da PR 43), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`

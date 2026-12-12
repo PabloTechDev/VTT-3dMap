@@ -39,6 +39,7 @@ import {
 } from "../config/constants.js";
 import { clamp, validImage } from "./utils.js";
 import { enforceObjectBudget } from "../entities/interiors.js";
+import { normalizeRepresentation } from "../entities/token-image.js";
 
 // ---------------------------------------------------------------------------
 // RLE da névoa de guerra (verbatim, seção 3)
@@ -235,6 +236,12 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
       color: /^#[0-9a-fA-F]{6}$/.test(t.color) ? t.color : "#8f63d9",
       size: SIZE_METERS[t.size] ? t.size : "M",
       image: validImage(t.image) ? t.image : "",
+      // PR 43 — representação do token (kind image/initial +
+      // escala editável do recorte). Save antigo sem o campo
+      // migra sozinho (imagem se houver, escala 1); é este
+      // sanitize que faz a escala sobreviver a save local,
+      // export/import, nuvem e broadcast dos jogadores.
+      representation: normalizeRepresentation(t.representation, validImage(t.image) ? t.image : ""),
       initiative: t.initiative !== false,
       freeCoords:
         Array.isArray(t.freeCoords) && t.freeCoords.length === 2
