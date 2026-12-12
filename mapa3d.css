@@ -3923,3 +3923,70 @@ button.ph-group-sender.is-unknown {
     --sb-width: 340px;
   }
 }
+
+/* PR 45 — banco do celular + administração do mestre.
+   Preto e branco, alvos de toque de 44px+, fonte de 16px nos
+   campos do painel (sem zoom no iOS). */
+.ph-bank-balance {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1em;
+  padding: 0.9em;
+  margin-bottom: 0.8em;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 0.8em;
+  background: #111111;
+  color: #ffffff;
+}
+.ph-bank-balance small { opacity: 0.7; font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.05em; }
+.ph-bank-balance b { font-size: 1.7em; line-height: 1.15; }
+.ph-bank-pending, .ph-bank-err, .ph-bank-ok { font-size: 0.82em; margin: 0 0 0.7em; }
+.ph-bank-err { font-weight: 700; }
+.ph-bank-title { margin: 1em 0 0.4em; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.75; }
+.ph-bank-rows { display: flex; flex-direction: column; }
+.ph-bank-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7em;
+  padding: 0.55em 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  min-height: 44px;
+}
+.ph-bank-in, .ph-bank-out { white-space: nowrap; }
+.gm-bank {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.gm-bank-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.gm-bank-head b { font-size: 15px; color: inherit; text-transform: none; letter-spacing: 0; }
+.gm-bank-form { display: flex; flex-direction: column; gap: 6px; }
+.gm-bank-form .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.gm-bank-form input {
+  flex: 1 1 120px;
+  min-height: 44px;
+  padding: 6px 8px;
+  font-size: 16px;
+  font-family: inherit;
+  color: inherit;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-sizing: border-box;
+}
+.gm-bank-form .btn { flex: 1; min-height: 44px; }
+.gm-bank-ok { margin: 0; font-size: 12px; font-weight: 700; }
+.gm-bank-npcs { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }

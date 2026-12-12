@@ -110,6 +110,17 @@
  * dados do celular. LilZap: as ações (adicionar contato /
  * novo grupo) ganham respiro e hierarquia antes da lista.
  *
+ * PR 45 — banco do celular: app "Banco" com saldo, extrato e
+ * transferência pelo número de celular. A tela só lê o
+ * livro-razão do mestre via `hooks.cloud.bankState()` e pede
+ * transferência via `hooks.cloud.bankTransfer()` (intenção
+ * validada pelo mestre — ver `src/phone/bank.js` e o
+ * cabeçalho de `src/online/cloud.js`). Nada do banco entra em
+ * `phone.data`: saldo não é dado do aparelho, é da mesa, e os
+ * dados existentes do celular ficam intocados. Offline, o
+ * app mostra saldo R$ 0 e pede sala online (sem fingir
+ * transferência local).
+ *
  * PR 44 — câmera fiel à tela: `captureScene` compõe o canvas do
  * mapa com os elementos HTML da cena nos retângulos reais da
  * tela (recorte em pé do PR 43 sem clip circular, sombra, base,
@@ -133,6 +144,7 @@ import {
   parseOpenMeteoWeather,
   sanitizeWeatherData,
 } from "./extras.js";
+import { bankBalanceOf, bankStatement, formatBRL } from "./bank.js";
 
 /** Chave do localStorage do celular (nunca o save do mapa). */
 export const PHONE_KEY = "jojo_vtt_phone_v1";
@@ -156,6 +168,8 @@ export const PHONE_APPS = [
   { id: "horoscopo", name: "Horóscopo", ico: "🔮", bg: "linear-gradient(45deg,#171717,#525252)" },
   { id: "clima", name: "Clima", ico: "🌦️", bg: "linear-gradient(45deg,#e5e5e5,#a3a3a3)" },
   { id: "relogio", name: "Relógio", ico: "⏱️", bg: "linear-gradient(135deg,#525252,#171717)" },
+  // PR 45: banco da mesa (saldo/extrato/transferência pelo número).
+  { id: "banco", name: "Banco", ico: "🏦", bg: "linear-gradient(135deg,#404040,#000000)" },
 ];
 /** Estilo do Mapinha: o mesmo OpenFreeMap gratuito do mapa principal. */
 export const PHONE_MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
@@ -544,6 +558,27 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     const c = getCloud();
     return (c && c.gmNews) || null;
   };
+  // PR 45 — Banco: o cloud escuta o livro-razão do mestre
+  // (`chats/bank_{mestre}/ledger` + `results`) e expõe o
+  // estado saneado; transferir grava a intenção no meu nó e
+  // o mestre valida/lança. Sem cloud, saldo é R$ 0 e a
+  // transferência é recusada com aviso (nada fingido).
+  const cloudListenBank = () => {
+    const c = getCloud();
+    if (c && typeof c.listenBank === "function") c.listenBank();
+  };
+  const bankState = () => {
+    const c = getCloud();
+    return c && typeof c.bankState === "function"
+      ? c.bankState()
+      : { entries: [], results: {}, loaded: false, online: false };
+  };
+  const cloudBankTransfer = async (payload) => {
+    const c = getCloud();
+    return c && typeof c.bankTransfer === "function"
+      ? c.bankTransfer(payload)
+      : { ok: false, error: "Entre numa sala online para usar o banco." };
+  };
   // `FileReader`/`Image` resolvidos na hora do uso (como o
   // `Audio` da PR 35): no navegador vêm da janela; nos testes,
   // de `hooks`. Sem eles, importar foto avisa em vez de lançar.
@@ -580,6 +615,12 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     groupDraft: { name: "", selected: {} },
     requests: {},
     reqNames: {},
+    // PR 45: rascunho/estado da tela do banco (sessão apenas;
+    // nunca entra em `phone.data` nem no save do celular).
+    bankDraft: { number: "", amount: "", desc: "" },
+    bankError: "",
+    bankNotice: "",
+    bankPendingId: "",
   };
   const contactStatus = (c) => (c && c.status) || "accepted"; // contatos antigos (sem status) valem como aceitos
   const contactByUid = (uid) => Object.entries(phone.data.contacts || {}).find(([, c]) => c && c.uid === uid) || null;
@@ -1238,6 +1279,76 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
   }
 
   // ---------- telas ----------
+  // PR 45 — tela do banco: saldo em destaque, transferir pelo
+  // número e extrato (mais recente primeiro). Saldo/extrato
+  // derivados do livro-razão do mestre; transferência pendente
+  // e recusa aparecem com o motivo real.
+  function renderBank(v) {
+    if (isOnline()) cloudListenBank();
+    const st = bankState();
+    const me = cloudUid();
+    const balance = me ? bankBalanceOf(st.entries, me) : 0;
+    const rows = me ? bankStatement(st.entries, me) : [];
+    const pending = phone.bankPendingId && !st.results[phone.bankPendingId];
+    const fmtWhen = (t) => {
+      const d = new Date(t);
+      return `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+    };
+    v.innerHTML = `<div class="ph-page"><h4>Banco <small class="ph-num">${fmtNumber(phoneNumber())}</small></h4>
+      <div class="ph-bank-balance"><small>Saldo atual</small><b>${escapeHTML(formatBRL(balance))}</b></div>
+      ${!st.online ? '<p class="ph-empty">Entre numa sala online para movimentar a conta. Todo mundo começa com R$ 0,00.</p>' : ""}
+      ${pending ? '<p class="ph-bank-pending">Transferência enviada — aguardando a confirmação do mestre…</p>' : ""}
+      ${phone.bankError ? `<p class="ph-bank-err">${escapeHTML(phone.bankError)}</p>` : ""}
+      ${phone.bankNotice ? `<p class="ph-bank-ok">${escapeHTML(phone.bankNotice)}</p>` : ""}
+      <form id="ph-bank-form" class="ph-form" autocomplete="off">
+        <input id="ph-bank-number" type="tel" maxlength="20" placeholder="Número de celular de quem recebe" value="${escapeHTML(phone.bankDraft.number)}" />
+        <input id="ph-bank-amount" type="text" inputmode="decimal" maxlength="20" placeholder="Valor (ex.: 50,00)" value="${escapeHTML(phone.bankDraft.amount)}" />
+        <input id="ph-bank-desc" type="text" maxlength="80" placeholder="Descrição (opcional)" value="${escapeHTML(phone.bankDraft.desc)}" />
+        <button type="submit" class="ph-btn" ${pending ? "disabled" : ""}>Transferir</button>
+      </form>
+      <h5 class="ph-bank-title">Extrato</h5>
+      ${rows.length
+        ? `<div class="ph-bank-rows">${rows.map((r) => `<div class="ph-bank-row">
+            <span class="ph-cinfo"><b>${escapeHTML(r.counterparty)}</b><small>${escapeHTML([fmtWhen(r.t), r.number ? fmtNumber(r.number) : "", r.desc].filter(Boolean).join(" · "))}</small></span>
+            <b class="${r.deltaCents >= 0 ? "ph-bank-in" : "ph-bank-out"}">${r.deltaCents >= 0 ? "+" : "−"} ${escapeHTML(formatBRL(Math.abs(r.deltaCents)))}</b>
+          </div>`).join("")}</div>`
+        : '<p class="ph-empty">Nenhuma movimentação ainda.</p>'}
+    </div>`;
+  }
+
+  /** Envia a intenção de transferência e acompanha o resultado. */
+  async function phoneBankTransfer() {
+    const draft = { ...phone.bankDraft };
+    phone.bankError = "";
+    phone.bankNotice = "";
+    const r = await cloudBankTransfer(draft);
+    if (!r || !r.ok) {
+      phone.bankError = (r && r.error) || "Não foi possível transferir.";
+      phoneRender();
+      return r;
+    }
+    phone.bankPendingId = r.id;
+    phone.bankDraft = { number: "", amount: "", desc: "" };
+    phoneRender();
+    // O resultado chega pelo listener do livro-razão/results;
+    // aqui só conferimos o desfecho para avisar na tela.
+    const started = Date.now();
+    const check = () => {
+      const res = bankState().results[r.id];
+      if (res) {
+        phone.bankPendingId = "";
+        if (res.ok) phone.bankNotice = "Transferência confirmada. Já está no extrato dos dois.";
+        else phone.bankError = res.error || "Transferência recusada pelo mestre.";
+        if (phone.view === "banco") phoneRender();
+        return;
+      }
+      if (Date.now() - started < 60000) setTimeoutFn(check, 800);
+      else if (phone.view === "banco") phoneRender(); // segue pendente na tela
+    };
+    setTimeoutFn(check, 800);
+    return r;
+  }
+
   function phoneRender() {
     if (!doc) return;
     const v = getEl("ph-view");
@@ -1400,6 +1511,8 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       // 15 min) e agenda a atualização automática.
       ensureWeather();
       v.innerHTML = renderClima(new Date(), weather);
+    } else if (phone.view === "banco") {
+      renderBank(v);
     } else if (phone.view === "relogio") {
       v.innerHTML = renderRelogio({ elapsed: stopwatch.elapsed(), running: stopwatch.running() });
     } else {
@@ -2469,7 +2582,8 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       else if (e.target.classList && e.target.classList.contains("ph-comment-form")) {
         const input = typeof e.target.querySelector === "function" ? e.target.querySelector("input") : null;
         feedComment(e.target.dataset.post, input ? input.value : phone.commentDrafts[e.target.dataset.post]);
-      } else if (e.target.id === "ph-add-form") phoneAddContact(getEl("ph-add-name").value, getEl("ph-add-num").value);
+      } else if (e.target.id === "ph-bank-form") phoneBankTransfer();
+      else if (e.target.id === "ph-add-form") phoneAddContact(getEl("ph-add-name").value, getEl("ph-add-num").value);
       else if (e.target.id === "ph-group-form") {
         // PR 36: seleção vem do rascunho (checkboxes), nome do input.
         const members = Object.entries(phone.groupDraft.selected)
@@ -2510,6 +2624,10 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         if (label) label.textContent = `${Math.round(b * 100)}%`;
         return;
       }
+      // PR 45: rascunho do banco sobrevive ao rerender.
+      if (e.target.id === "ph-bank-number") { phone.bankDraft.number = e.target.value; return; }
+      if (e.target.id === "ph-bank-amount") { phone.bankDraft.amount = e.target.value; return; }
+      if (e.target.id === "ph-bank-desc") { phone.bankDraft.desc = e.target.value; return; }
       if (e.target.id === "ph-post-text") {
         phone.postDraft = e.target.value;
         return;
@@ -2604,6 +2722,9 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     callShow,
     callClear,
     phoneCallStart,
+    // PR 45 — banco do celular.
+    renderBank,
+    phoneBankTransfer,
     initPhone,
     // Para os testes (e para o PR 12e): o player atual e o timer.
     getYtPlayer: () => ytPlayer,

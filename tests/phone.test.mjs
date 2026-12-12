@@ -172,11 +172,11 @@ function clickTarget(map = {}) {
 // Constantes
 // ---------------------------------------------------------------------------
 
-test("constantes: chave, ringtone, 12 apps (8 originais + 4 extras da PR 36) e 5 contatos", () => {
+test("constantes: chave, ringtone, 13 apps (8 originais + 4 extras da PR 36 + banco da PR 45) e 5 contatos", () => {
   assert.equal(PHONE_KEY, "jojo_vtt_phone_v1");
   assert.equal(RINGTONE_SRC, "audio/ringtone.mp4");
-  assert.deepEqual(PHONE_APPS.map((a) => a.id), ["cam", "gallery", "zap", "insta", "maps", "notes", "music", "set", "gazeta", "horoscopo", "clima", "relogio"]);
-  assert.deepEqual(PHONE_APPS.map((a) => a.name), ["Câmera", "Galeria", "LilZap", "InstaGrão", "Mapinha", "Anotaê", "Spotifai", "Ajustes", "Gazeta", "Horóscopo", "Clima", "Relógio"]);
+  assert.deepEqual(PHONE_APPS.map((a) => a.id), ["cam", "gallery", "zap", "insta", "maps", "notes", "music", "set", "gazeta", "horoscopo", "clima", "relogio", "banco"]);
+  assert.deepEqual(PHONE_APPS.map((a) => a.name), ["Câmera", "Galeria", "LilZap", "InstaGrão", "Mapinha", "Anotaê", "Spotifai", "Ajustes", "Gazeta", "Horóscopo", "Clima", "Relógio", "Banco"]);
   // PR 36: InstaGrão, Mapinha e Ajustes liberados (nenhum "em breve").
   assert.equal(PHONE_APPS.find((a) => a.id === "insta").soon, undefined);
   assert.equal(PHONE_APPS.find((a) => a.id === "maps").soon, undefined);
@@ -355,11 +355,11 @@ test("phoneToggle/phoneEscape: abre, maximiza, reduz e fecha", () => {
   assert.equal(phone.phone.max, false);
 });
 
-test("phoneRender: home lista os 12 apps; cam, galeria, notas, música, feed e mapa", () => {
+test("phoneRender: home lista os 13 apps; cam, galeria, notas, música, feed e mapa", () => {
   const { phone, doc } = makePhone();
   phone.phoneGo("home");
   const home = doc.getElementById("ph-view").innerHTML;
-  for (const name of ["Câmera", "Galeria", "LilZap", "InstaGrão", "Mapinha", "Anotaê", "Spotifai", "Ajustes", "Gazeta", "Horóscopo", "Clima", "Relógio"]) {
+  for (const name of ["Câmera", "Galeria", "LilZap", "InstaGrão", "Mapinha", "Anotaê", "Spotifai", "Ajustes", "Gazeta", "Horóscopo", "Clima", "Relógio", "Banco"]) {
     assert.ok(home.includes(name), `falta ${name} na home`);
   }
   phone.phoneGo("cam");
