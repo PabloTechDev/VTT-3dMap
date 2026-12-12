@@ -39,6 +39,18 @@
 import { $, } from "../core/utils.js";
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
 
+/**
+ * PR 42 — zoom mínimo para o vento animar. Abaixo dele a copa
+ * balança menos de 1 px na tela (amplitude de 0,9–1,8 m;
+ * ~3,1 m/px no zoom 14,5), então reescrever o GeoJSON das
+ * 588 árvores ~8×/s é custo puro. O limiar fica logo abaixo
+ * do zoom inicial/de jogo (14,6) e acima do piso efetivo do
+ * mapa (~14,08 com maxBounds/pitch, medido no Chromium — um
+ * portão em 14, como o do portal, nunca fecharia na prática):
+ * afastado até o fim congela, zoom de jogo não muda nada.
+ */
+export const WIND_MIN_ZOOM = 14.5;
+
 /** Cor de fundo do chão de dia (seção 10; ver cabeçalho). */
 export const GROUND_BG_DAY = "#ece3cc";
 
@@ -142,9 +154,9 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
   const getEl = hooks.getEl || $;
   const map = () => hooks.map || runtime.map || null;
   const mapLoaded = () => !!runtime.mapLoaded;
-  const swayProps = () => {
-    if (drawings && typeof drawings.swayProps === "function") return drawings.swayProps();
-    if (typeof hooks.swayProps === "function") return hooks.swayProps();
+  const swayProps = (forceStill) => {
+    if (drawings && typeof drawings.swayProps === "function") return drawings.swayProps(forceStill);
+    if (typeof hooks.swayProps === "function") return hooks.swayProps(forceStill);
   };
   const updateGlowOpacity = () => {
     if (poles && typeof poles.updateGlowOpacity === "function") return poles.updateGlowOpacity();
@@ -152,7 +164,11 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
   };
 
   let windModel = null,
-    windWasOn = false;
+    windWasOn = false,
+    // PR 42: copas já congeladas pelo portão de zoom (congelar
+    // é uma escrita única; sem esta flag, cada tick afastado
+    // reescreveria as fontes para "congelar de novo").
+    windFrozenByGate = false;
 
   function applyMapLight() {
     if (!mapLoaded()) return;
@@ -220,6 +236,33 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
 
   function swayTrees() {
     if (!mapLoaded()) return;
+    // PR 42: aba oculta não anima nada (celular no bolso na
+    // sessão). Sem escrita de congelamento aqui — ninguém está
+    // vendo; ao voltar, o próximo tick retoma do relógio atual.
+    if (doc && doc.hidden) return;
+    // PR 42: portão de zoom (ver WIND_MIN_ZOOM). Afastado,
+    // congela copas e props na posição original UMA vez — o
+    // mesmo padrão de limpeza única do tickPortal — e retorna;
+    // aproximar retoma a animação no tick seguinte.
+    const m = map();
+    const zoom =
+      typeof hooks.getZoom === "function"
+        ? hooks.getZoom()
+        : m && typeof m.getZoom === "function"
+          ? m.getZoom()
+          : 99; // sem mapa/zoom conhecido: comportamento de sempre
+    if (zoom < WIND_MIN_ZOOM) {
+      if (!windFrozenByGate) {
+        windFrozenByGate = true;
+        swayProps(true);
+        if (windWasOn) {
+          windWasOn = false;
+          applyWind(0, true);
+        }
+      }
+      return;
+    }
+    windFrozenByGate = false;
     swayProps();
     if (!windModel) return;
     if (!state.wind || !state.showTrees) {

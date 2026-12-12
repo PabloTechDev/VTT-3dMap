@@ -62,6 +62,17 @@ import {
 
 export { poleRadius, poleLightRadius, poleIsOn } from "./objects.js";
 
+/**
+ * PR 42 — de quanto em quanto tempo `tickPoleFlicker` refaz a
+ * varredura completa dos drawings procurando faulty. Entre
+ * varreduras, o tick itera só a lista cacheada de faulty (o
+ * caso comum, nenhum faulty, vira retorno imediato). Um faulty
+ * novo/ligado entra em até este intervalo — imperceptível: o
+ * primeiro flicker dele já nascia agendado para 500–3500 ms
+ * depois da detecção.
+ */
+export const FAULTY_RESCAN_MS = 1000;
+
 /** Cria o runtime do pisca dos postes (id -> { on, next }). Não é salvo. */
 export function createPoleRuntime() {
   return new Map();
@@ -71,6 +82,12 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
   if (!state || !geo) {
     throw new Error("createPoles({ state, geo }): state e geo são obrigatórios.");
   }
+  const doc =
+    hooks.document !== undefined
+      ? hooks.document
+      : typeof document !== "undefined"
+        ? document
+        : null;
   const onTokensVisibility = hooks.onTokensVisibility || (() => {});
   const nowFn = hooks.now || (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
   const randomFn = hooks.random || Math.random;
@@ -196,14 +213,31 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
     return true;
   }
 
+  // PR 42: cache dos faulty (ver FAULTY_RESCAN_MS). Runtime,
+  // nunca salvo; reconstruído na revarredura a partir do estado
+  // atual, então criar/ligar/apagar faulty se reflete em ≤ 1 s
+  // sem precisar invalidar de cada caminho de edição.
+  let faultyCache = null,
+    lastFaultyScan = -Infinity;
+
   /** Postes com defeito: acendem e apagam em tempos aleatórios. */
   function tickPoleFlicker() {
     if (!runtime.mapLoaded) return;
+    // PR 42: aba oculta não pisca nem varre; ao voltar, o
+    // flicker atrasado acontece no primeiro tick visível.
+    if (doc && doc.hidden) return;
     const now = nowFn();
+    if (!faultyCache || now - lastFaultyScan >= FAULTY_RESCAN_MS) {
+      lastFaultyScan = now;
+      faultyCache = state.drawings.filter(
+        (d) => (d.type === "pole" || isVehicle(d)) && d.faulty,
+      );
+    }
+    if (!faultyCache.length) return;
     let changed = false,
       vchanged = false;
-    for (const d of state.drawings) {
-      if ((d.type !== "pole" && !isVehicle(d)) || !d.faulty) continue;
+    for (const d of faultyCache) {
+      if (!d.faulty) continue; // desligado depois da varredura
       let rt = poleRuntime.get(d.id);
       if (!rt) {
         rt = { on: true, next: now + 500 + randomFn() * 3000 };

@@ -262,9 +262,19 @@ export function createDrawings({ state, geo, runtime = {}, poleRuntime = new Map
       }
     }
   }
-  function swayProps() {
+  function swayProps(forceStill = false) {
     if (!propsWind.length) {
       propsWindWasOn = false;
+      return;
+    }
+    // PR 42: portão de zoom do vento (wind.js) — congela os
+    // props na posição original uma vez, como desligar o vento.
+    if (forceStill) {
+      if (!propsWindWasOn) return;
+      propsWindWasOn = false;
+      propsWindStep(0, true);
+      const srcStill = mapSource("sway-source");
+      if (srcStill && propsFC) srcStill.setData(propsFC);
       return;
     }
     if (state.wind) propsWindWasOn = true;
