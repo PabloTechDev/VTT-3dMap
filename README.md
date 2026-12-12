@@ -7,16 +7,16 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 43 — token-imagem (Rota A).**
-> Personagem em pé no mapa: PNG sem fundo vira recorte de
-> papel (billboard com sombra elíptica) para jogador, NPC e
-> inimigo, com escala editável por slider (prévia ao vivo),
-> compressão no cliente preservando transparência
-> (WebP/PNG, teto de 350 mil caracteres) sobre o padrão de
-> imagem existente (data URL + nó `images` no Firebase) e
-> representação extensível (`kind`/`scale`) como terreno da
-> Rota B. Nada para configurar. Ver
-> `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> **Estado atual: PR 44 — câmera do celular fiel à tela.**
+> A foto do app Câmera compõe o canvas do mapa com os
+> elementos HTML da cena nos retângulos reais da tela:
+> recorte em pé do PR 43 sem clip circular, sombra, base,
+> nome, inicial, pins e fichinhas de ocupante, respeitando
+> ocultos (FOV/interior/veículo). Antes ela redesenhava cada
+> token como círculo e achatava o personagem dentro dele.
+> Limites da foto e galeria/InstaGrão intactos, nada para
+> configurar. Ver
+> `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
 > `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,
@@ -55,7 +55,7 @@ src/
     sync.js               # sync mestre ↔ jogadores (seção 12b) + sessão de interior derivada do `playerCam` (PR 23)
     index.js              # barrel da câmera
   phone/
-    phone.js              # celular do jogador: LilZap (1:1 + grupos), InstaGrão, galeria, Mapinha, Ajustes, câmera, Spotifai, ligações (seção 12c + PR 36 + sementes/persona PR 38)
+    phone.js              # celular do jogador: LilZap (1:1 + grupos), InstaGrão, galeria, Mapinha, Ajustes, câmera fiel à tela (PR 44), Spotifai, ligações (seção 12c + PR 36 + sementes/persona PR 38)
     extras.js             # Gazeta Bizarra (1–2/dia + notícia do mestre PR 39), Horóscopo Bizarro, Clima Bizarro com clima real Open-Meteo (PR 41), Relógio (PR 36 + PR 38)
     index.js              # barrel do celular
   online/
@@ -215,8 +215,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-984 testes (981 pass + 3 skipped pré-existentes; base PR 1–42
-com 970 + 14 novos da PR 43), sem dependências, sem build.
+997 testes (994 pass + 3 skipped pré-existentes; base PR 1–43
+com 984 + 13 novos da PR 44), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`
