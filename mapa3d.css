@@ -947,6 +947,42 @@ dialog h3 {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
+/* PR 43 — token-imagem (Rota A): recorte de papel em pé.
+   O marcador HTML do MapLibre já é billboard (sempre de frente
+   para a câmera, ancorado embaixo na posição do token); a
+   escala editável (--tk-scale, 0,4–3, do diálogo do token)
+   multiplica figura, sombra e base — nome e indicadores não
+   mudam. Sem imagem, nada disto se aplica. */
+.tk.has-image .tk-figure {
+  width: calc(var(--tk) * var(--tk-scale, 1));
+  height: calc(var(--tk) * 1.5 * var(--tk-scale, 1));
+}
+.tk-shadow {
+  width: calc(var(--tk) * 0.95 * var(--tk-scale, 1));
+  height: calc(var(--tk) * 0.24 * var(--tk-scale, 1));
+  margin-top: calc(var(--tk) * -0.13 * var(--tk-scale, 1));
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.28) 55%, transparent 72%);
+  pointer-events: none;
+}
+.tk.has-image .tk-base {
+  width: calc(var(--tk) * var(--tk-scale, 1));
+  height: calc(var(--tk) * 0.3 * var(--tk-scale, 1));
+  margin-top: calc(var(--tk) * -0.2 * var(--tk-scale, 1));
+}
+/* Slider de escala no diálogo do token (alvo touch generoso). */
+.tk-scale-row {
+  margin-top: 8px;
+}
+.tk-scale-row output {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.tk-scale-row input[type="range"] {
+  width: 100%;
+  min-height: 44px;
+  accent-color: var(--accent);
+}
 .tk-fog {
   position: absolute;
   top: -6px;
@@ -3557,8 +3593,12 @@ button.ph-group-sender.is-unknown {
 .cb-chip.has-img {
   width: 28px;
   height: 28px;
-  background-size: cover;
-  background-position: center;
+  /* PR 43: recorte transparente inteiro no chip (contain,
+     pés embaixo), sobre a cor do token — cover cortava o
+     personagem no meio. */
+  background-size: contain;
+  background-position: center bottom;
+  background-repeat: no-repeat;
   font-size: 0;
 }
 .op-f input[type="range"] {
