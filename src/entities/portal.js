@@ -223,6 +223,12 @@ export function createPortal({ state, geo, runtime = {}, fog = null, poles = nul
     throw new Error("createPortal({ state, geo }): state e geo são obrigatórios.");
   }
   const nowFn = hooks.now || (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
+  const doc =
+    hooks.document !== undefined
+      ? hooks.document
+      : typeof document !== "undefined"
+        ? document
+        : null;
   const notify = hooks.notify || ((message, variant = "") => console.warn(`[toast ${variant}] ${message}`));
   const setStatus = hooks.setStatus || (() => {});
   const persistState = hooks.persistState || (() => {});
@@ -415,14 +421,42 @@ export function createPortal({ state, geo, runtime = {}, fog = null, poles = nul
       }
   }
 
+  /**
+   * Ocupantes acompanham o portal: a célula deles é a do
+   * portal (como o `driveStep` faz com os passageiros do
+   * carro) — sem isto, a névoa/visão usaria a célula velha.
+   * Roda em todo tick VISÍVEL, antes dos portões visuais de
+   * zoom: afastado ou recém-voltado de aba oculta, a célula
+   * nunca fica dessincronizada (PR 42).
+   */
+  function syncPortalOccupants(list) {
+    for (const p of list) {
+      const cell = geo.lngLatToCell(p.cx, p.cy);
+      if (!cell) continue;
+      for (const tok of portalOccupants(p)) {
+        if (tok.col !== cell.col || tok.row !== cell.row) {
+          tok.col = cell.col;
+          tok.row = cell.row;
+        }
+      }
+    }
+  }
+
   // ---------- VFX (um tick global, uma única fonte) ----------
   function tickPortal(now) {
     if (!runtime.mapLoaded) return;
+    // PR 42: aba oculta não anima VFX nem varre os drawings.
+    // A sincronização da célula dos ocupantes é refeita no
+    // primeiro tick visível ao voltar (syncPortalOccupants
+    // abaixo, antes do portão de zoom) — ocupante não fica
+    // dessincronizado depois de aba oculta.
+    if (doc && doc.hidden) return;
     const map = hooks.map || runtime.map;
     if (!map) return;
+    const list = portals();
+    syncPortalOccupants(list);
     const src = hooks.portalSource || (map && typeof map.getSource === "function" ? map.getSource("portal-source") : null);
     if (!src) return;
-    const list = portals();
     const zoom = hooks.getZoom ? hooks.getZoom() : map && typeof map.getZoom === "function" ? map.getZoom() : 99;
     if (!list.length || zoom < PORTAL_MIN_ZOOM) {
       if (portalHad) {
@@ -437,19 +471,6 @@ export function createPortal({ state, geo, runtime = {}, fog = null, poles = nul
     // (mesmo padrão do tickSmoke, que lê o relógio por dentro).
     // O parâmetro fica para os testes injetarem o instante.
     const t = (now ?? nowFn()) / 1000;
-    // Ocupantes acompanham o portal: a célula deles é a do
-    // portal (como o `driveStep` faz com os passageiros do
-    // carro) — sem isto, a névoa/visão usaria a célula velha.
-    for (const p of list) {
-      const cell = geo.lngLatToCell(p.cx, p.cy);
-      if (!cell) continue;
-      for (const tok of portalOccupants(p)) {
-        if (tok.col !== cell.col || tok.row !== cell.row) {
-          tok.col = cell.col;
-          tok.row = cell.row;
-        }
-      }
-    }
     let feats = [];
     for (const p of list) feats.push(...portalFeatures(p, t));
     if (feats.length > PORTAL_FX_MAX) feats = feats.slice(0, PORTAL_FX_MAX);

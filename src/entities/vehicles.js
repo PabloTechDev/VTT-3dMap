@@ -122,6 +122,12 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
   }
   const nowFn = hooks.now || (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
   const randomFn = hooks.random || Math.random;
+  const doc =
+    hooks.document !== undefined
+      ? hooks.document
+      : typeof document !== "undefined"
+        ? document
+        : null;
   const raf = hooks.requestAnimationFrame || (typeof requestAnimationFrame !== "undefined" ? requestAnimationFrame : (fn) => setTimeout(() => fn(nowFn()), 16));
   const caf = hooks.cancelAnimationFrame || (typeof cancelAnimationFrame !== "undefined" ? cancelAnimationFrame : clearTimeout);
   const notify = hooks.notify || ((message, variant = "") => console.warn(`[toast ${variant}] ${message}`));
@@ -845,6 +851,10 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
   // ---------- fumaça (poucas partículas, uma única fonte) ----------
   function tickSmoke() {
     if (!runtime.mapLoaded) return;
+    // PR 42: aba oculta não emite nem redesenha fumaça/fogo.
+    // As partículas envelhecem pelo relógio (born), então ao
+    // voltar as velhas expiram e o tick redesenha/limpa a fonte.
+    if (doc && doc.hidden) return;
     const now = nowFn();
     tickFire({ state, runtime, hooks, fire }, now);
     // veículo parado solta só um fiozinho (com defeito: fumaça escura da frente); fogueira solta fumaça.

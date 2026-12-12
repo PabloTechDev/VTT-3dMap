@@ -7,20 +7,16 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 41 — direção como automóvel real +
-> ajustes.** Veículo não desliza mais de lado: W avança na
-> frente atual, S recua, A gira a frente 90° à esquerda
-> avançando em arco, D gira 90° à direita avançando (segurar
-> não gira sem parar; toque curto completa o giro) — mesma
-> lógica para bicicleta, automóveis, piloto e mestre. Sem
-> dica permanente acima do joystick (só recusa temporária);
-> jogador que embarca sozinho ganha o chip menor de ocupante
-> e pilota de imediato (fiação de `hitFootprint`/
-> `createBadgeMarker` e seq após reload corrigidos); clima
-> de verdade de Diadema via Open-Meteo (sem chave, atualiza
-> a cada 15 min, reserva fictícia offline); botões do LilZap
-> com respiro e hierarquia. Nada para configurar. Ver
-> `docs/PR41.md`, `docs/PR40.md`, `docs/PR39.md`,
+> **Estado atual: PR 42 — passada de performance do mapa.**
+> Três portões, nenhuma mudança visual no zoom de jogo: o
+> vento para de reescrever as 588 árvores com o mapa
+> afastado (congela uma vez abaixo do zoom 14,5), os 4 ticks
+> visuais respeitam aba oculta (ocupante do portal
+> ressincroniza ao voltar) e o flicker de postes não varre
+> mais todos os drawings a cada 70 ms (cache de faulty com
+> revarredura de 1 s). Nada para configurar. Ver
+> `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,
 > `docs/PR32.md`, `docs/PR31.md`, `docs/PR30.md`,
@@ -217,8 +213,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-964 testes (961 pass + 3 skipped pré-existentes; base PR 1–40
-com 955 + 9 novos da PR 41), sem dependências, sem build.
+970 testes (967 pass + 3 skipped pré-existentes; base PR 1–41
+com 964 + 6 novos da PR 42), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`
