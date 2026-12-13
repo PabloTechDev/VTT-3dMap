@@ -58,6 +58,7 @@ import { explorationFogOpacity } from "./vision-fog.js";
 import { interiorFloorFeature, interiorHiddenLayers } from "../entities/interiors.js";
 import { mulberry32 } from "../core/rng.js";
 import { fcOf } from "../entities/objects.js";
+import { resolveMapColors, mixHex } from "./palette.js";
 
 /** Ordem das CHAMADAS de `addLayer` em `initMap()` (seção 10). */
 export const MAP_LAYER_ORDER = [
@@ -674,35 +675,57 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
     return m;
   }
 
-  // ---------- visual do chão: paleta mais viva no lugar do estilo padrão (cinza/bege) ----------
-  // [regex do id da camada, cor de preenchimento]; a primeira que casar vale
-  const GROUND_FILL = [
-    [/water|ocean|lake|river|reservoir|canal|stream|pond/i, "#58b8e8"],
-    [/wood|forest|tree/i, "#5fae55"],
-    [/cemetery|grave/i, "#b6d79b"],
-    [/pitch|golf|playground|recreation/i, "#8fd493"],
-    [/grass|meadow|park|garden|greenspace|village_green|zoo|nature|reserve/i, "#a6dc74"],
-    [/scrub|heath|wetland|farm|orchard|vineyard|allotment|agri/i, "#c9df8a"],
-    [/sand|beach/i, "#f3e3ac"],
-    [/rock|bare|quarry|glacier|ice/i, "#d6ccbc"],
-    [/hospital|clinic/i, "#f6d9d6"],
-    [/school|college|university|kindergarten/i, "#f2e5bc"],
-    [/industrial|commercial|retail|railway/i, "#ded7e4"],
-    [/residential|suburb|neighbourhood|neighborhood|landuse|urban/i, "#efe4d2"],
+  // ---------- visual do chão: cores da paleta vigente (PR 46) ----------
+  // [regex do id da camada, chave da paleta]; a primeira que casar
+  // vale. Derivações (cemitério mais claro que a grama etc.) saem
+  // de `mixHex` sobre a chave — editar a cor base move o conjunto.
+  const GROUND_KEYS = [
+    [/water|ocean|lake|river|reservoir|canal|stream|pond/i, "water"],
+    [/wood|forest|tree/i, "forest"],
+    [/cemetery|grave/i, "grass"],
+    [/pitch|golf|playground|recreation/i, "grass"],
+    [/grass|meadow|park|garden|greenspace|village_green|zoo|nature|reserve/i, "grass"],
+    [/scrub|heath|wetland|farm|orchard|vineyard|allotment|agri/i, "grass"],
+    [/sand|beach/i, "ground"],
+    [/rock|bare|quarry|glacier|ice/i, "urban"],
+    [/hospital|clinic/i, "urban"],
+    [/school|college|university|kindergarten/i, "urban"],
+    [/industrial|commercial|retail|railway/i, "building"],
+    [/residential|suburb|neighbourhood|neighborhood|landuse|urban/i, "urban"],
   ];
+  const groundFillColor = (colors, key, id) => {
+    if (/cemetery|grave/i.test(id)) return mixHex(colors.grass, "#ffffff", 0.35);
+    if (/pitch|golf|playground|recreation/i.test(id)) return mixHex(colors.grass, "#ffffff", 0.18);
+    if (/scrub|heath|wetland|farm|orchard|vineyard|allotment|agri/i.test(id))
+      return mixHex(colors.grass, colors.ground, 0.45);
+    if (/sand|beach/i.test(id)) return mixHex(colors.ground, "#ffffff", 0.25);
+    if (/hospital|clinic/i.test(id)) return mixHex(colors.urban, "#ff8fa3", 0.35);
+    if (/school|college|university|kindergarten/i.test(id)) return mixHex(colors.urban, "#ffffff", 0.3);
+    return colors[key];
+  };
+  // Compatibilidade (testes/leitores antigos): o preenchimento do
+  // padrão vigente, derivado das chaves — não é mais fonte de cor.
+  const GROUND_FILL = GROUND_KEYS.map(([re, key]) => [re, resolveMapColors(state)[key]]);
   const ROAD_RE = /road|bridge|tunnel|highway|motorway|trunk|primary|secondary|tertiary|street|service|path|track|rail|transit|aeroway|runway|taxiway|pedestrian/i;
   function stylizeGround() {
     try {
       const m = map();
       if (!m) return;
+      const colors = resolveMapColors(state);
       const layers = m.getStyle().layers || [];
       for (const layer of layers) {
         const id = layer.id;
-        if (layer.type === "fill" && !/building|mask|frame/i.test(id)) {
-          const rule = GROUND_FILL.find(([re]) => re.test(id));
-          if (rule) m.setPaintProperty(id, "fill-color", rule[1]);
+        if (layer.type === "background") {
+          // PR 46: o fundo de dia é o "chão" da paleta (noite/
+          // entardecer continuam do `applyMapLight`, que lê o
+          // mesmo conjunto — ver wind.js).
+          if (state.lightPreset === "day")
+            m.setPaintProperty(id, "background-color", colors.ground);
+        } else if (layer.type === "fill" && !/building|mask|frame/i.test(id) && id !== "ground-patches") {
+          const rule = GROUND_KEYS.find(([re]) => re.test(id));
+          if (rule) m.setPaintProperty(id, "fill-color", groundFillColor(colors, rule[1], id));
         } else if (layer.type === "line") {
-          if (/water|river|stream|canal/i.test(id) && !ROAD_RE.test(id)) m.setPaintProperty(id, "line-color", "#58b8e8");
+          if (/water|river|stream|canal/i.test(id) && !ROAD_RE.test(id)) m.setPaintProperty(id, "line-color", colors.water);
           else if (ROAD_RE.test(id)) {
             const casing = /casing|outline|border/i.test(id);
             const big = /motorway|trunk|primary/i.test(id);
@@ -711,7 +734,15 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
             m.setPaintProperty(
               id,
               "line-color",
-              rail ? "#b7aacb" : casing ? (big ? "#d4a95a" : "#d6c8a6") : big ? "#ffd98a" : mid ? "#fff0bf" : "#ffffff",
+              rail
+                ? mixHex(colors.building, "#7b5cff", 0.45)
+                : casing
+                  ? mixHex(big ? colors.avenue : colors.road, "#8a6a3b", 0.45)
+                  : big
+                    ? colors.avenue
+                    : mid
+                      ? mixHex(colors.avenue, colors.road, 0.55)
+                      : colors.road,
             );
           }
         }
@@ -721,12 +752,34 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       console.warn("Estilização opcional do chão ignorada:", err);
     }
   }
+  /**
+   * PR 46 — reaplica a paleta vigente sem recriar o mapa: só
+   * `setPaintProperty` nas camadas do estilo base + prédios +
+   * manchas (a fonte das manchas é reescrita com os novos
+   * tons, mesma geometria determinística). Chamado pelo editor
+   * de cores, pelos presets e ao receber estado sincronizado.
+   */
+  function applyMapPalette() {
+    if (!mapLoaded()) return;
+    stylizeGround();
+    enhanceBuildings();
+  }
   /** Manchas largas e suaves de cor (determinísticas) sobre o terreno, para quebrar a monotonia. */
   function addGroundPatches(layers) {
     const m = map();
     if (!m) return;
     const rnd = mulberry32(20260101);
-    const tints = ["#c6e68a", "#7fbf62", "#e8d9a0", "#a7d99a", "#f1e6b8", "#8fcf7a"];
+    // PR 46: tons derivados da paleta vigente (antes fixos) —
+    // trocar de paleta tinge as manchas junto, mesma geometria.
+    const colors = resolveMapColors(state);
+    const tints = [
+      mixHex(colors.grass, "#ffffff", 0.25),
+      colors.forest,
+      mixHex(colors.ground, "#ffffff", 0.2),
+      mixHex(colors.grass, colors.forest, 0.5),
+      mixHex(colors.urban, "#ffffff", 0.3),
+      colors.grass,
+    ];
     const features = [];
     const { west, south, east, north } = bounds;
     for (let i = 0; i < 420; i++) {
@@ -751,6 +804,15 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
     // fica logo abaixo da água/estradas: tinge só o terreno
     const before = layers.find((l) => /water|waterway/i.test(l.id) || (l.type === "line" && ROAD_RE.test(l.id)));
     if (!before) return;
+    // PR 46: reaplicar a paleta reescreve a fonte existente
+    // (mesma geometria, novos tons) em vez de tentar adicionar
+    // fonte/camada duplicadas.
+    const existing = typeof m.getSource === "function" ? m.getSource("ground-patches-source") : null;
+    const hasLayer = typeof m.getLayer === "function" && m.getLayer("ground-patches");
+    if (existing && hasLayer && typeof existing.setData === "function") {
+      existing.setData(fcOf(features));
+      return;
+    }
     m.addSource("ground-patches-source", { type: "geojson", data: fcOf(features) });
     m.addLayer(
       { id: "ground-patches", type: "fill", source: "ground-patches-source", minzoom: 13, paint: { "fill-color": ["get", "c"], "fill-opacity": 0.2, "fill-antialias": false } },
@@ -769,10 +831,15 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         ) {
           m.setLayerZoomRange(layer.id, 13.2, 24);
           m.setPaintProperty(layer.id, "fill-extrusion-opacity", 1);
-          // cor por altura: prédios baixos quentes, altos arroxeados (menos monotonia)
+          // cor por altura a partir da paleta (PR 46): baixo =
+          // "prédios", alto = prédios puxando para o roxo
+          const colors = resolveMapColors(state);
           m.setPaintProperty(layer.id, "fill-extrusion-color", [
             "interpolate", ["linear"], ["coalesce", ["get", "render_height"], ["get", "height"], 8],
-            0, "#eadfcf", 20, "#dcc9b8", 50, "#c9b5d6", 120, "#a995d1",
+            0, mixHex(colors.building, "#ffffff", 0.35),
+            20, colors.building,
+            50, mixHex(colors.building, "#7b5cff", 0.4),
+            120, mixHex(colors.building, "#7b5cff", 0.7),
           ]);
         }
       }
@@ -848,6 +915,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
     initMap,
     applyInteriorView,
     stylizeGround,
+    applyMapPalette,
     addGroundPatches,
     enhanceBuildings,
     GROUND_FILL,

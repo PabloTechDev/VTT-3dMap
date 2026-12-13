@@ -233,6 +233,9 @@ export function createSync({ state, geo, region, runtime = {}, env = {}, hooks =
       if (deps.chrome && typeof deps.chrome.applyViewModeUI === "function") deps.chrome.applyViewModeUI();
       if (deps.chrome && typeof deps.chrome.applyLayersUI === "function") deps.chrome.applyLayersUI();
       if (deps.wind && typeof deps.wind.applyMapLight === "function") deps.wind.applyMapLight();
+      // PR 46: a paleta do mestre chega em settings — reaplica
+      // o terreno na aba dos jogadores junto da luz.
+      if (deps.mapApp && typeof deps.mapApp.applyMapPalette === "function") deps.mapApp.applyMapPalette();
       if (deps.fog && typeof deps.fog.refreshFog === "function") deps.fog.refreshFog();
       if (deps.tokens && typeof deps.tokens.syncTokenMarkers === "function") deps.tokens.syncTokenMarkers();
       if (deps.pins && typeof deps.pins.buildPinMarkers === "function") deps.pins.buildPinMarkers();

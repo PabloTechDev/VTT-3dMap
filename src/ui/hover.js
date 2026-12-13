@@ -395,6 +395,10 @@ export function createHover({
   }
 
   function handleMapClick(e) {
+    // PR 46: Espaço segurado = pan da câmera; o clique que
+    // sobra do arrasto não posiciona, não pinta névoa e não
+    // move token.
+    if (state.spaceHeld) return;
     const now = nowFn();
     if (now < runtime.suppressMapClick) return;
     if (now - runtime.lastMarkerClickTime < 140) return;

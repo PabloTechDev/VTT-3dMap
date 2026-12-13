@@ -73,6 +73,7 @@ import {
   PICK_LAYERS,
   WHEEL_R,
   isVehicle,
+  vehicleScale,
 } from "../entities/specs.js";
 import {
   getObject as getObjectFromState,
@@ -645,6 +646,14 @@ export function createGizmo({
     if (lightsWrap) lightsWrap.hidden = !allVeh;
     const lightsEl = getEl("obj-lights");
     if (lightsEl) lightsEl.checked = allVeh && ds.every((x) => x.lights);
+    // PR 46: slider de tamanho só para veículos (0,4×–3×).
+    const scaleWrap = getEl("obj-scale-wrap");
+    if (scaleWrap) scaleWrap.hidden = !allVeh;
+    if (allVeh) {
+      setIfIdle("obj-scale", vehicleScale(d));
+      const scaleOut = getEl("obj-scale-out");
+      if (scaleOut) scaleOut.textContent = `${Math.round(vehicleScale(d) * 100)}%`;
+    }
     setIfIdle("obj-rot", Math.round(rotDeg(d)));
     const rotEl = getEl("obj-rot");
     if (rotEl && rotEl.closest) {

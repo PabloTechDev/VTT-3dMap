@@ -303,10 +303,10 @@ test("stylizeGround aplica GROUND_FILL e colore estradas; prédios ficam de fora
   const ctx = makeMapCtx({ styleLayers: BASE_STYLE_LAYERS });
   const map = loadMap(ctx);
   ctx.mapApp.stylizeGround();
-  assert.equal(map.paint.water["fill-color"], "#58b8e8");
-  assert.equal(map.paint.park["fill-color"], "#a6dc74");
-  assert.equal(map.paint["road-primary"]["line-color"], "#ffd98a");
-  assert.equal(map.paint["rail-line"]["line-color"], "#b7aacb");
+  assert.equal(map.paint.water["fill-color"], "#12b5e5");
+  assert.equal(map.paint.park["fill-color"], "#7ed321");
+  assert.equal(map.paint["road-primary"]["line-color"], "#ffb020");
+  assert.equal(map.paint["rail-line"]["line-color"], "#b786b7");
   // Prédios: o stylizeGround não os toca (só o enhanceBuildings,
   // que já rodou no load, mexe neles — sem fill-color).
   assert.equal(map.paint["building-part"]["fill-color"], undefined);
@@ -344,7 +344,7 @@ test("enhanceBuildings ajusta zoom, opacidade e cor por altura", () => {
   assert.equal(map.paint["building-part"]["fill-extrusion-opacity"], 1);
   const color = map.paint["building-part"]["fill-extrusion-color"];
   assert.equal(color[0], "interpolate");
-  assert.equal(color[color.length - 1], "#a995d1");
+  assert.equal(color[color.length - 1], "#9c73d8");
   assert.equal(map.zoomRanges["water"], undefined);
 });
 
@@ -352,7 +352,7 @@ test("GROUND_FILL e ROAD_RE exportados conferem com o original", () => {
   const ctx = makeMapCtx();
   assert.equal(ctx.mapApp.GROUND_FILL.length, 12);
   assert.ok(ctx.mapApp.GROUND_FILL[0][0].test("water"));
-  assert.equal(ctx.mapApp.GROUND_FILL[0][1], "#58b8e8");
+  assert.equal(ctx.mapApp.GROUND_FILL[0][1], "#12b5e5");
   assert.ok(ctx.mapApp.ROAD_RE.test("road-primary"));
   assert.ok(ctx.mapApp.ROAD_RE.test("railway"));
   assert.ok(!ctx.mapApp.ROAD_RE.test("water"));

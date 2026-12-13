@@ -82,6 +82,7 @@ import {
   SHAPE_MODES,
   VEHICLE_SPEC,
   isVehicle,
+  setVehicleScale,
 } from "../entities/specs.js";
 import {
   getObject as getObjectFromState,
@@ -658,6 +659,7 @@ export function createBuild({
   // --- modos de construção e interação com o mouse -------------------------
   function setDrawMode(mode) {
     state.drawMode = state.drawMode === mode ? null : mode;
+    state.spaceHeld = false;
     cancelBuildDrag();
     if (state.drawMode === "erase" || !state.drawMode) selectObject(null);
     clearHoverHelpers();
@@ -672,6 +674,7 @@ export function createBuild({
       m.classList.toggle("cursor-build", !!state.drawMode && state.drawMode !== "select" && state.drawMode !== "erase");
       m.classList.toggle("cursor-erase", state.drawMode === "erase");
       m.classList.remove("cursor-pick");
+      m.classList.remove("cursor-space-pan");
     }
     setStatus(state.drawMode ? BUILD_STATUS[state.drawMode] : "Construção desligada.");
   }
@@ -858,6 +861,9 @@ export function createBuild({
     if (m) m.classList.toggle("cursor-pick", !!o);
   }
   function handleBuildClick(e) {
+    // PR 46: com Espaço segurado o clique é da câmera (pan),
+    // nunca posiciona/apaga/seleciona.
+    if (state.spaceHeld) return;
     const mode = state.drawMode;
     if (mode === "select") {
       const oe = e.originalEvent;
@@ -881,10 +887,22 @@ export function createBuild({
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     if (key === " " && state.drawMode) {
+      // PR 46: segurar Espaço com uma construção selecionada =
+      // mover a câmera arrastando, sem posicionar nada (o
+      // `beginDraw` e o clique já respeitam `spaceHeld`).
+      // preventDefault: sem rolar a página e sem "clicar" no
+      // botão focado; cursor grab indica o modo.
+      e.preventDefault();
       if (doc && doc.activeElement && doc.activeElement.tagName === "BUTTON")
         doc.activeElement.blur();
-      state.spaceHeld = true;
-      return false;
+      if (!state.spaceHeld) {
+        state.spaceHeld = true;
+        const mEl = getEl("map");
+        if (mEl) mEl.classList.add("cursor-space-pan");
+        const m = map();
+        if (m && m.dragPan) m.dragPan.enable();
+      }
+      return true;
     }
     if (key === "v") {
       if (state.drawMode !== "select") setDrawMode("select");
@@ -1016,6 +1034,27 @@ export function createBuild({
       refreshDrawings();
       persistState();
     }));
+    // PR 46 — tamanho do veículo: slider com prévia ao vivo
+    // (`input`) e UMA entrada no histórico ao soltar (`change`),
+    // para o Ctrl+Z voltar ao tamanho anterior de uma vez.
+    let vehScaleBefore = null;
+    on("obj-scale", "input", () => {
+      const scale = Number(getEl("obj-scale").value) || 1;
+      const out = getEl("obj-scale-out");
+      if (out) out.textContent = `${Math.round(scale * 100)}%`;
+      const vehs = selectedObjects().filter((d) => isVehicle(d));
+      if (!vehs.length) return;
+      if (!vehScaleBefore) vehScaleBefore = cloneDrawings(state.drawings);
+      vehs.forEach((d) => setVehicleScale(d, scale));
+      refreshDrawings();
+      if (gizmo && typeof gizmo.afterObjectsChange === "function") gizmo.afterObjectsChange(vehs);
+      persistSoon();
+    });
+    on("obj-scale", "change", () => {
+      if (vehScaleBefore) recordDrawings(vehScaleBefore);
+      vehScaleBefore = null;
+      persistState();
+    });
     on("obj-alpha", "input", withObj((d) => {
       if (isVehicle(d) || d.type === "pole") return;
       d.alpha = Number(getEl("obj-alpha").value) || 0;
@@ -1120,7 +1159,11 @@ export function createBuild({
     else if (typeof hooks.bindWheel === "function") hooks.bindWheel();
 
     win.addEventListener("keyup", (e) => {
-      if (e.key === " ") state.spaceHeld = false;
+      if (e.key === " ") {
+        state.spaceHeld = false;
+        const mEl = getEl("map");
+        if (mEl) mEl.classList.remove("cursor-space-pan");
+      }
       // PR 41: soltar passa pelo vehicles para a transição de
       // giro ser registrada (soltar D com A segurado pede o
       // giro à esquerda). Fallback antigo sem o método.
@@ -1137,6 +1180,8 @@ export function createBuild({
     });
     win.addEventListener("blur", () => {
       state.spaceHeld = false;
+      const mEl = getEl("map");
+      if (mEl) mEl.classList.remove("cursor-space-pan");
       if (vehicles && typeof vehicles.releaseAllDriveKeys === "function") vehicles.releaseAllDriveKeys();
       else {
         const dk = driveKeysSet();

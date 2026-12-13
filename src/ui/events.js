@@ -50,6 +50,13 @@
 
 import { $ } from "../core/utils.js";
 import { INITIAL_VIEW } from "../config/regions/diadema.js";
+import {
+  MAP_COLOR_KEYS,
+  MAP_PALETTES,
+  DEFAULT_MAP_COLORS,
+  paletteById,
+  resolveMapColors,
+} from "../map/palette.js";
 
 export function createEvents({
   state,
@@ -156,6 +163,78 @@ export function createEvents({
     if (wind && typeof wind.applyMapLight === "function") return wind.applyMapLight();
     if (typeof hooks.applyMapLight === "function") return hooks.applyMapLight();
   };
+  const applyMapPalette = () => {
+    if (typeof hooks.applyMapPalette === "function") return hooks.applyMapPalette();
+  };
+  // PR 46 — editor de cores + paletas bizarras ("Mapa e
+  // iluminação"): os campos/botões nascem da fonte única
+  // (`palette.js`), então uma cor/preset novo aparece sozinho.
+  function syncMapColorUI() {
+    const colors = resolveMapColors(state);
+    for (const [key] of MAP_COLOR_KEYS) {
+      const el = getEl(`map-color-${key}`);
+      if (el && (!doc || doc.activeElement !== el)) el.value = colors[key];
+    }
+    if (doc) {
+      doc.querySelectorAll("[data-map-palette]").forEach((b) =>
+        b.setAttribute("aria-pressed", String(b.dataset.mapPalette === state.mapPalette)),
+      );
+    }
+  }
+  function bindMapColorEvents() {
+    const fields = getEl("map-color-fields");
+    if (fields && !fields.children.length) {
+      fields.innerHTML = MAP_COLOR_KEYS.map(
+        ([key, label]) =>
+          `<label class="map-color-field"><span>${label}</span><input id="map-color-${key}" type="color" data-map-color="${key}" /></label>`,
+      ).join("");
+      fields.querySelectorAll("[data-map-color]").forEach((input) =>
+        input.addEventListener("input", () => {
+          state.mapColors = { ...resolveMapColors(state), [input.dataset.mapColor]: input.value };
+          state.mapPalette = "custom";
+          applyMapPalette();
+          applyMapLight();
+          syncMapColorUI();
+          persistSoon();
+        }),
+      );
+    }
+    const buttons = getEl("map-palette-buttons");
+    if (buttons && !buttons.children.length) {
+      buttons.innerHTML = MAP_PALETTES.map(
+        (p) =>
+          `<button class="btn palette-btn" type="button" data-map-palette="${p.id}" aria-pressed="false"><span class="palette-swatches">${["grass", "water", "avenue", "building"]
+            .map((k) => `<i style="background:${p.colors[k]}"></i>`)
+            .join("")}</span>${p.label}</button>`,
+      ).join("");
+      buttons.querySelectorAll("[data-map-palette]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const preset = paletteById(b.dataset.mapPalette);
+          if (!preset) return;
+          state.mapPalette = preset.id;
+          state.mapColors = { ...preset.colors };
+          applyMapPalette();
+          applyMapLight();
+          syncMapColorUI();
+          persist();
+          notify(`Paleta aplicada: ${preset.label}.`, "ok");
+        }),
+      );
+    }
+    const reset = getEl("btn-map-colors-reset");
+    if (reset && !reset.dataset.bound) {
+      reset.dataset.bound = "1";
+      reset.addEventListener("click", () => {
+        state.mapPalette = "normal";
+        state.mapColors = { ...DEFAULT_MAP_COLORS };
+        applyMapPalette();
+        applyMapLight();
+        syncMapColorUI();
+        persist();
+      });
+    }
+    syncMapColorUI();
+  }
   const drawVisionFogSoon = () => {
     if (typeof hooks.drawVisionFogSoon === "function") return hooks.drawVisionFogSoon();
   };
@@ -315,6 +394,9 @@ export function createEvents({
         applyViewModeUI();
         applyLayersUI();
         applyToolUI();
+        applyMapPalette();
+        applyMapLight();
+        syncMapColorUI();
         refreshFog();
         syncTokenMarkers();
         buildPinMarkers();
@@ -359,6 +441,9 @@ export function createEvents({
 
     const tag = doc && doc.activeElement ? doc.activeElement.tagName : "";
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+    // PR 46: campo editável (contentEditable) também é texto —
+    // Espaço/WASD ali dentro são do texto, não do mapa.
+    if (doc && doc.activeElement && doc.activeElement.isContentEditable) return;
 
     if (handleBuildKey(e)) return;
 
@@ -485,6 +570,7 @@ export function createEvents({
         persist();
       }),
     );
+    bindMapColorEvents();
     getEl("btn-toggle-tracker").addEventListener("click", () =>
       toggleTracker(true),
     );
@@ -827,6 +913,7 @@ export function createEvents({
     handleKeyDown,
     exportSave,
     importSaveFile,
+    syncMapColorUI,
   };
 }
 

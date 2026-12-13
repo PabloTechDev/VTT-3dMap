@@ -623,6 +623,19 @@
           </div>
           <label class="check"><span>Mostrar nomes de ruas e lugares</span><input id="chk-map-labels" type="checkbox" checked /></label>
           <div class="row"><button class="btn light-preset" data-light="day" type="button">Dia</button><button class="btn light-preset" data-light="dusk" type="button">Entardecer</button><button class="btn light-preset" data-light="night" type="button">Noite</button></div>
+          <details class="build-sub" id="map-colors-opts">
+            <summary>Cores do mapa</summary>
+            <div class="build-sub-body">
+              <div id="map-color-fields" class="map-color-grid"></div>
+              <div class="row"><button class="btn" id="btn-map-colors-reset" type="button">Restaurar cores padrão</button></div>
+              <p class="hint">Vale para o terreno (chão, grama, água, ruas, prédios) e sincroniza para os jogadores. A interface continua preto e branco.</p>
+            </div>
+          </details>
+          <div class="palette-bizarre" id="map-palettes">
+            <strong>Paletas bizarras</strong>
+            <p class="hint">Trocam todas as cores do mapa de uma vez — clima de outra dimensão/era. Voltar para “Diadema viva” restaura o normal.</p>
+            <div id="map-palette-buttons" class="palette-grid"></div>
+          </div>
         </div>
       </details>
 
@@ -832,6 +845,7 @@
     <label class="op-f">Giro <input id="obj-rot" type="number" min="-360" max="360" step="5" /> °</label>
     <label class="op-f" id="obj-thick-wrap" hidden>Espessura <input id="obj-thick" type="number" min="0.3" max="8" step="0.2" /> m</label>
     <label class="op-f" id="obj-lights-wrap" hidden><input id="obj-lights" type="checkbox" /> Faróis</label>
+    <label class="op-f" id="obj-scale-wrap" hidden>Tamanho <input id="obj-scale" type="range" min="0.4" max="3" step="0.05" value="1" /> <output id="obj-scale-out">100%</output></label>
     <label class="op-f" id="obj-faulty-wrap" hidden><input id="obj-faulty" type="checkbox" /> Com defeito</label>
     <span id="portal-fields" hidden>
       <label class="op-f" title="Cor secundária da energia"><span>Energia 2</span><input id="portal-color2" type="color" value="#ac81ff" /></label>

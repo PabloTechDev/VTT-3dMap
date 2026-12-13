@@ -290,6 +290,8 @@ test("buildSavePayload: version 3 e settings completos", () => {
     "initiativeTurn",
     "lightPreset",
     "lightSidebar",
+    "mapColors",
+    "mapPalette",
     "playerCam",
     "poleFaulty",
     "shadows",
