@@ -1419,6 +1419,9 @@ body.dark-mode .maplibregl-ctrl-icon {
   display: flex;
   align-items: center;
   gap: 5px;
+  /* PR 52: alvo de toque das checkboxes do painel (Poste aceso,
+     Com defeito, Faróis) — 44px no celular. */
+  min-height: 44px;
   color: var(--muted);
   font-size: 12px;
 }

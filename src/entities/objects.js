@@ -98,8 +98,16 @@ export function vehicleLit(d, poleRuntime = new Map()) {
   return !!d.lights;
 }
 
+/**
+ * Poste aceso? PR 52: `lit` é o interruptor do mestre (checkbox
+ * "Poste aceso" no painel), padrão LIGADO — save antigo/import
+ * sem o campo nasce aceso (`lit !== false`). Desligado não
+ * ilumina nem pisca, mesmo com defeito; aceso com defeito pisca
+ * pelo `poleRuntime`. Independente do toggle de nomes do mapa.
+ */
 export const poleIsOn = (d, poleRuntime = new Map()) =>
-  !d.faulty || !poleRuntime.has(d.id) || poleRuntime.get(d.id).on !== false;
+  d.lit !== false &&
+  (!d.faulty || !poleRuntime.has(d.id) || poleRuntime.get(d.id).on !== false);
 
 export const rotDeg = (d) => (d.rot * 180) / Math.PI;
 export const fcOf = (features) => ({ type: "FeatureCollection", features });
@@ -184,6 +192,9 @@ export function sanitizeObject(d, idx, opts = {}) {
   };
   if (d.type === "pole") {
     out.faulty = !!d.faulty;
+    // PR 52: interruptor do poste, padrão aceso (save antigo sem
+    // o campo migra aceso; só `false` explícito desliga).
+    out.lit = d.lit !== false;
     out.hx = out.hy = poleRadius(out);
   }
   if (["rock", "tree", "building", "palm", "campfire", "grassL", "grassM", "grassH", "portal-interdimensional"].includes(d.type))
