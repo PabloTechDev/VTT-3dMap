@@ -121,15 +121,29 @@ export function ensureGlowImages(map) {
  * Mesma fórmula de metros-por-pixel do `updateScaleVars`
  * (tiles de 512 px): mpp = 78271,517 × cos(lat) / 2^zoom.
  * Interpolação exponencial base 2 = crescimento exato por zoom.
+ *
+ * PR 49 — FORMA DA EXPRESSÃO (causa do "nenhuma luz" do PR 48):
+ * a spec do MapLibre só aceita `["zoom"]` como entrada de um
+ * `interpolate`/`step` EXTERNO (top-level) em layout/paint. O
+ * PR 48 aninhou o interpolate dentro de `["*", ["get","r"], …]`
+ * e o MapLibre rejeitou a camada `pole-glow` inteira em silêncio
+ * (erro no console, camada nunca adicionada): postes acesos, fonte
+ * alimentada, nenhuma poça no chão. A forma composta válida é o
+ * interpolate por fora, com saídas data-driven:
+ * `["interpolate", …, ["zoom"], 13, ["*",["get","r"],k13], …]`.
  */
 export function glowIconSizeExpression(latitude) {
   const cos = Math.cos(((Number(latitude) || 0) * Math.PI) / 180);
   const perMeterAt = (zoom) =>
     (2 * Math.pow(2, zoom)) / (78271.517 * cos * GLOW_TEXTURE_SIZE);
   return [
-    "*",
-    ["get", "r"],
-    ["interpolate", ["exponential", 2], ["zoom"], 13, perMeterAt(13), 22, perMeterAt(22)],
+    "interpolate",
+    ["exponential", 2],
+    ["zoom"],
+    13,
+    ["*", ["get", "r"], perMeterAt(13)],
+    22,
+    ["*", ["get", "r"], perMeterAt(22)],
   ];
 }
 

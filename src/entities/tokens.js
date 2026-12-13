@@ -112,6 +112,22 @@ export function getSelectedToken(state) {
 }
 
 /**
+ * PR 49 (adendo) — profundidade do token em relação à câmera.
+ * Projeta a posição no eixo para onde a câmera olha (bearing em
+ * graus, sentido horário a partir do norte): chave MAIOR = mais
+ * longe da câmera; menor = mais perto. Pura e determinística —
+ * girar a câmera 180° inverte a ordem, como deve ser.
+ */
+export function tokenDepthKey([lng, lat], bearingDeg) {
+  const b = ((Number(bearingDeg) || 0) * Math.PI) / 180;
+  const east = lng * Math.cos((lat * Math.PI) / 180);
+  return east * Math.sin(b) + lat * Math.cos(b);
+}
+
+/** Base do z-index dos tokens (acima do canvas, abaixo da UI). */
+export const TOKEN_DEPTH_Z_BASE = 100;
+
+/**
  * Um token é visível para os jogadores se for jogador, se a
  * célula já foi explorada, ou se um poste a ilumina (`poleLit`).
  * Pura — `poleLit` é o array do runtime (PR 1).
@@ -544,6 +560,44 @@ export function createTokens({
     renderTokenList();
     updatePoleLighting();
     drawVisionFogSoon();
+    updateTokenDepthOrder();
+  }
+
+  /**
+   * PR 49 (adendo) — painter's algorithm dos billboards: quem
+   * está mais perto da câmera fica na frente de quem está mais
+   * longe, dinamicamente conforme a câmera gira/move. Antes a
+   * ordem era a de inserção no DOM (último token colocado
+   * sempre na frente). Ordena por profundidade projetada no
+   * eixo da câmera e atribui z-index crescente do longe para o
+   * perto — nome/sombra/base acompanham porque vivem dentro do
+   * mesmo elemento. Só escreve no DOM quando o rank muda
+   * (sem flicker nem custo por frame; chamado no sync e no
+   * `move` do mapa, que cobre girar/inclinar/zoom). Empate de
+   * profundidade mantém a ordem atual dos tokens (estável).
+   * Limite honesto: é ordem entre tokens (DOM); oclusão real
+   * contra prédios/veículos 3D não existe para billboard DOM —
+   * o token continua desenhado sobre a estrutura.
+   */
+  function updateTokenDepthOrder() {
+    const m = map();
+    if (!m) return;
+    const bearing = typeof m.getBearing === "function" ? m.getBearing() : 0;
+    const tokenMarkers = runtime.tokenMarkers || new Map();
+    const ranked = state.tokens
+      .map((token, index) => {
+        const entry = tokenMarkers.get(token.id);
+        return entry ? { entry, index, key: tokenDepthKey(tokenPos(token), bearing) } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.key - a.key || a.index - b.index);
+    ranked.forEach(({ entry }, rank) => {
+      const z = TOKEN_DEPTH_Z_BASE + rank;
+      if (entry.depthZ !== z) {
+        entry.depthZ = z;
+        entry.el.style.zIndex = String(z);
+      }
+    });
   }
 
   function updateTokenVisibility() {
@@ -923,6 +977,7 @@ export function createTokens({
     tokenSignature,
     createTokenElement,
     syncTokenMarkers,
+    updateTokenDepthOrder,
     updateTokenVisibility,
     selectToken,
     deselectToken,
