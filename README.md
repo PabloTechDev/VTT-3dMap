@@ -7,20 +7,17 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 46 — Espaço move a câmera construindo,
-> tamanho dos veículos e paletas do mapa.** Com uma construção
-> selecionada, segurar Espaço + arrastar move a câmera sem
-> posicionar nada (cursor mãozinha; campo de texto não é
-> sequestrado). Veículos ganham slider de tamanho 0,4×–3× no
-> painel (persiste, sincroniza, Ctrl+Z). O terreno nasce muito
-> mais vivo e "Mapa e iluminação" ganha editor das 8 cores do
-> mapa + seção destacada **Paletas bizarras** (Morioh, sépia,
-> dourada, neon, inverno) que troca todas as cores de uma vez
-> e sincroniza para os jogadores — terreno preparado para
-> paleta por dimensão, sem sistema de dimensões agora. Junto,
-> as contas de NPC do banco aparecem mesmo sem jogador na
-> sala. Nada para configurar. Ver
-> `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> **Estado atual: PR 47 — Token com tamanho fixo no mundo.**
+> O recorte de papel (e o círculo sem imagem) tem altura
+> ancorada no mundo — mesma proporção em relação a
+> bike/carro/estruturas em qualquer zoom, sem o teto que
+> fazia o token encolher ao aproximar — com trava mínima de
+> 32 px de altura só para continuar clicável no zoom de
+> cidade. O slider de escala multiplica a altura em metros.
+> Junto, lupa de busca na aba Construção: filtra os botões
+> pelo nome conforme digita, sem acento importar.
+> Save antigo abre igual, nada para configurar. Ver
+> `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
 > `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,

@@ -106,6 +106,7 @@ export function setVehicleScale(d, scale) {
 export const isPortal = (d) => !!d && d.type === "portal-interdimensional";
 
 export const OBJ_LABEL = Object.fromEntries(ALL.map((d) => [d.id, d.label]));
+export const OBJ_CATEGORY = Object.fromEntries(ALL.map((d) => [d.id, d.category]));
 export const OBJ_COLOR = Object.fromEntries(ALL.map((d) => [d.id, d.color]));
 export const OBJ_DEF_H = Object.fromEntries(
   ALL.filter((d) => d.category !== "forma").map((d) => [d.id, d.height]),
