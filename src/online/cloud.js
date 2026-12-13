@@ -800,6 +800,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     call("fog", "refreshFog");
     call("fog", "updateExploredBadge");
     call("wind", "applyMapLight");
+    call("weather", "applyWeather"); // PR 56
     call("mapApp", "applyMapPalette");
     call("events", "syncMapColorUI");
     call("chrome", "applyViewModeUI");

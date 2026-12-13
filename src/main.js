@@ -146,6 +146,7 @@ import { createBuild } from "./ui/build.js";
 import { createInitiative } from "./ui/initiative.js";
 import { createMinimap } from "./ui/minimap.js";
 import { createWind } from "./map/wind.js";
+import { createWeather } from "./map/weather.js";
 import { createHover } from "./ui/hover.js";
 import { createChrome } from "./ui/status.js";
 import { createToasts } from "./ui/toasts.js";
@@ -705,6 +706,15 @@ export function createApp(ctx = {}) {
   const wind = createWind({ state, geo, runtime, drawings, poles, hooks });
   boxes.wind = wind;
 
+  // PR 56: chuva/tempestade locais à câmera. O rAF é o mesmo
+  // injetado do app (ctx) — um loop só, parado quando desligado.
+  const weather = createWeather({
+    state, runtime,
+    hooks: { ...hooks, requestAnimationFrame: rafFn, devicePixelRatio: win ? win.devicePixelRatio : 1 },
+  });
+  boxes.weather = weather;
+  hooks.applyWeather = () => weather.applyWeather();
+
   const hover = createHover({ state, geo, runtime, fog, tokens, vehicles, portal, build, gizmo, pins, store, hooks });
   boxes.hover = hover;
 
@@ -782,6 +792,7 @@ export function createApp(ctx = {}) {
     setIntervalFn(vehicles.tickSmoke, 100);
     setIntervalFn(portal.tickPortal, 100);
     mapApp.initMap();
+    weather.applyWeather(); // PR 56: tempo salvo/sincronizado já cai na abertura
     movement.bindPlayerControls(); // PR 40 — WASD/setas/joystick/arrastar do próprio token
     hooks.initPhone(); // 12c — celular real desde o PR 8
     if (env.playersOnline) hooks.cloudPlayerBoot(); // 12e — cloud real desde o PR 10
@@ -841,6 +852,7 @@ export function createApp(ctx = {}) {
     pins.renderPinList();
     fog.updateExploredBadge();
     mapApp.initMap();
+    weather.applyWeather(); // PR 56
   }
 
   const app = {
@@ -871,6 +883,7 @@ export function createApp(ctx = {}) {
     initiative,
     minimap,
     wind,
+    weather,
     hover,
     chrome,
     toasts,

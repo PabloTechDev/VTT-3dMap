@@ -156,6 +156,10 @@ export class FakeEl {
     return this.children.includes(el);
   }
   getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
+  // PR 56: canvas do tempo (weather.js) monta sobre #map.
+  get clientWidth() { return 800; }
+  get clientHeight() { return 600; }
+  getContext() { if (!this._ctx) this._ctx = new FakeContext(this); return this._ctx; }
   setPointerCapture() {}
   blur() { this._blurred = true; }
   focus() { this._focused = true; }
@@ -248,6 +252,8 @@ export class FakeContext {
   lineTo(x, y) { this.ops.push({ op: "lineTo", x, y }); }
   closePath() { this.ops.push({ op: "closePath" }); }
   arc(x, y, r, start, end) { this.ops.push({ op: "arc", x, y, r, start, end }); }
+  ellipse(x, y, rx, ry) { this.ops.push({ op: "ellipse", x, y, rx, ry }); }
+  setTransform(...a) { this.ops.push({ op: "setTransform", a }); }
   fill() { this.ops.push({ op: "fill", style: this._fillStyle }); }
   stroke() { this.ops.push({ op: "stroke", style: this._strokeStyle, lineWidth: this._lineWidth }); }
   strokeRect(x, y, w, h) { this.ops.push({ op: "strokeRect", x, y, w, h, style: this._strokeStyle }); }
@@ -287,6 +293,7 @@ export class FakeDocument {
     this.toolSegButtons = [];
     this.brushButtons = [];
     this.lightPresetButtons = [];
+    this.weatherButtons = []; // PR 56
     this.dialogCloseButtons = [];
     this.openDialog = null; // devolvido por querySelector("dialog[open]")
     this.listeners = {};
@@ -315,6 +322,7 @@ export class FakeDocument {
     if (sel === "#tool-seg button") return this.toolSegButtons;
     if (sel === "#brush-box button") return this.brushButtons;
     if (sel === ".light-preset") return this.lightPresetButtons;
+    if (sel === "[data-weather]") return this.weatherButtons;
     if (sel === "dialog [data-close]") return this.dialogCloseButtons;
     if (sel === "[data-open-auth]") return this.authButtons;
     if (sel === "[data-tab]") return this.tabButtons;

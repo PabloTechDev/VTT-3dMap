@@ -38,6 +38,7 @@ import {
   SIZE_METERS,
 } from "../config/constants.js";
 import { clamp, validImage } from "./utils.js";
+import { sanitizeWeather } from "../map/weather.js";
 import { enforceObjectBudget, flattenDrawings } from "../entities/interiors.js";
 import { normalizeRepresentation } from "../entities/token-image.js";
 import { sanitizeMapColors, sanitizeMapPalette } from "../map/palette.js";
@@ -351,6 +352,7 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
         wind: state.wind,
         shadows: state.shadows,
         lightPreset: state.lightPreset,
+        weather: state.weather,
         mapPalette: state.mapPalette,
         mapColors: state.mapColors,
         lightSidebar: state.lightSidebar,
@@ -486,6 +488,8 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
         : "day";
       // PR 46: saves antigos sem os campos nascem na paleta
       // viva padrão; conjunto inválido é saneado cor a cor.
+      // PR 56: save antigo sem tempo nasce desligado.
+      state.weather = sanitizeWeather(settings.weather);
       state.mapPalette = sanitizeMapPalette(settings.mapPalette);
       state.mapColors = sanitizeMapColors(settings.mapColors);
       state.lightSidebar = !!settings.lightSidebar;

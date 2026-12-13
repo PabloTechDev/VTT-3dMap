@@ -304,6 +304,7 @@ test("buildSavePayload: version 3 e settings completos", () => {
     "vehLights",
     "viewMode",
     "visionFog",
+    "weather", // PR 56
     "wind",
   ]);
 });

@@ -7,8 +7,17 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 55 — Direção gradual + veículos no
-> interior.** A/D não giram mais 90° seco: toque curto gira
+> **Estado atual: PR 56 — Chuva e tempestade locais à
+> câmera.** Em "Mapa e iluminação → Tempo" o mestre liga
+> Chuva ou Tempestade: gotas recicladas só no volume da
+> tela (custo fixo, sem GeoJSON por frame), densidade por
+> zoom — cheia no zoom de jogo, ~91% menos no mapa todo,
+> para não lagar nem mestre nem jogadores. Tempestade tem
+> véu escuro e raios ocasionais com clarão moderado;
+> dentro de interior não chove; sincroniza para os
+> jogadores pelo broadcast de settings. Nada para
+> configurar no Firebase. Antes, PR 55 — Direção gradual
+> + veículos no interior. A/D não giram mais 90° seco: toque curto gira
 > poucos graus (~4° em 125 ms), segurar acelera a taxa até
 > o teto de 150°/s (90° em ~0,86 s), soltar para a curva e
 > reapertar recomeça do devagar — piloto, mestre, bicicleta
@@ -63,7 +72,7 @@ o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 > na frente, girar inverte). Antes, PR 48: iluminação sem
 > faixas; PR 47: token com tamanho fixo no mundo.
 > Save antigo abre igual, nada para configurar. Ver
-> `docs/PR55.md`, `docs/PR54.md`, `docs/PR53.md`, `docs/PR52.md`, `docs/PR51.md`, `docs/PR50.md`, `docs/PR49.md`, `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> `docs/PR56.md`, `docs/PR55.md`, `docs/PR54.md`, `docs/PR53.md`, `docs/PR52.md`, `docs/PR51.md`, `docs/PR50.md`, `docs/PR49.md`, `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
 > `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,
@@ -96,6 +105,7 @@ src/
     wind.js               # luz do mapa, vento (seção 9) — rótulos do estilo base não voltam dentro do interior (PR 23)
     map.js                # createMapApp(): initMap, chão, prédios (seção 10) — piso do interior abaixo de drawings-3d (PR 27); cores do terreno pela paleta, applyMapPalette() sem recriar o mapa (PR 46)
     palette.js            # paletas do mapa puras: 8 cores editáveis, padrão vivo, presets bizarros, sanitização (PR 46)
+    weather.js            # chuva/tempestade de tela: gotas recicladas, densidade por zoom, raio contido (PR 56)
     light-glow.js         # luz de poste/fogueira: gradiente radial suave, textura compartilhada, tamanho no mundo (PR 48)
     vision-fog.js         # createVisionFog(): névoa de visão (seção 12d) + FOV dinâmico por horário (PR 19) + `isCellVisibleToPlayers` (PR 22)
     index.js              # barrel do mapa
@@ -265,8 +275,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-1113 testes (1110 pass + 3 skipped pré-existentes; base PR 1–54
-com 1097 + 16 novos da PR 55), sem dependências, sem build.
+1121 testes (1118 pass + 3 skipped pré-existentes; base PR 1–55
+medida com 1114 + novos da PR 56), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`
