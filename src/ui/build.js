@@ -84,6 +84,7 @@ import {
   VEHICLE_SPEC,
   isVehicle,
   setVehicleScale,
+  vehicleScale,
 } from "../entities/specs.js";
 import {
   getObject as getObjectFromState,
@@ -117,6 +118,39 @@ export function buildMatchesSearch({ label, id, category } = {}, query) {
   if (!terms.length) return true;
   const haystack = normalizeBuildSearch(`${label || ""} ${id || ""} ${category || ""}`);
   return terms.every((term) => haystack.includes(term));
+}
+
+/**
+ * PR 50 — construções existentes: achata pais + filhos de
+ * interior numa lista só (cada item sabe o pai, se houver).
+ * Pura.
+ */
+export function flattenExisting(drawings) {
+  const out = [];
+  const walk = (list, parent) => {
+    for (const d of list || []) {
+      out.push({ d, parent: parent || null });
+      if (Array.isArray(d.children)) walk(d.children, d);
+    }
+  };
+  walk(drawings, null);
+  return out;
+}
+
+/**
+ * PR 50 — agrupa as existentes por tipo com contagem, já
+ * filtradas pela busca (mesma lógica sem acento do PR 47).
+ * Pura.
+ */
+export function groupExisting(drawings, query = "") {
+  const groups = new Map();
+  for (const item of flattenExisting(drawings)) {
+    const { d } = item;
+    if (!buildMatchesSearch({ label: OBJ_LABEL[d.type] || d.type, id: d.type, category: OBJ_CATEGORY[d.type] }, query)) continue;
+    if (!groups.has(d.type)) groups.set(d.type, { type: d.type, label: OBJ_LABEL[d.type] || d.type, items: [] });
+    groups.get(d.type).items.push(item);
+  }
+  return [...groups.values()].sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
 }
 
 /**
@@ -582,11 +616,13 @@ export function createBuild({
       if (!removedChild) return;
       // PR 31: portal filho apagado também solta os ocupantes.
       if (removedChild.type === "portal-interdimensional") releasePortalOccupants(removedChild);
-      if (state.selectedObjectIds.includes(id))
-        setObjSelection(state.selectedObjectIds.filter((x) => x !== id));
-      setObjHover(null);
-      refreshDrawings();
-      persistState();
+      if (!opts.batch) {
+        if (state.selectedObjectIds.includes(id))
+          setObjSelection(state.selectedObjectIds.filter((x) => x !== id));
+        setObjHover(null);
+        refreshDrawings();
+        persistState();
+      }
       if (!opts.noHistory) recordDrawings(before);
       if (!quiet) notify(`${OBJ_LABEL[removedChild.type]} removido.`, "warn");
       return;
@@ -599,12 +635,14 @@ export function createBuild({
     // (senão ficariam órfãos — o save os devolveria ao mapa no
     // reload, mas a sessão atual os deixaria escondidos).
     if (removed.type === "portal-interdimensional") releasePortalOccupants(removed);
-    if (state.selectedObjectIds.includes(id))
-      setObjSelection(state.selectedObjectIds.filter((x) => x !== id));
-    setObjHover(null);
-    refreshDrawings();
-    updatePoleLighting();
-    persistState();
+    if (!opts.batch) {
+      if (state.selectedObjectIds.includes(id))
+        setObjSelection(state.selectedObjectIds.filter((x) => x !== id));
+      setObjHover(null);
+      refreshDrawings();
+      updatePoleLighting();
+      persistState();
+    }
     if (!opts.noHistory) recordDrawings(before);
     if (!quiet) notify(`${OBJ_LABEL[removed.type]} removido.`, "warn");
   }
@@ -960,6 +998,7 @@ export function createBuild({
       return true;
     }
     if (key === "escape") {
+      if (cancelReplace()) return true;
       // PR 29 — Esc em dois níveis: o 1º sai SÓ do modo de edição
       // (fica dentro do interior); o 2º sai do interior.
       const api = interiorsApi();
@@ -983,6 +1022,235 @@ export function createBuild({
       return true;
     }
     return false;
+  }
+
+  // --- PR 50: construções existentes + edição em massa + substituir ---
+  let replaceArmed = false;
+  const confirmFn = () =>
+    typeof hooks.confirm === "function"
+      ? hooks.confirm
+      : win && typeof win.confirm === "function"
+        ? win.confirm.bind(win)
+        : () => true;
+  const existingSelection = () =>
+    flattenExisting(state.drawings).filter(({ d }) => state.selectedObjectIds.includes(d.id));
+
+  function afterBulk(before, message) {
+    refreshDrawings();
+    updatePoleLighting();
+    persistState(); // uma vez por operação: um broadcast só
+    recordDrawings(before); // um passo de undo para a massa inteira
+    renderExisting();
+    if (message) notify(message, "ok");
+  }
+
+  function bulkDelete(ids = state.selectedObjectIds.slice()) {
+    const targets = flattenExisting(state.drawings).filter(({ d }) => ids.includes(d.id));
+    if (!targets.length) return { removed: 0 };
+    if (!confirmFn()(`Excluir ${targets.length} ${targets.length === 1 ? "construção" : "construções"}? Dá para desfazer com Ctrl+Z.`))
+      return { removed: 0, cancelled: true };
+    const before = cloneDrawings(state.drawings);
+    // Filhos primeiro: apagar o pai já leva os filhos, então
+    // apagar na ordem da lista duplicaria o trabalho.
+    const ordered = [...targets].sort((a, b) => (a.parent ? 0 : 1) - (b.parent ? 0 : 1));
+    let removed = 0;
+    for (const { d } of ordered) {
+      if (!getObject(d.id)) continue; // já foi com o pai
+      deleteObject(d.id, true, { noHistory: true, batch: true });
+      removed++;
+    }
+    setObjSelection([]);
+    afterBulk(before, removed === 1 ? "Construção excluída." : `${removed} construções excluídas.`);
+    return { removed };
+  }
+
+  function bulkColor(color) {
+    const targets = existingSelection();
+    if (!targets.length || !color) return { changed: 0 };
+    const before = cloneDrawings(state.drawings);
+    targets.forEach(({ d }) => { d.color = color; });
+    afterBulk(before, `Cor aplicada a ${targets.length}.`);
+    return { changed: targets.length };
+  }
+
+  /** Fator de tamanho (1 = igual): estruturas escalam hx/hy; veículos, a escala do PR 46. */
+  function bulkScale(factor) {
+    const f = Number(factor);
+    const targets = existingSelection();
+    if (!targets.length || !Number.isFinite(f) || f <= 0 || f === 1) return { changed: 0 };
+    const before = cloneDrawings(state.drawings);
+    for (const { d } of targets) {
+      if (isVehicle(d)) setVehicleScale(d, vehicleScale(d) * f);
+      else {
+        d.hx = clamp((d.hx || MIN_HALF) * f, MIN_HALF, 400);
+        d.hy = clamp((d.hy || MIN_HALF) * f, MIN_HALF, 400);
+        if (d.type === "pole") d.hx = d.hy = poleRadius(d);
+        if (Array.isArray(d.pts)) d.pts = d.pts.map(([x, y]) => [x * f, y * f]);
+      }
+    }
+    syncAfterMove(state, targets.map(({ d }) => d));
+    afterBulk(before, `Tamanho ajustado em ${targets.length}.`);
+    return { changed: targets.length };
+  }
+
+  function bulkHeight(height) {
+    const h = clamp(Number(height) || 0, 0.5, 300);
+    const targets = existingSelection().filter(({ d }) => !isVehicle(d));
+    if (!targets.length || !Number(height)) return { changed: 0 };
+    const before = cloneDrawings(state.drawings);
+    for (const { d } of targets) {
+      d.height = h;
+      if (d.type === "pole") d.hx = d.hy = poleRadius(d);
+    }
+    afterBulk(before, `Altura aplicada a ${targets.length}.`);
+    return { changed: targets.length };
+  }
+
+  /** Por que um item não pode ser substituído (null = pode). */
+  function replaceBlockReason(d, destType) {
+    const api = interiorsApi();
+    if (api && typeof api.isParentLocked === "function" && api.isParentLocked(d.id))
+      return "pai travado em edição de interior";
+    if (Array.isArray(d.children) && d.children.length)
+      return "tem interior com objetos dentro";
+    if (isVehicle(d) && state.tokens.some((t) => t.inCar === d.id))
+      return "veículo com ocupantes";
+    if (d.type === "portal-interdimensional" && state.tokens.some((t) => t.inPortal === d.id))
+      return "portal com tokens dentro";
+    if (findParentOf(state, d.id) && VEHICLE_SPEC[destType])
+      return "veículo não entra em interior";
+    return null;
+  }
+
+  function armReplace() {
+    if (!state.selectedObjectIds.length) {
+      notify("Selecione construções na lista para substituir.", "warn");
+      return false;
+    }
+    replaceArmed = true;
+    renderExisting();
+    setStatus("Substituir: clique no tipo de construção que vai entrar no lugar das selecionadas (Esc cancela).");
+    return true;
+  }
+  function cancelReplace() {
+    if (!replaceArmed) return false;
+    replaceArmed = false;
+    renderExisting();
+    setStatus("Substituição cancelada — nada mudou.");
+    return true;
+  }
+
+  /**
+   * Substitui as selecionadas pelo tipo destino, no lugar:
+   * preserva id, posição, rotação, footprint (hx/hy), altura,
+   * cor, elevação e transparência. Veículo destino deriva a
+   * escala do footprint atual; poste destino deriva o raio da
+   * altura. Campos do tipo antigo que não valem no novo saem.
+   * Itens inseguros são bloqueados com aviso, sem corromper.
+   */
+  function replaceSelected(destType) {
+    replaceArmed = false;
+    const targets = existingSelection();
+    if (!targets.length || !destType || destType === "select" || destType === "erase") {
+      renderExisting();
+      return { replaced: 0, blocked: [] };
+    }
+    const blocked = [];
+    const ok = [];
+    for (const { d } of targets) {
+      if (d.type === destType) continue; // já é: não quebra, não conta
+      const reason = replaceBlockReason(d, destType);
+      if (reason) blocked.push({ id: d.id, type: d.type, reason });
+      else ok.push(d);
+    }
+    if (blocked.length)
+      notify(`${blocked.length} não substituída(s): ${[...new Set(blocked.map((b) => b.reason))].join("; ")}.`, "warn");
+    if (!ok.length) { renderExisting(); return { replaced: 0, blocked }; }
+    const label = OBJ_LABEL[destType] || destType;
+    if (!confirmFn()(`Substituir ${ok.length} ${ok.length === 1 ? "construção" : "construções"} por ${label}? Dá para desfazer com Ctrl+Z.`)) {
+      renderExisting();
+      return { replaced: 0, blocked, cancelled: true };
+    }
+    const before = cloneDrawings(state.drawings);
+    for (const d of ok) {
+      const keepHx = d.hx, keepHy = d.hy;
+      delete d.pts; delete d.w; delete d.scale;
+      delete d.portalColor2; delete d.portalBoltColor; delete d.portalParticleColor;
+      delete d.portalGlow; delete d.portalFx;
+      if (!VEHICLE_SPEC[destType] && destType !== "pole") delete d.faulty;
+      if (!VEHICLE_SPEC[destType]) delete d.lights;
+      d.type = destType;
+      d.height = clamp(Number(d.height) || OBJ_DEF_H[destType] || 12, 0.5, 300);
+      if (!d.color) d.color = OBJ_COLOR[destType];
+      if (VEHICLE_SPEC[destType]) {
+        setVehicleScale(d, (keepHx || VEHICLE_SPEC[destType].hx) / VEHICLE_SPEC[destType].hx);
+        if (d.faulty === undefined) d.faulty = false;
+        if (d.lights === undefined) d.lights = state.vehLights;
+      } else if (destType === "pole") {
+        if (d.faulty === undefined) d.faulty = false;
+        d.hx = d.hy = poleRadius(d);
+      } else {
+        d.hx = clamp(keepHx || 4, MIN_HALF, 400);
+        d.hy = clamp(keepHy || 4, MIN_HALF, 400);
+        if (destType === "wall") { d.w = 1.2; d.pts = [[-d.hx, 0], [d.hx, 0]]; }
+      }
+      if (destType === "portal-interdimensional") {
+        const s = portalFxSettings(d);
+        d.portalColor2 = s.color2; d.portalBoltColor = s.bolt;
+        d.portalParticleColor = s.particle; d.portalGlow = s.glow; d.portalFx = s.fx;
+      }
+      if (d.seed === undefined) d.seed = Math.floor(randomFn() * 4294967295);
+    }
+    syncAfterMove(state, ok);
+    afterBulk(before, `${ok.length} substituída(s) por ${label}.`);
+    return { replaced: ok.length, blocked };
+  }
+
+  function locateExisting(id) {
+    const item = flattenExisting(state.drawings).find(({ d }) => d.id === id);
+    if (!item) return false;
+    selectObject(id);
+    const m = map();
+    if (m && typeof m.flyTo === "function")
+      m.flyTo({ center: [item.d.cx, item.d.cy], zoom: Math.max(m.getZoom ? m.getZoom() : 17, 17), duration: 700 });
+    if (item.parent)
+      setStatus(`${OBJ_LABEL[item.d.type] || item.d.type} fica dentro de ${OBJ_LABEL[item.parent.type] || item.parent.type} — câmera no pai, item selecionado.`);
+    return true;
+  }
+
+  const EXISTING_RENDER_CAP = 200;
+  function renderExisting() {
+    const list = getEl("existing-list");
+    if (!list) return 0;
+    const query = getEl("existing-search") ? getEl("existing-search").value : "";
+    const groups = groupExisting(state.drawings, query);
+    const total = flattenExisting(state.drawings).length;
+    const sel = new Set(state.selectedObjectIds);
+    let rendered = 0;
+    const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    let html = "";
+    for (const g of groups) {
+      const ids = g.items.map(({ d }) => d.id);
+      const allSel = ids.every((id) => sel.has(id));
+      html += `<div class="existing-group"><label class="existing-row existing-head"><input type="checkbox" data-existing-type="${esc(g.type)}" ${allSel ? "checked" : ""} aria-label="Selecionar todos: ${esc(g.label)}" /><strong>${esc(g.label)} × ${g.items.length}</strong></label>`;
+      for (const { d, parent } of g.items) {
+        if (rendered >= EXISTING_RENDER_CAP) break;
+        rendered++;
+        html += `<div class="existing-row"><label><input type="checkbox" data-existing-id="${esc(d.id)}" ${sel.has(d.id) ? "checked" : ""} /><span>${esc(g.label)}${parent ? " · interior" : ""}</span></label><button type="button" class="btn btn-sm" data-existing-locate="${esc(d.id)}">Ir</button></div>`;
+      }
+      html += "</div>";
+    }
+    if (!groups.length) html = `<p class="hint">Nenhuma construção ${query ? "bate com a busca" : "no mapa ainda"}.</p>`;
+    else if (rendered >= EXISTING_RENDER_CAP)
+      html += `<p class="hint">Mostrando ${rendered} itens — refine a busca para ver o resto. Selecionar por tipo/todos vale para tudo, mesmo fora da tela.</p>`;
+    list.innerHTML = html;
+    const count = getEl("existing-count");
+    if (count) count.textContent = total ? `(${total})` : "";
+    const selCount = getEl("existing-sel-count");
+    if (selCount) selCount.textContent = `${sel.size} selecionada(s)`;
+    const banner = getEl("existing-replace-banner");
+    if (banner) banner.hidden = !replaceArmed;
+    return rendered;
   }
 
   function syncBuildUI() {
@@ -1029,9 +1297,14 @@ export function createBuild({
 
   function bindBuildEvents() {
     if (!doc || !win) return;
-    doc
-      .querySelectorAll("[data-draw]")
-      .forEach((b) => b.addEventListener("click", () => setDrawMode(b.dataset.draw)));
+    doc.querySelectorAll("[data-draw]").forEach((b) =>
+      b.addEventListener("click", () => {
+        // PR 50: com Substituir armado, o clique escolhe o tipo
+        // destino em vez de armar a ferramenta de desenho.
+        if (replaceArmed) { replaceSelected(b.dataset.draw); return; }
+        setDrawMode(b.dataset.draw);
+      }),
+    );
     // PR 47 — lupa da construção: filtra conforme digita.
     // O campo é um <input>, então a guarda de foco em texto do
     // teclado global (events.js) já devolve o Espaço à digitação
@@ -1047,6 +1320,46 @@ export function createBuild({
         }
         filterBuildGrid("");
       });
+    // PR 50 — construções existentes: busca, seleção e massa.
+    const exSearch = getEl("existing-search");
+    if (exSearch) exSearch.addEventListener("input", () => renderExisting());
+    const exDetails = getEl("existing-opts");
+    if (exDetails) exDetails.addEventListener("toggle", () => { if (exDetails.open) renderExisting(); });
+    const exList = getEl("existing-list");
+    if (exList) {
+      exList.addEventListener("change", (e) => {
+        const t = e.target;
+        if (t.dataset && t.dataset.existingType) {
+          const ids = flattenExisting(state.drawings).filter(({ d }) => d.type === t.dataset.existingType).map(({ d }) => d.id);
+          const cur = new Set(state.selectedObjectIds);
+          ids.forEach((id) => (t.checked ? cur.add(id) : cur.delete(id)));
+          setObjSelection([...cur]);
+        } else if (t.dataset && t.dataset.existingId) {
+          const cur = new Set(state.selectedObjectIds);
+          if (t.checked) cur.add(t.dataset.existingId); else cur.delete(t.dataset.existingId);
+          setObjSelection([...cur], t.checked ? t.dataset.existingId : null);
+        }
+        renderExisting();
+      });
+      exList.addEventListener("click", (e) => {
+        const b = e.target.closest ? e.target.closest("[data-existing-locate]") : null;
+        if (b) locateExisting(b.dataset.existingLocate);
+      });
+    }
+    const onClick = (id, fn) => { const el = getEl(id); if (el) el.addEventListener("click", fn); };
+    onClick("btn-existing-all", () => {
+      const query = exSearch ? exSearch.value : "";
+      const ids = groupExisting(state.drawings, query).flatMap((g) => g.items.map(({ d }) => d.id));
+      setObjSelection(ids);
+      renderExisting();
+    });
+    onClick("btn-existing-clear", () => { setObjSelection([]); renderExisting(); });
+    onClick("btn-existing-delete", () => bulkDelete());
+    onClick("btn-existing-color", () => bulkColor(getEl("existing-color") ? getEl("existing-color").value : ""));
+    onClick("btn-existing-scale", () => bulkScale((Number(getEl("existing-scale")?.value) || 100) / 100));
+    onClick("btn-existing-height", () => bulkHeight(getEl("existing-height")?.value));
+    onClick("btn-existing-replace", () => armReplace());
+    onClick("btn-existing-replace-cancel", () => cancelReplace());
     const on = (id, event, fn) => {
       const el = getEl(id);
       if (el) el.addEventListener(event, fn);
@@ -1294,6 +1607,16 @@ export function createBuild({
     handleBuildClick,
     handleBuildKey,
     filterBuildGrid,
+    renderExisting,
+    locateExisting,
+    bulkDelete,
+    bulkColor,
+    bulkScale,
+    bulkHeight,
+    armReplace,
+    cancelReplace,
+    replaceSelected,
+    _replaceArmed: () => replaceArmed,
     syncBuildUI,
     bindBuildEvents,
     updateBoxSelect,

@@ -607,6 +607,35 @@
               <p class="hint">Valem para os próximos carros, ônibus, metrôs e bicicletas colocados. Dá para mudar depois no painel do veículo selecionado.</p>
             </div>
           </details>
+          <details class="build-sub" id="existing-opts">
+            <summary>Construções existentes <span class="count" id="existing-count"></span></summary>
+            <div class="build-sub-body">
+              <div class="build-search">
+                <svg class="ic" aria-hidden="true"><use href="#i-search" /></svg>
+                <input id="existing-search" type="search" placeholder="Buscar existente…" aria-label="Buscar construção existente pelo nome" autocomplete="off" enterkeyhint="search" />
+              </div>
+              <div class="row">
+                <button class="btn btn-sm" id="btn-existing-all" type="button">Selecionar todos do filtro</button>
+                <button class="btn btn-sm" id="btn-existing-clear" type="button">Limpar seleção</button>
+              </div>
+              <p class="hint" id="existing-sel-count">0 selecionada(s)</p>
+              <div id="existing-list" class="existing-list"></div>
+              <div class="existing-bulk">
+                <label class="op-f">Cor <input id="existing-color" type="color" value="#6f5a8d" /></label>
+                <button class="btn btn-sm" id="btn-existing-color" type="button">Aplicar cor</button>
+                <label class="op-f">Tamanho <input id="existing-scale" type="number" min="10" max="400" step="10" value="100" />%</label>
+                <button class="btn btn-sm" id="btn-existing-scale" type="button">Aplicar tamanho</button>
+                <label class="op-f">Altura <input id="existing-height" type="number" min="0.5" max="300" step="0.5" /> m</label>
+                <button class="btn btn-sm" id="btn-existing-height" type="button">Aplicar altura</button>
+              </div>
+              <div class="row">
+                <button class="btn btn-sm" id="btn-existing-replace" type="button">Substituir selecionadas…</button>
+                <button class="btn btn-sm btn-danger" id="btn-existing-delete" type="button">Excluir selecionadas</button>
+              </div>
+              <p class="hint" id="existing-replace-banner" hidden>Agora clique no tipo de construção acima que vai substituir as selecionadas. <button class="btn btn-sm" id="btn-existing-replace-cancel" type="button">Cancelar</button></p>
+              <p class="hint">Editar em massa é uma ação só no histórico: um Ctrl+Z desfaz tudo. Altura não vale para veículos (use Tamanho).</p>
+            </div>
+          </details>
           <p class="hint">Botão esquerdo cria · botão direito gira a câmera · Espaço + arrastar move a câmera. Com uma estrutura selecionada: setas nas bordas redimensionam, R abre a roda de giro, Delete apaga.</p>
         </div>
       </details>

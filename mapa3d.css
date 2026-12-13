@@ -4132,3 +4132,13 @@ button.ph-group-sender.is-unknown {
 .gm-bank-form .btn { flex: 1; min-height: 44px; }
 .gm-bank-ok { margin: 0; font-size: 12px; font-weight: 700; }
 .gm-bank-npcs { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+
+/* PR 50 — construções existentes: lista agrupada + massa.
+   Alvos de 44px, lista com rolagem própria (não cobre o mapa). */
+.existing-list { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.existing-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 2px 6px; border-radius: 5px; }
+.existing-row label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; cursor: pointer; }
+.existing-row input[type="checkbox"] { width: 22px; height: 22px; flex: none; }
+.existing-head { background: var(--panel-2); }
+.existing-bulk { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.existing-bulk .op-f input { min-height: 44px; }
