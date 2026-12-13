@@ -570,6 +570,15 @@ export function createEvents({
         persist();
       }),
     );
+    // PR 56 — tempo do mapa: só o mestre controla; persiste em
+    // settings e sincroniza para os jogadores pelo broadcast.
+    doc.querySelectorAll("[data-weather]").forEach((b) =>
+      b.addEventListener("click", () => {
+        state.weather = b.dataset.weather;
+        if (typeof hooks.applyWeather === "function") hooks.applyWeather();
+        persist();
+      }),
+    );
     bindMapColorEvents();
     getEl("btn-toggle-tracker").addEventListener("click", () =>
       toggleTracker(true),
