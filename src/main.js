@@ -780,11 +780,29 @@ export function createApp(ctx = {}) {
     rafFn(camera.chaseTick);
   }
 
+  // PR 53 (segurança): link de mestre (?room=CODIGO sem
+  // view=players) com Firebase configurado só monta a mesa
+  // depois que a trava do cloud confirma que a conta logada
+  // é a dona da campanha (meta/master). Antes, qualquer aba
+  // sem view=players nascia mestre — foi assim que um
+  // jogador com o link de mestre entrou com poderes de
+  // edição. Sem sala na URL (mapa local) ou sem Firebase
+  // (só local), o comportamento é o de sempre. Ver
+  // src/online/master-gate.js e docs/PR53.md.
   function bootstrap() {
     if (env.playersMode) {
       bootstrapPlayers();
       return;
     }
+    if (env.roomParam && env.cloudOk && boxes.cloud) {
+      boxes.cloud.bindMasterGate();
+      boxes.cloud.masterGate(bootstrapMaster);
+      return;
+    }
+    bootstrapMaster();
+  }
+
+  function bootstrapMaster() {
     pins.renderIconPicker();
     store.loadInitialState();
     events.bindEvents();
@@ -851,6 +869,7 @@ export function createApp(ctx = {}) {
     phone,
     cloud,
     bootstrap,
+    bootstrapMaster,
     bootstrapPlayers,
   };
 

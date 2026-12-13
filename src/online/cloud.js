@@ -227,6 +227,7 @@
 "use strict";
 
 import { $, escapeHTML, clamp } from "../core/utils.js";
+import { decideMasterAccess } from "./master-gate.js";
 import { sanitizeGmNews, GM_NEWS_TITLE_MAX, GM_NEWS_BODY_MAX } from "../phone/extras.js";
 import {
   BANK_DESC_MAX,
@@ -620,6 +621,14 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     renderGmPhones();
     renderGmFeed(true);
     renderGmGazeta(true);
+    // PR 53: deslogar já dentro da mesa de uma campanha
+    // recarrega a página — a trava do link de mestre volta a
+    // valer e a interface de edição não fica aberta sem dono
+    // (edição local pós-logout poderia vencer a restauração
+    // quando o dono logasse de novo neste navegador). Na
+    // visão dos jogadores e no mapa local, nada muda.
+    if (roomParam && !(env && env.playersMode) && loc && typeof loc.reload === "function")
+      loc.reload();
   }
 
   /** Formulário de login (e-mail/senha, criar conta, Google, esqueci a senha). Usado no mestre e na tela dos jogadores. */
@@ -957,6 +966,140 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       cloudStartMaster(code);
     } catch (err) {
       warn("Não foi possível retomar a sala:", err);
+    }
+  }
+
+  // ---------- PR 53: trava do link de mestre ----------
+  // Abrir `mapa3d.html?room=CODIGO` (sem view=players) não
+  // monta mais a mesa do mestre para qualquer pessoa: o
+  // main.js chama `masterGate(onOwner)` ANTES do bootstrap
+  // do mestre e só libera quando a conta logada é a dona da
+  // campanha (`meta/master`). Outra conta / deslogado vê uma
+  // tela clara com o caminho de jogador; erro de leitura
+  // falha FECHADO (nunca vira mestre). Ver master-gate.js e
+  // docs/PR53.md.
+  let gateVerdict = null;
+  let gateOnOwner = null;
+  function gateEls() {
+    return {
+      screen: getEl("master-gate"),
+      title: getEl("gate-title"),
+      msg: getEl("gate-msg"),
+      auth: getEl("gate-auth"),
+      player: getEl("gate-player"),
+      switchBtn: getEl("gate-switch"),
+      retry: getEl("gate-retry"),
+    };
+  }
+  function gateShow(verdict, detail = "") {
+    gateVerdict = verdict;
+    const els = gateEls();
+    if (doc && doc.body) doc.body.classList.add("master-gate-open");
+    if (!els.screen) return;
+    els.screen.hidden = false;
+    const logged = !!cloud.uid;
+    const texts = {
+      checking: ["Verificando a conta…", "Conferindo se esta conta é a dona da campanha."],
+      login: ["Entrar na conta", "Esta é a mesa do mestre. Entre com a conta dona da campanha para abrir — ou entre como jogador pelo convite."],
+      other: ["Esta mesa é de outra conta", `Você entrou como ${accountLabel() || "outra conta"}, mas esta campanha pertence a outra conta. A mesa do mestre só abre para o dono dela.`],
+      "no-owner": ["Campanha sem dono registrado", "Não encontramos o dono desta campanha, então a mesa do mestre não abre por este link. Se a campanha é sua, abra pelo painel (Campanhas) ou crie uma nova por lá."],
+      error: ["Não foi possível verificar", detail || "A verificação da conta falhou. Confira a conexão e tente de novo — por segurança, a mesa do mestre não abre sem verificar."],
+    };
+    const [title, msg] = texts[verdict] || texts.error;
+    if (els.title) els.title.textContent = title;
+    if (els.msg) els.msg.textContent = msg;
+    if (els.auth) {
+      els.auth.hidden = verdict !== "login";
+      if (verdict === "login")
+        mountAuthForm(els.auth, () => { masterGate(gateOnOwner); });
+    }
+    if (els.player) els.player.hidden = !(verdict === "login" || verdict === "other");
+    if (els.switchBtn) els.switchBtn.hidden = !(logged && (verdict === "other" || verdict === "no-owner"));
+    if (els.retry) els.retry.hidden = verdict !== "error";
+  }
+  function gateLocalEvidence(code) {
+    try {
+      const roomKey = cloudStorage.getItem(ROOM_KEY) === code;
+      const saveKey = env && env.storageKey ? env.storageKey : "";
+      const hasSave = !!(saveKey && cloudStorage.getItem(saveKey));
+      return roomKey && hasSave;
+    } catch (_) {
+      return false;
+    }
+  }
+  async function masterGate(onOwner) {
+    if (typeof onOwner === "function") gateOnOwner = onOwner;
+    const code = roomParam;
+    if (!code || !cloudOk) {
+      // Sem sala na URL (mapa local) ou sem Firebase
+      // configurado (só local): comportamento de sempre.
+      if (gateOnOwner) gateOnOwner();
+      return "owner";
+    }
+    gateShow("checking");
+    let verdict;
+    try {
+      await cloudSetup();
+      let meta = null;
+      let indexRole = null;
+      if (cloud.uid) {
+        const snap = await cloud.db.ref(`rooms/${code}/meta`).once("value");
+        meta = snap.exists() ? snap.val() : null;
+        if (!meta) {
+          try {
+            const idx = await cloud.db.ref(`userRooms/${cloud.uid}/${code}`).once("value");
+            indexRole = idx.exists() && idx.val() ? idx.val().role || null : null;
+          } catch (_) { indexRole = null; }
+        }
+      }
+      verdict = decideMasterAccess({
+        uid: cloud.uid,
+        meta,
+        indexRole,
+        localEvidence: gateLocalEvidence(code),
+      });
+      if (verdict === "claim") {
+        // Campanha antiga sem meta, mas com dono comprovado
+        // nos dados existentes: registra o dono e abre.
+        // As regras atuais só aceitam gravar meta quando ele
+        // ainda não existe (ou já é do próprio uid).
+        await cloud.db.ref(`rooms/${code}/meta`).set({ master: cloud.uid, created: Date.now() });
+        verdict = "owner";
+      }
+    } catch (err) {
+      warn("Trava do link de mestre:", err);
+      gateShow("error", err && err.message ? `A verificação falhou (${err.message}). Confira a conexão e tente de novo — por segurança, a mesa do mestre não abre sem verificar.` : "");
+      return "error";
+    }
+    if (verdict === "owner") {
+      const els = gateEls();
+      if (els.screen) els.screen.hidden = true;
+      if (doc && doc.body) doc.body.classList.remove("master-gate-open");
+      gateVerdict = "owner";
+      if (gateOnOwner) gateOnOwner();
+      return "owner";
+    }
+    gateShow(verdict);
+    return verdict;
+  }
+  function bindMasterGate() {
+    const els = gateEls();
+    if (els.player && !els.player.dataset.bound) {
+      els.player.dataset.bound = "1";
+      els.player.addEventListener("click", () => {
+        if (loc) loc.href = `mapa3d.html?view=players&room=${roomParam}`;
+      });
+    }
+    if (els.switchBtn && !els.switchBtn.dataset.bound) {
+      els.switchBtn.dataset.bound = "1";
+      els.switchBtn.addEventListener("click", async () => {
+        try { await authLogout(); } catch (_) {}
+        masterGate(gateOnOwner);
+      });
+    }
+    if (els.retry && !els.retry.dataset.bound) {
+      els.retry.dataset.bound = "1";
+      els.retry.addEventListener("click", () => masterGate(gateOnOwner));
     }
   }
   /** Índice "minhas salas" usado pelo painel (index.html). Falha em silêncio se a regra ainda não foi publicada. */
@@ -3528,6 +3671,9 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloudThrottle,
     cloudCreateRoom,
     cloudResumeRoom,
+    masterGate,
+    bindMasterGate,
+    getGateVerdict: () => gateVerdict,
     restoreCampaignState,
     cloudIndexRoom,
     cloudStartMaster,

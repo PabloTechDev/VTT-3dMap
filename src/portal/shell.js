@@ -73,9 +73,9 @@ export function createShell({ state, document: doc = null, getEl = null, window:
           <div class="stat"><b>${state.loading ? "–" : chars.length}</b><span>Personagens em campanhas</span></div>
         </div>
         <div class="quick">
-          <button type="button" class="card" data-act="new"><div class="card-ico">＋</div><h3>Criar campanha</h3><p>Monte uma nova mesa e convide seus jogadores por link.</p></button>
-          <button type="button" class="card" data-go="campanhas"><div class="card-ico">⚑</div><h3>Minhas campanhas</h3><p>Abra a mesa de uma campanha que você mestra.</p></button>
-          <button type="button" class="card" data-act="join"><div class="card-ico">♟</div><h3>Entrar com um código</h3><p>Recebeu um código do mestre? Entre com o seu personagem.</p></button>
+          <button type="button" class="card" data-act="new"><div class="card-ico" aria-hidden="true"><svg class="card-ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></div><h3>Criar campanha</h3><p>Monte uma nova mesa e convide seus jogadores por link.</p></button>
+          <button type="button" class="card" data-go="campanhas"><div class="card-ico" aria-hidden="true"><svg class="card-ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg></div><h3>Minhas campanhas</h3><p>Abra a mesa de uma campanha que você mestra.</p></button>
+          <button type="button" class="card" data-act="join"><div class="card-ico" aria-hidden="true"><svg class="card-ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="6" r="2.6"/><path d="M9.2 11.2h5.6l1 5.3H8.2z"/><path d="M6.5 20h11M7.5 16.5h9"/></svg></div><h3>Entrar com um código</h3><p>Recebeu um código do mestre? Entre com o seu personagem.</p></button>
         </div>`;
       return;
     }

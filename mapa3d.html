@@ -629,6 +629,10 @@
                 <button class="btn btn-sm" id="btn-existing-height" type="button">Aplicar altura</button>
               </div>
               <div class="row">
+                <button class="btn btn-sm" id="btn-existing-pole-on" type="button">Acender postes selecionados</button>
+                <button class="btn btn-sm" id="btn-existing-pole-off" type="button">Apagar postes selecionados</button>
+              </div>
+              <div class="row">
                 <button class="btn btn-sm" id="btn-existing-replace" type="button">Substituir selecionadas…</button>
                 <button class="btn btn-sm btn-danger" id="btn-existing-delete" type="button">Excluir selecionadas</button>
               </div>
@@ -886,6 +890,7 @@
     <label class="op-f" id="obj-lights-wrap" hidden><input id="obj-lights" type="checkbox" /> Faróis</label>
     <label class="op-f" id="obj-scale-wrap" hidden>Tamanho <input id="obj-scale" type="range" min="0.4" max="3" step="0.05" value="1" /> <output id="obj-scale-out">100%</output></label>
     <label class="op-f" id="obj-faulty-wrap" hidden><input id="obj-faulty" type="checkbox" /> Com defeito</label>
+    <label class="op-f" id="obj-pole-lit-wrap" hidden><input id="obj-pole-lit" type="checkbox" checked /> Poste aceso</label>
     <span id="portal-fields" hidden>
       <label class="op-f" title="Cor secundária da energia"><span>Energia 2</span><input id="portal-color2" type="color" value="#ac81ff" /></label>
       <label class="op-f" title="Cor dos raios"><span>Raios</span><input id="portal-bolt-color" type="color" value="#ffffff" /></label>
@@ -1087,6 +1092,23 @@
       </div>
       <!-- PR 36: marca do aparelho no queixo da moldura -->
       <div class="ph-chin"><img src="assets/logo.svg" alt="Xandre" draggable="false"></div>
+    </div>
+  </div>
+
+  <!-- PR 53: trava do link de mestre. Abrir ?room=CODIGO sem
+       view=players só monta a mesa do mestre para a conta dona
+       da campanha; outra conta/deslogado vê esta tela (com o
+       caminho de jogador), nunca a interface de edição. -->
+  <div id="master-gate" hidden>
+    <div class="join-card" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+      <span class="brand-logo join-logo"><img src="assets/logo.svg" alt="Xandre" draggable="false"></span>
+      <h2 id="gate-title">Verificando a conta…</h2>
+      <p class="join-sub" id="gate-msg">Conferindo se esta conta é a dona da campanha.</p>
+      <div id="gate-auth" hidden></div>
+      <button id="gate-player" type="button" hidden>Entrar como jogador</button>
+      <button id="gate-switch" type="button" class="gate-secondary" hidden>Trocar de conta</button>
+      <button id="gate-retry" type="button" class="gate-secondary" hidden>Tentar de novo</button>
+      <a class="sb-back" href="index.html">← Voltar ao painel</a>
     </div>
   </div>
 

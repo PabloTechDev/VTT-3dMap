@@ -251,7 +251,9 @@ body.dark-mode .navbar.scrolled .logo-slot img { filter: none; }
   transition: filter 0.6s ease, transform 0.6s ease;
 }
 .card:hover .card-art { filter: grayscale(0%) brightness(.85); transform: scale(1.05); }
-.card-art .glyph { font-size: 96px; line-height: 1; color: rgba(255, 255, 255, 0.85); text-shadow: 0 4px 24px rgba(0, 0, 0, 0.35); }
+.card-art .glyph-icon { width: 96px; height: 96px; color: rgba(255, 255, 255, 0.85); filter: drop-shadow(0 4px 24px rgba(0, 0, 0, 0.35)); }
+.footer .foot-icon { width: 14px; height: 14px; vertical-align: -2px; }
+.quick .card-ico-svg { width: 22px; height: 22px; }
 .art-map { background: linear-gradient(160deg, #3f3f46 0%, #18181b 55%, #000000 100%); }
 .art-fog { background: linear-gradient(160deg, #71717a 0%, #3f3f46 55%, #18181b 100%); }
 .art-token { background: linear-gradient(160deg, #a1a1aa 0%, #52525b 55%, #27272a 100%); }
@@ -295,7 +297,7 @@ body.dark-mode .navbar.scrolled .logo-slot img { filter: none; }
 .plan-tag { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
 .plan-feats { list-style: none; margin: 0 0 24px; padding: 0; color: var(--muted); font-size: 14.5px; }
 .plan-feats li { margin: 8px 0; padding-left: 24px; position: relative; }
-.plan-feats li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 800; }
+.plan-feats li::before { content: ""; position: absolute; left: 3px; top: 4px; width: 6px; height: 11px; border: solid var(--accent); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
 .badge {
   position: absolute; top: -12px; left: 50%; transform: translateX(-50%);
   padding: 4px 14px; border-radius: 999px;

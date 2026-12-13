@@ -30,3 +30,4 @@ export {
   CALL_RING_TIMEOUT_MS,
 } from "./cloud.js";
 export { canUse, planOf, PLANS } from "./plans.js";
+export { decideMasterAccess } from "./master-gate.js";

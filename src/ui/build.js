@@ -462,6 +462,7 @@ export function createBuild({
     };
     if (type === "pole") {
       o.faulty = state.poleFaulty;
+      o.lit = true; // PR 52: poste novo nasce aceso
       o.hx = o.hy = poleRadius(o);
     } else if (VEHICLE_SPEC[type]) {
       o.hx = VEHICLE_SPEC[type].hx;
@@ -1141,6 +1142,24 @@ export function createBuild({
   }
 
   /**
+   * PR 52 — acender/apagar postes selecionados em massa (só os
+   * postes da seleção; o resto é ignorado). Uma operação = um
+   * undo, pelo mesmo `afterBulk` das outras ações em massa.
+   */
+  function bulkPoleLit(lit) {
+    const targets = existingSelection().filter(({ d }) => d.type === "pole");
+    if (!targets.length) { notify("Nenhum poste selecionado.", "warn"); return { changed: 0 }; }
+    const before = cloneDrawings(state.drawings);
+    const pr = poles && poles.poleRuntime ? poles.poleRuntime : drawings ? drawings.poleRuntime : null;
+    for (const { d } of targets) {
+      d.lit = !!lit;
+      if (pr) pr.delete(d.id); // religar recomeça o pisca do defeito
+    }
+    afterBulk(before, lit ? `${targets.length} poste(s) aceso(s).` : `${targets.length} poste(s) apagado(s).`);
+    return { changed: targets.length };
+  }
+
+  /**
    * Substitui as selecionadas pelo tipo destino, no lugar:
    * preserva id, posição, rotação, footprint (hx/hy), altura,
    * cor, elevação e transparência. Veículo destino deriva a
@@ -1178,6 +1197,7 @@ export function createBuild({
       delete d.portalColor2; delete d.portalBoltColor; delete d.portalParticleColor;
       delete d.portalGlow; delete d.portalFx;
       if (!VEHICLE_SPEC[destType] && destType !== "pole") delete d.faulty;
+      if (destType !== "pole") delete d.lit; // PR 52: lit é só do poste
       if (!VEHICLE_SPEC[destType]) delete d.lights;
       d.type = destType;
       d.height = clamp(Number(d.height) || OBJ_DEF_H[destType] || 12, 0.5, 300);
@@ -1188,6 +1208,7 @@ export function createBuild({
         if (d.lights === undefined) d.lights = state.vehLights;
       } else if (destType === "pole") {
         if (d.faulty === undefined) d.faulty = false;
+        if (d.lit === undefined) d.lit = true; // PR 52: nasce aceso
         d.hx = d.hy = poleRadius(d);
       } else {
         d.hx = clamp(keepHx || 4, MIN_HALF, 400);
@@ -1358,6 +1379,8 @@ export function createBuild({
     onClick("btn-existing-color", () => bulkColor(getEl("existing-color") ? getEl("existing-color").value : ""));
     onClick("btn-existing-scale", () => bulkScale((Number(getEl("existing-scale")?.value) || 100) / 100));
     onClick("btn-existing-height", () => bulkHeight(getEl("existing-height")?.value));
+    onClick("btn-existing-pole-on", () => bulkPoleLit(true));
+    onClick("btn-existing-pole-off", () => bulkPoleLit(false));
     onClick("btn-existing-replace", () => armReplace());
     onClick("btn-existing-replace-cancel", () => cancelReplace());
     const on = (id, event, fn) => {
@@ -1410,6 +1433,21 @@ export function createBuild({
       const pr = poles && poles.poleRuntime ? poles.poleRuntime : drawings ? drawings.poleRuntime : null;
       if (pr) pr.delete(d.id);
       if (isVehicle(d)) refreshDrawings();
+      if (poles && typeof poles.refreshPoleVisuals === "function") poles.refreshPoleVisuals();
+      else if (typeof hooks.refreshPoleVisuals === "function") hooks.refreshPoleVisuals();
+      updatePoleLighting();
+      persistState();
+    }));
+    // PR 52 — checkbox "Poste aceso": interruptor por poste,
+    // padrão ligado, independente de "Mostrar nomes". Mesmo
+    // padrão do "Com defeito" (sem passo de histórico próprio —
+    // lacuna herdada dos campos do painel; a ação em massa tem
+    // undo único). Vale para todos os postes selecionados.
+    on("obj-pole-lit", "change", withObj((d) => {
+      if (d.type !== "pole") return;
+      d.lit = getEl("obj-pole-lit").checked;
+      const pr = poles && poles.poleRuntime ? poles.poleRuntime : drawings ? drawings.poleRuntime : null;
+      if (pr) pr.delete(d.id);
       if (poles && typeof poles.refreshPoleVisuals === "function") poles.refreshPoleVisuals();
       else if (typeof hooks.refreshPoleVisuals === "function") hooks.refreshPoleVisuals();
       updatePoleLighting();
@@ -1613,6 +1651,7 @@ export function createBuild({
     bulkColor,
     bulkScale,
     bulkHeight,
+    bulkPoleLit,
     armReplace,
     cancelReplace,
     replaceSelected,
