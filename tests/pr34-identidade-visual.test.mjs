@@ -116,8 +116,9 @@ test("estático: logo no painel do mestre, na entrada da sala e na visão dos jo
   const logos = html.match(/<img src="assets\/logo\.svg" alt="Xandre" draggable="false">/g) || [];
   // Painel do mestre + 2 cartões de entrada + selo do jogador
   // + queixo do celular (PR 36; a da tela inicial é renderizada
-  // pelo phone.js e coberta em tests/pr36-extras.test.mjs).
-  assert.equal(logos.length, 5, `esperava 5 logos, achei ${logos.length}`);
+  // pelo phone.js e coberta em tests/pr36-extras.test.mjs)
+  // + trava do link de mestre (PR 53).
+  assert.equal(logos.length, 6, `esperava 6 logos, achei ${logos.length}`);
   assert.match(html, /class="brand-logo sb-brand"/);
   assert.match(html, /id="player-brand"/);
   // A marca antiga sai do topo do painel (a logo já diz XANDRÉ).

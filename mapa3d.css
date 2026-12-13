@@ -2662,7 +2662,8 @@ body.players-only #move-joystick:not([hidden]) {
   flex: 1;
 }
 
-#join-screen {
+#join-screen,
+#master-gate {
   position: fixed;
   inset: 0;
   z-index: 200;
@@ -2670,8 +2671,29 @@ body.players-only #move-joystick:not([hidden]) {
   place-items: center;
   background: radial-gradient(circle at 50% 30%, var(--bg-2), var(--bg) 70%);
 }
-#join-screen[hidden] {
+#join-screen[hidden],
+#master-gate[hidden] {
   display: none;
+}
+/* PR 53: enquanto a trava verifica, nada da mesa aparece
+   atrás dela (a interface de edição nem é montada). */
+body.master-gate-open #sidebar,
+body.master-gate-open #toolbar,
+body.master-gate-open #minimap,
+body.master-gate-open #initiative-tracker,
+body.master-gate-open #btn-sidebar,
+body.master-gate-open #footer,
+body.master-gate-open #phone-fab {
+  display: none;
+}
+.join-card button.gate-secondary {
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  min-height: 44px;
+}
+.join-card #gate-player {
+  min-height: 44px;
 }
 .join-card {
   display: flex;

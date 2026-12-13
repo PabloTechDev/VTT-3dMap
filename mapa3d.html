@@ -1095,6 +1095,23 @@
     </div>
   </div>
 
+  <!-- PR 53: trava do link de mestre. Abrir ?room=CODIGO sem
+       view=players só monta a mesa do mestre para a conta dona
+       da campanha; outra conta/deslogado vê esta tela (com o
+       caminho de jogador), nunca a interface de edição. -->
+  <div id="master-gate" hidden>
+    <div class="join-card" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+      <span class="brand-logo join-logo"><img src="assets/logo.svg" alt="Xandre" draggable="false"></span>
+      <h2 id="gate-title">Verificando a conta…</h2>
+      <p class="join-sub" id="gate-msg">Conferindo se esta conta é a dona da campanha.</p>
+      <div id="gate-auth" hidden></div>
+      <button id="gate-player" type="button" hidden>Entrar como jogador</button>
+      <button id="gate-switch" type="button" class="gate-secondary" hidden>Trocar de conta</button>
+      <button id="gate-retry" type="button" class="gate-secondary" hidden>Tentar de novo</button>
+      <a class="sb-back" href="index.html">← Voltar ao painel</a>
+    </div>
+  </div>
+
   <!-- Tela de entrada dos jogadores online (só aparece em ?view=players com Firebase configurado) -->
   <div id="join-screen" hidden>
     <div id="join-auth-card" class="join-card" hidden>
