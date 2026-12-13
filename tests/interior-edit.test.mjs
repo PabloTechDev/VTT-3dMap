@@ -275,24 +275,25 @@ test("editar: mapa3d.html tem os botões do modo e build.js os liga; CSS dá alv
 });
 
 // ---------------------------------------------------------------------------
-// Veículo como filho é bloqueado com toast
+// Veículo como filho (PR 55: entra guardado no interior)
 // ---------------------------------------------------------------------------
 
-test("editar: veículo não entra como filho do interior (addChild + placePointObject avisam)", () => {
+test("editar: veículo entra como filho do interior (addChild + placePointObject)", () => {
   const ctx = makeEditCtx();
   ctx.state.drawings.push(sanitizeObject({ ...house }, 0));
   const res = addChildToParent(ctx.state, "obj-casa", car, { sanitizeObject, maxObjects: MAX_OBJECTS });
-  assert.deepEqual(res, { ok: false, reason: "vehicle-child" });
-  assert.ok(!("children" in ctx.state.drawings[0]));
-  // Pela construção: o carro clicado lá dentro não some — avisa e não cria.
+  assert.equal(res.ok, true, "carro guardado no interior");
+  assert.equal(ctx.state.drawings[0].children[0].type, "car");
+  assert.ok(Number.isFinite(ctx.state.drawings[0].children[0].lx), "posição relativa ao pai (lx)");
+  // Pela construção: clicar com o carro lá dentro cria outro filho.
   ctx.interiors.enterEditInterior("obj-casa");
-  ctx.build.placePointObject("car", { lng: CX, lat: CY });
-  assert.ok(!("children" in ctx.state.drawings[0]), "nenhum filho criado");
-  assert.ok(ctx.calls.notify.some(([m]) => /[Vv]eículo/.test(m)), "toast explica o bloqueio");
-  // Uma mesa, no mesmo lugar, entra como filha.
+  ctx.build.placePointObject("bike", { lng: CX, lat: CY });
+  assert.equal(ctx.state.drawings[0].children.length, 2);
+  assert.equal(ctx.state.drawings[0].children[1].type, "bike");
+  // E a mesa continua entrando como filha, igual a antes.
   ctx.build.placePointObject("mesa", { lng: CX, lat: CY });
-  assert.equal(ctx.state.drawings[0].children.length, 1);
-  assert.equal(ctx.state.drawings[0].children[0].type, "mesa");
+  assert.equal(ctx.state.drawings[0].children.length, 3);
+  assert.equal(ctx.state.drawings[0].children[2].type, "mesa");
 });
 
 // ---------------------------------------------------------------------------

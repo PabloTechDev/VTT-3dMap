@@ -8,8 +8,8 @@
  * primeiro a entrar no veículo pilota, passageiro que tenta
  * andar sai, piloto sai arrastando/clicando fora e o controle
  * passa adiante; direção do veículo é como automóvel real
- * (PR 41: W frente, S ré, A gira 90° à esquerda avançando,
- * D gira 90° à direita avançando) para jogador e mestre.
+ * (PR 41 + PR 55: W frente, S ré, A/D giram gradualmente
+ * avançando em arco) para jogador e mestre.
  * Transporte: intenção em `chats/move_{uid}/intent`, mestre
  * valida e aplica, broadcast de sempre sincroniza.
  *
@@ -504,8 +504,8 @@ test("veículo: piloto dirige como automóvel (frente leste: W leste, A gira par
   assert.equal(mCar.rot, 0, "orientação não muda ao dirigir");
   ana.win.fire("keyup", { key: "w" });
   await flush();
-  // A gira a frente 90° à esquerda (leste -> norte) avançando
-  // em arco; segurar não gira além dos 90°.
+  // A gira a frente gradualmente à esquerda (leste -> norte)
+  // avançando em arco: 500 ms segurando ≈ 38° (PR 55).
   const y1 = mCar.cy;
   ana.win.fire("keydown", { key: "a", preventDefault() {} });
   await flush();
@@ -513,7 +513,8 @@ test("veículo: piloto dirige como automóvel (frente leste: W leste, A gira par
     master.advance(50);
     master.app.vehicles.driveStep(100100 + i * 50);
   }
-  assert.ok(Math.abs(mCar.rot - Math.PI / 2) < 1e-9, "frente girou para norte");
+  const turnedDeg = (mCar.rot * 180) / Math.PI;
+  assert.ok(turnedDeg > 30 && turnedDeg < 46, `giro gradual de ~38°, foi ${turnedDeg}°`);
   assert.ok(mCar.cy > y1, "avançou na nova direção enquanto segurava A");
   ana.win.fire("keyup", { key: "a" });
   await flush();

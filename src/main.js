@@ -414,6 +414,19 @@ export function createApp(ctx = {}) {
     syncTokenMarkers: () => {
       if (boxes.tokens) return boxes.tokens.syncTokenMarkers();
     },
+    // PR 55: `drawings.afterPayloadBuild` e o desfazer
+    // (`history.js`) leem este hook para as fichinhas
+    // acompanharem carga/undo — sem ele aqui, era no-op
+    // silencioso no app real (mesma classe do PR 28).
+    syncCarBadges: () => {
+      if (boxes.vehicles) return boxes.vehicles.syncCarBadges();
+    },
+    // PR 55 (mesma varredura): `vehicles.syncCarBadges` chama
+    // este hook a cada embarque/desembarque para a lista de
+    // câmeras de veículo acompanhar — também não existia aqui.
+    renderCamCars: () => {
+      if (boxes.camera) return boxes.camera.renderCamCars();
+    },
     // PR 31 (portal): ocupantes do portal saem pelo mesmo gesto
     // de clique fora (`vehicles.moveSelectedTokensTo` lê este
     // hook). Delegação para `boxes.portal`, no mesmo padrão de

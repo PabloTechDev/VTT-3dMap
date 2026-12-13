@@ -58,6 +58,7 @@ import { ensureGlowImages, glowFeature, glowOpacityExpression } from "../map/lig
 import { POLE_TRIGGER_M, LAMP_ON, LAMP_OFF, isVehicle } from "./specs.js";
 import {
   poleRadius, poleLightRadius, poleIsOn, ellipsePts, placeRing,
+  getObject as getObjectDeep,
 } from "./objects.js";
 
 export { poleRadius, poleLightRadius, poleIsOn } from "./objects.js";
@@ -160,7 +161,7 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
     const lit = new Uint8Array(geo.cols * geo.rows);
     const players = state.tokens.filter((t) => t.type === "player").map((t) =>
       tokenPosition(geo, t, {
-        getObject: (id) => state.drawings.find((d) => d.id === id) || null,
+        getObject: (id) => getObjectDeep(state, id), // PR 55: veículo filho também
         snapToGrid: state.snapToGrid,
       }),
     );

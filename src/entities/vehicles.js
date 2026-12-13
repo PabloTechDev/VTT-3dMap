@@ -63,20 +63,62 @@ import { driveCommand, normalizeAngle, vehicleDriver } from "./player-move.js";
 import {
   getObject, fcOf, objectFeatures, vehicleBeams, tickFire, localToLngLat as localToLngLatFn,
 } from "./objects.js";
+import { findParentOf } from "./interiors.js";
 
 export const SMOKE_LIFE = 1700; // ms
 export const SMOKE_MAX = 40; // total na cena, para não pesar
 export const SPIRAL = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [-2, 0], [0, 2], [0, -2]];
-// PR 41: W/S/A/D dirigem como um automóvel real em relação
-// à frente do veículo (W avança, S recua, A gira 90° à
-// esquerda avançando, D gira 90° à direita avançando), nunca
-// em relação ao norte do mapa e nunca deslizando de lado.
+// PR 41 + PR 55: W/S/A/D dirigem como um automóvel real em
+// relação à frente do veículo (W avança, S recua sem virar a
+// frente sozinha, A/D giram a frente avançando em arco — em
+// ré, como volante: o arco sai ao contrário), nunca em
+// relação ao norte do mapa e nunca deslizando de lado.
 // Aqui fica o conjunto de teclas aceitas (setas valem como
 // WASD); o comando puro sai de `driveCommand` (player-move).
 export const DRIVE_KEYS = {
   w: "w", arrowup: "w", s: "s", arrowdown: "s",
   a: "a", arrowleft: "a", d: "d", arrowright: "d",
 };
+
+/**
+ * PR 55 — direção gradual (substitui o giro seco de 90° do
+ * PR 41). Segurar A/D gira a frente cada vez mais rápido:
+ * a taxa começa em `STEER_START_DEG_S`, acelera
+ * `STEER_ACCEL_DEG_S2` por segundo segurado e trava no teto
+ * `STEER_MAX_DEG_S`. Números reais da curva (integral):
+ * toque de 100 ms ≈ 3,1°, 125 ms ≈ 4,2°, 150 ms ≈ 5,5°;
+ * o teto (150°/s) chega aos ~0,59 s segurando e uma curva
+ * de 90° fecha em ~0,86 s. Soltar para de girar (não
+ * completa 90°); reapertar recomeça do devagar. Uma lógica
+ * só para piloto (teclas/joystick), mestre, bicicleta e
+ * todos os veículos funcionais — `spec.turn` não manda mais
+ * na taxa de giro.
+ */
+export const STEER_START_DEG_S = 20;
+export const STEER_ACCEL_DEG_S2 = 220;
+export const STEER_MAX_DEG_S = 150;
+
+/** Taxa de giro (°/s) depois de `heldMs` segurando A/D. Pura. */
+export function steerRateDegPerSec(heldMs) {
+  const t = Math.max(0, Number(heldMs) || 0) / 1000;
+  return Math.min(STEER_MAX_DEG_S, STEER_START_DEG_S + STEER_ACCEL_DEG_S2 * t);
+}
+
+/**
+ * Ângulo girado (graus, sem sinal) entre `fromMs` e `toMs`
+ * de A/D segurado — integral exata da curva acima, para o
+ * frame não depender do tamanho do passo. Pura.
+ */
+export function steerAngleDeg(fromMs, toMs) {
+  const angleAt = (ms) => {
+    const t = Math.max(0, Number(ms) || 0) / 1000;
+    const tCap = (STEER_MAX_DEG_S - STEER_START_DEG_S) / STEER_ACCEL_DEG_S2;
+    if (t <= tCap) return STEER_START_DEG_S * t + (STEER_ACCEL_DEG_S2 / 2) * t * t;
+    const atCap = STEER_START_DEG_S * tCap + (STEER_ACCEL_DEG_S2 / 2) * tCap * tCap;
+    return atCap + STEER_MAX_DEG_S * (t - tCap);
+  };
+  return Math.max(0, angleAt(toMs) - angleAt(fromMs));
+}
 
 export const mixHex = (a, b, t) => {
   const f = (i) => Math.round(a[i] + (b[i] - a[i]) * t);
@@ -162,12 +204,14 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
   // mestre continua no `driveKeys` de sempre (veículo
   // selecionado) e vence a do piloto no mesmo veículo.
   const remoteDrive = new Map();
-  // PR 41: estado de giro por veículo — { source, prevKeys,
-  // targetRot }. `targetRot` é a frente pedida pelo último
-  // A/D (90° a partir da frente/alvo anterior); ele sobrevive
-  // a soltar a tecla para um toque curto completar o giro
-  // avançando em arco, e morre se o piloto sair/sumir ou se
-  // outra fonte (mestre/outro piloto) assumir o veículo.
+  // PR 55: estado de giro gradual por veículo — { source,
+  // steerDir, steerSince, steerHeldMs, pendingSteerMs,
+  // pendingThrottle }. `steerHeldMs` é quanto do giro atual
+  // os frames já consumiram (a curva acelera com ele);
+  // `pendingSteerMs` é o resto de um toque soltado entre
+  // frames, aplicado num último frame para o toque curto
+  // não se perder nem completar 90°. Morre se o piloto
+  // sair/sumir ou se outra fonte assumir o veículo.
   const driveStates = new Map();
   let boardCounter = Date.now();
   let boxSel = null;
@@ -180,6 +224,23 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
   };
   const carPassengers = (car) => state.tokens.filter((t) => t.inCar === car.id);
 
+  /**
+   * PR 55 — veículos visíveis nesta aba: fora do interior, só
+   * os da cidade (nível superior — o veículo guardado num
+   * galpão não aparece nem é clicável através da parede);
+   * dentro, só pai + filhos (o veículo filho aparece, os da
+   * cidade somem). É a mesma lista que `drawings.js` usa
+   * (`hooks.visibleDrawings`, ligada no `main.js`); sem o
+   * hook (uso isolado), a cidade, como antes.
+   */
+  const visibleVehicles = () => {
+    const list =
+      typeof hooks.visibleDrawings === "function" ? hooks.visibleDrawings() : state.drawings;
+    return (list || []).filter((d) => isVehicle(d));
+  };
+  /** O veículo está guardado num interior (é filho de uma estrutura)? */
+  const isChildVehicle = (car) => !!car && !!findParentOf(state, car.id);
+
   function refreshCars() {
     if (!runtime.mapLoaded) return;
     const map = hooks.map || runtime.map;
@@ -188,8 +249,13 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     if (!src) return;
     const feats = [],
       beams = [];
-    for (const d of state.drawings) {
-      if (!isVehicle(d)) continue;
+    for (const d of visibleVehicles()) {
+      // PR 55: pai movido/girado/redimensionado carrega o
+      // veículo filho; a célula dos ocupantes acompanha aqui
+      // (o arrasto do pai redesenha, mas não chama badge).
+      const cell = geo.lngLatToCell(d.cx, d.cy);
+      if (cell)
+        for (const t of carPassengers(d)) { t.col = cell.col; t.row = cell.row; }
       feats.push(...cachedFeatures(d));
       const b = vehicleBeams(d, poleRuntime);
       if (b) beams.push(...b);
@@ -200,6 +266,8 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
   }
 
   function pickCar(point, lngLat) {
+    const visible = visibleVehicles();
+    const visibleIds = new Set(visible.map((d) => d.id));
     const map = hooks.map || runtime.map;
     if (map && typeof map.getLayer === "function" && map.getLayer("cars-3d")) {
       try {
@@ -209,13 +277,13 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
         );
         for (const f of feats) {
           const o = getObjectHere(f.properties && f.properties.id);
-          if (o && isVehicle(o)) return o;
+          if (o && isVehicle(o) && visibleIds.has(o.id)) return o;
         }
       } catch (_) {}
     }
     const hitFootprint = hooks.hitFootprint || (() => false);
-    for (const d of state.drawings)
-      if (isVehicle(d) && hitFootprint(d, lngLat.lng, lngLat.lat)) return d;
+    for (const d of visible)
+      if (hitFootprint(d, lngLat.lng, lngLat.lat)) return d;
     return null;
   }
 
@@ -485,10 +553,17 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     const map = hooks.map || runtime.map;
     if (!map) return;
     const live = new Set();
-    for (const car of state.drawings) {
-      if (!isVehicle(car)) continue;
+    // PR 55: fichinha só do veículo visível nesta aba — o
+    // ocupante do veículo guardado não flutua sobre o galpão
+    // na vista da cidade, e dentro do interior ele aparece.
+    for (const car of visibleVehicles()) {
       const pass = carPassengers(car);
       if (!pass.length) continue;
+      // Pai movido/girado carrega o veículo filho (absolutas
+      // rederivadas): a célula dos ocupantes acompanha, como
+      // no `driveStep` — senão FOV/embarque leem célula velha.
+      const cell = geo.lngLatToCell(car.cx, car.cy);
+      if (cell) for (const t of pass) { t.col = cell.col; t.row = cell.row; }
       live.add(car.id);
       const photo = !!VEHICLE_SPEC[car.type].photo;
       const sig = carBadgeSig(pass, isTokenSelected, photo);
@@ -560,21 +635,19 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
       }
   }
 
-  // ---------- dirigir (PR 41: automóvel real) ----------
-  // W avança seguindo a frente atual, S recua, A gira a
-  // frente 90° à esquerda e continua avançando nessa direção
-  // enquanto segurar, D gira 90° à direita e avança. O giro
-  // é animado por `spec.turn` (rad/s, a mesma mecânica de
-  // giro de antes da PR 40) ao mesmo tempo em que o veículo
-  // desloca por `spec.speed` ao longo da frente instantânea
-  // (arco) — sem deslocamento lateral estático e sem a
-  // direção do mapa mandar em nada. Segurar A/D não gira sem
-  // parar: cada comando novo pede um alvo de 90°; depois de
-  // alcançá-lo, o veículo segue reto na nova frente. Um
-  // toque curto também completa os 90° avançando (o alvo
-  // sobrevive a soltar a tecla), e repetir o toque gira
-  // outros 90°. A+D se cancelam; S+A/D recua em arco com a
-  // frente girando para o lado pedido.
+  // ---------- dirigir (PR 41 automóvel real + PR 55 gradual) ----------
+  // W avança seguindo a frente atual, S recua sem virar a
+  // frente sozinha, A/D giram a frente avançando em arco.
+  // PR 55: o giro é GRADUAL — toque curto gira poucos graus,
+  // segurar acelera a taxa até o teto (ver `steerAngleDeg`),
+  // soltar para de girar (não completa 90°) e reapertar
+  // recomeça do devagar. Em ré (S+A/D) o volante manda como
+  // num carro de verdade: a frente gira para o lado oposto
+  // ao pedido e a traseira descreve o arco para o lado
+  // pedido. O deslocamento é `spec.speed` ao longo da frente
+  // instantânea (arco) — sem deslize lateral e sem a direção
+  // do mapa mandar em nada. A+D se cancelam (avança reto);
+  // soltar um lado faz o outro começar do devagar.
   // Sessões: a do mestre é o `driveKeys` de sempre sobre o
   // veículo selecionado; as dos pilotos vivem em `remoteDrive`
   // (uma por veículo, com expiração sem heartbeat). No mesmo
@@ -582,7 +655,12 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
   // (`driveOneCar`) para bicicleta, automóveis, piloto e
   // mestre — passageiros e câmera de perseguição acompanham
   // porque badge/chase leem posição e `rot` a cada frame.
+  // PR 55: veículo guardado num interior (filho) NÃO dirige
+  // — embarcar/desembarcar lá dentro sim, dirigir não (a
+  // posição dele é relativa ao pai; dirigir soltaria o
+  // acoplamento). Vale para mestre e piloto.
   const REMOTE_DRIVE_TTL_MS = 1500;
+  let interiorDriveWarn = 0;
 
   function ensureDriveLoop() {
     if (!driveRAF) {
@@ -594,34 +672,63 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
   function driveStateFor(car, source) {
     let st = driveStates.get(car.id);
     if (!st || st.source !== source) {
-      st = { source, prevKeys: new Set(), targetRot: null };
+      st = {
+        source,
+        steerDir: 0,
+        steerSince: 0,
+        steerHeldMs: 0,
+        pendingSteerMs: 0,
+        pendingThrottle: 1,
+      };
       driveStates.set(car.id, st);
     }
     return st;
   }
 
   /**
-   * Registra a transição de teclas de uma fonte e, se um giro
-   * novo começou (A ou D passou a mandar sozinho), soma 90°
-   * ao alvo. Chamado na entrada (tecla/intenção), não só no
-   * frame: um toque mais curto que um frame não se perde.
+   * Registra a transição de teclas de uma fonte. Giro novo
+   * (A ou D passou a mandar sozinho, ou trocou de lado)
+   * recomeça a curva do devagar; mesmo giro (heartbeat do
+   * piloto, repeat do teclado, somar W/S) mantém a
+   * aceleração. Soltar/cancelar guarda o resto do toque
+   * ainda não consumido por um frame (`pendingSteerMs`,
+   * limitado a 250 ms) para um toque mais curto que um frame
+   * girar os poucos graus dele — e parar aí, sem completar
+   * 90°. Chamado na entrada (tecla/intenção), não só no
+   * frame.
    */
-  function queueSteering(car, source, beforeKeys, afterKeys) {
+  function noteSteering(car, source, beforeKeys, afterKeys) {
     const st = driveStateFor(car, source);
-    const before = driveCommand(beforeKeys).steer;
-    const after = driveCommand(afterKeys).steer;
-    if (after && after !== before) {
-      const base = st.targetRot === null ? car.rot : st.targetRot;
-      st.targetRot = normalizeAngle(base + (after * Math.PI) / 2);
+    const before = driveCommand(beforeKeys);
+    const after = driveCommand(afterKeys);
+    if (after.steer !== before.steer) {
+      if (before.steer && st.steerDir === before.steer) {
+        const elapsed = nowFn() - st.steerSince;
+        const rest = clamp(elapsed - st.steerHeldMs, 0, 250);
+        const afterSet = new Set(afterKeys);
+        if (rest > 0 && !after.steer && !(afterSet.has("a") && afterSet.has("d"))) {
+          st.pendingSteerMs = rest;
+          st.pendingThrottle = before.throttle || 1;
+          ensureDriveLoop();
+        }
+      }
+      st.steerDir = after.steer;
+      st.steerSince = nowFn();
+      st.steerHeldMs = 0;
+      if (after.steer) st.pendingSteerMs = 0;
     }
-    st.prevKeys = new Set(afterKeys);
-    if (st.targetRot !== null) ensureDriveLoop();
     return st;
   }
 
+  /**
+   * Ainda há giro para aplicar sem tecla segurada? (Resto de
+   * toque curto entre frames.) O nome é o do PR 41 — quem
+   * lê é `isLocallyDriving` (player-move), para a
+   * reconciliação otimista segurar até o resto aplicar.
+   */
   function hasPendingTurn(carId) {
     const st = driveStates.get(carId);
-    return !!(st && st.targetRot !== null);
+    return !!(st && st.pendingSteerMs > 0);
   }
 
   function driveKey(e) {
@@ -629,6 +736,14 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     if (!k || !selectedCar()) return false;
     if (typeof e.preventDefault === "function") e.preventDefault();
     const veh = selectedCar();
+    if (isChildVehicle(veh)) {
+      const nowT = nowFn();
+      if (nowT - interiorDriveWarn > 2500) {
+        interiorDriveWarn = nowT;
+        notify(`${VEHICLE_SPEC[veh.type].label} está guardado num interior: dá para embarcar/desembarcar, mas não dirigir lá dentro.`, "warn");
+      }
+      return true;
+    }
     if (veh.faulty) {
       const nowT = nowFn();
       if (nowT - faultyWarn > 2500) {
@@ -641,7 +756,7 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     remoteDrive.delete(veh.id);
     const before = new Set(driveKeys);
     driveKeys.add(k);
-    queueSteering(veh, "gm", before, driveKeys);
+    noteSteering(veh, "gm", before, driveKeys);
     ensureDriveLoop();
     return true;
   }
@@ -649,7 +764,7 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
   /**
    * Soltar uma tecla do mestre (keyup/blur vindos de
    * `build.js`). Soltar D com A ainda segurado faz A passar a
-   * mandar sozinho — o giro de 90° à esquerda é pedido aqui.
+   * mandar sozinho — o giro à esquerda começa do devagar.
    */
   function releaseDriveKey(key) {
     const k = DRIVE_KEYS[String(key || "").toLowerCase()];
@@ -657,20 +772,32 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     const veh = selectedCar();
     const before = new Set(driveKeys);
     driveKeys.delete(k);
-    if (veh && before.has(k)) queueSteering(veh, "gm", before, driveKeys);
+    if (veh && before.has(k)) noteSteering(veh, "gm", before, driveKeys);
     return true;
   }
 
   function releaseAllDriveKeys() {
+    // Blur: para tudo, sem resto de toque — o veículo não
+    // anda sozinho com a janela sem foco.
+    const veh = selectedCar();
     driveKeys.clear();
+    if (veh) {
+      const st = driveStates.get(veh.id);
+      if (st && st.source === "gm") {
+        st.steerDir = 0;
+        st.steerHeldMs = 0;
+        st.pendingSteerMs = 0;
+      }
+    }
   }
 
   /**
    * Sessão de direção de um piloto (intenção validada em
    * player-move.js, ou direção otimista no aparelho dele).
-   * `keys` vazio encerra a sessão, mas um giro já pedido
-   * completa avançando. Devolve false se o mestre está
-   * dirigindo este veículo agora.
+   * `keys` vazio encerra a sessão (só o resto do toque entre
+   * frames ainda aplica). Devolve false se o mestre está
+   * dirigindo este veículo agora ou se ele está guardado
+   * num interior.
    */
   function setDriveKeys(carId, keys, opts = {}) {
     const clean = [...new Set((keys || []).filter((k) => ["w", "a", "s", "d"].includes(k)))];
@@ -679,15 +806,17 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     if (!clean.length) {
       const prev = remoteDrive.get(carId);
       remoteDrive.delete(carId);
-      if (car && isVehicle(car)) queueSteering(car, source, prev ? prev.keys : [], []);
+      if (car && isVehicle(car) && !isChildVehicle(car))
+        noteSteering(car, source, prev ? prev.keys : [], []);
       return true;
     }
+    if (car && isVehicle(car) && isChildVehicle(car)) return false;
     const gmCar = driveKeys.size ? selectedCar() : null;
     if (gmCar && gmCar.id === carId) return false;
     const prev = remoteDrive.get(carId);
     const before = prev && prev.source === source ? prev.keys : [];
     remoteDrive.set(carId, { keys: new Set(clean), source, lastSeen: nowFn() });
-    if (car && isVehicle(car)) queueSteering(car, source, before, clean);
+    if (car && isVehicle(car)) noteSteering(car, source, before, clean);
     ensureDriveLoop();
     return true;
   }
@@ -718,24 +847,52 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     const st = driveStateFor(car, source);
     const command = driveCommand(keys);
     let throttle = command.throttle;
-    // Completando um giro pedido (toque curto já solto), o
-    // veículo continua avançando em arco até a nova frente.
-    if (!throttle && st.targetRot !== null && !(keys.has("w") && keys.has("s"))) throttle = 1;
-    if (!throttle && st.targetRot === null) return false;
+    let steer = command.steer;
+    let steerMs = dt * 1000;
+    let moveMs = dt * 1000;
+    if (!steer && st.pendingSteerMs > 0 && !(keys.has("w") && keys.has("s"))) {
+      // Resto de um toque soltado entre frames: aplica só o
+      // tempo que o toque durou e para (sem completar 90°).
+      // Com W/S ainda segurado, o avanço do frame é inteiro;
+      // sem tecla, o deslocamento acompanha o toque.
+      steer = st.steerDir;
+      if (!throttle) {
+        throttle = st.pendingThrottle || 1;
+        moveMs = Math.min(st.pendingSteerMs, dt * 1000);
+      }
+      steerMs = Math.min(st.pendingSteerMs, dt * 1000);
+      st.pendingSteerMs -= steerMs;
+      if (st.pendingSteerMs <= 0) {
+        st.pendingSteerMs = 0;
+        st.steerDir = 0;
+        st.steerHeldMs = 0;
+      }
+    }
+    if (!throttle) return false;
+    if (steer && st.steerDir !== steer) {
+      // Sessão que nasceu no frame (sem transição registrada):
+      // o giro começa do devagar aqui.
+      st.steerDir = steer;
+      st.steerSince = nowFn();
+      st.steerHeldMs = 0;
+    }
 
     const oldRot = car.rot;
     let turnStep = 0;
-    if (st.targetRot !== null) {
-      const diff = normalizeAngle(st.targetRot - oldRot);
-      const maxStep = Math.max(0, Number(spec.turn) || 0) * dt;
-      turnStep = clamp(diff, -maxStep, maxStep);
+    if (steer) {
+      const deg = steerAngleDeg(st.steerHeldMs, st.steerHeldMs + steerMs);
+      st.steerHeldMs += steerMs;
+      // Ré como volante: com throttle negativo o sinal do
+      // giro da frente inverte (a traseira vai para o lado
+      // pedido, a frente balança para o oposto).
+      turnStep = ((steer * Math.sign(throttle) * deg) * Math.PI) / 180;
       car.rot = normalizeAngle(oldRot + turnStep);
-      if (Math.abs(diff) <= Math.abs(turnStep) + 1e-12) st.targetRot = null;
     }
     // Frente média do frame: desloca ao longo do arco, nunca
-    // de lado em relação à frente instantânea.
+    // de lado em relação à frente instantânea. No resto de
+    // toque, o deslocamento acompanha o tempo do toque.
     const heading = oldRot + turnStep / 2;
-    const dist = spec.speed * dt * throttle;
+    const dist = spec.speed * (moveMs / 1000) * throttle;
     const dx = Math.cos(heading);
     const dy = Math.sin(heading);
     const [lng, lat] = geo.clampLngLat(
@@ -773,43 +930,50 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
    * Um frame da direção (mestre + pilotos). Devolve `true` se
    * deve continuar e `false` se deve parar. `driveLoop()` só
    * agenda o próximo frame — os testes chamam `driveStep()`
-   * direto, com relógio falso.
+   * direto, com relógio falso. Sem argumento (ou com o
+   * timestamp que o navegador passa ao RAF, que pode não
+   * casar com `hooks.now`), usa o relógio do módulo — nunca
+   * NaN (lição do PR 32).
    */
-  function driveStep(now) {
+  function driveStep(nowArg) {
+    const now = Number.isFinite(Number(nowArg)) && nowArg !== null && nowArg !== undefined
+      ? Number(nowArg)
+      : nowFn();
     const dt = clamp((now - driveLast) / 1000, 0, 0.05);
     driveLast = now;
     const active = [];
     const activeIds = new Set();
     const gmCar = driveKeys.size ? selectedCar() : null;
-    if (gmCar && !gmCar.faulty) {
+    if (gmCar && !gmCar.faulty && !isChildVehicle(gmCar)) {
       active.push({ car: gmCar, keys: driveKeys, source: "gm" });
       activeIds.add(gmCar.id);
     }
     for (const [carId, session] of [...remoteDrive]) {
       if (now - session.lastSeen > REMOTE_DRIVE_TTL_MS) {
         // Piloto sumiu segurando a direção: cancela também o
-        // giro pendente — veículo não anda sozinho.
+        // resto do toque — veículo não anda sozinho.
         remoteDrive.delete(carId);
         driveStates.delete(carId);
         continue;
       }
       if (gmCar && gmCar.id === carId) continue; // mestre vence
       const car = getObjectHere(carId);
-      if (!isVehicle(car) || car.faulty || !session.keys.size) {
+      if (!isVehicle(car) || car.faulty || !session.keys.size || isChildVehicle(car)) {
         remoteDrive.delete(carId);
-        if (!isVehicle(car) || car.faulty) driveStates.delete(carId);
+        if (!isVehicle(car) || car.faulty || isChildVehicle(car)) driveStates.delete(carId);
         continue;
       }
       active.push({ car, keys: session.keys, source: session.source });
       activeIds.add(carId);
     }
-    // Giros pedidos por toque curto completam mesmo sem tecla
-    // segurada — desde que a fonte ainda possa dirigir: o
-    // mestre sempre; o piloto, só se continua sendo o piloto.
+    // Resto de toque curto entre frames: um último frame com
+    // o tempo que o toque durou — desde que a fonte ainda
+    // possa dirigir (mestre sempre; piloto só se continua
+    // sendo o piloto). Não é completar 90°.
     for (const [carId, st] of [...driveStates]) {
-      if (st.targetRot === null || activeIds.has(carId)) continue;
+      if (st.pendingSteerMs <= 0 || activeIds.has(carId)) continue;
       const car = getObjectHere(carId);
-      if (!isVehicle(car) || car.faulty) {
+      if (!isVehicle(car) || car.faulty || isChildVehicle(car)) {
         driveStates.delete(carId);
         continue;
       }
@@ -866,8 +1030,15 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
       const driving = driveKeys.size ? selectedCar() : null;
       const drivingIds = new Set(remoteDrive.keys());
       if (driving) drivingIds.add(driving.id);
+      const insideInterior =
+        typeof hooks.isInsideInterior === "function" && hooks.isInsideInterior();
       for (const car of state.drawings) {
         const veh = isVehicle(car);
+        // PR 55: dentro do interior a camada de fumaça some;
+        // não emitir (senão a fumaça da cidade vaza ao sair).
+        // O veículo filho (fora de `state.drawings`) nunca
+        // emite aqui — guardado, ele não solta fumaça na rua.
+        if (veh && insideInterior) continue;
         if ((!veh && car.type !== "campfire") || drivingIds.has(car.id)) continue;
         if (veh && VEHICLE_SPEC[car.type].smoke === false) continue;
         const every = car.type === "campfire" ? 260 : car.faulty ? 320 : 1100;
@@ -910,6 +1081,8 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
   return {
     selectedCar,
     carPassengers,
+    visibleVehicles,
+    isChildVehicle,
     refreshCars,
     pickCar,
     getSelectedTokens,

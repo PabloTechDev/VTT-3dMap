@@ -25,6 +25,7 @@
 "use strict";
 
 import { $, escapeHTML } from "../core/utils.js";
+import { getObject as getObjectDeep } from "../entities/objects.js";
 
 /**
  * Reconstrói a lista de iniciativa a partir dos tokens.
@@ -99,7 +100,7 @@ export function createInitiative({ state, geo, runtime = {}, tokens = null, hook
       if (m && typeof m.easeTo === "function") {
         // tokenPosition do original: carro → freeCoords → centro da célula.
         const getObject =
-          hooks.getObject || ((id) => state.drawings.find((d) => d.id === id) || null);
+          hooks.getObject || ((id) => getObjectDeep(state, id));
         const center = geo.tokenPosition(token, { getObject, snapToGrid: state.snapToGrid });
         m.easeTo({ center, duration: 600 });
       }

@@ -104,7 +104,7 @@ test("comando de direção: A/D giram, W/S são longitudinais, combinações sã
   assert.deepEqual(driveCommand(["w", "s"]), { steer: 0, throttle: 0 });
 });
 
-test("piloto: A gira a frente 90° à esquerda e avança em arco, sem deslizar lateralmente", async () => {
+test("piloto: A gira gradualmente à esquerda e avança em arco, sem deslizar (PR 55)", async () => {
   const ctx = makePlayerApp();
   const { car, sent } = setupVehicle(ctx.app, { rot: 0 }); // frente leste
   assert.ok(ctx.app.movement.sendIntent("board", { carId: car.id }));
@@ -113,45 +113,52 @@ test("piloto: A gira a frente 90° à esquerda e avança em arco, sem deslizar l
   ctx.win.fire("keydown", { key: "a", preventDefault() {} });
   await flush();
   assert.deepEqual(sent.at(-1).keys, ["a"]);
-  driveFrames(ctx.app, 100000, 8); // 400 ms: carro gira a 7 rad/s
-  assert.ok(angleNear(car.rot, Math.PI / 2), `frente deveria apontar norte, rot=${car.rot}`);
+  driveFrames(ctx.app, 100000, 17); // 850 ms segurando ≈ 89° (curva gradual PR 55)
+  const deg = (car.rot * 180) / Math.PI;
+  assert.ok(deg > 85 && deg < 93, `frente deveria estar ~norte depois de segurar, rot=${deg}°`);
   assert.ok(car.cy > y0, "avançou para a nova frente (norte)");
   assert.ok(car.cx > x0, "o arco começa seguindo a frente antiga (leste), não desliza de lado");
-  const x1 = car.cx, y1 = car.cy;
-  driveFrames(ctx.app, 100400, 4);
-  assert.ok(angleNear(car.rot, Math.PI / 2), "segurar A não continua girando depois dos 90°");
-  assert.ok(car.cy > y1 && Math.abs(car.cx - x1) < 1e-12, "depois do giro, avança reto para norte");
+  // Segurar continua girando além dos 90° (não há alvo seco).
+  driveFrames(ctx.app, 100850, 4);
+  assert.ok((car.rot * 180) / Math.PI > 110, "segurando, continua a curva");
   ctx.win.fire("keyup", { key: "a" });
+  const stopped = car.rot;
+  driveFrames(ctx.app, 101050, 4);
+  assert.ok(Math.abs(car.rot - stopped) < 1e-9, "soltar para de girar");
 });
 
-test("piloto: D gira 90° à direita; toque curto completa o giro avançando", async () => {
+test("piloto: toque curto em D gira poucos graus e para (PR 55, não completa 90°)", async () => {
   const ctx = makePlayerApp();
   const { car } = setupVehicle(ctx.app, { type: "bike", rot: Math.PI / 2 }); // frente norte
   assert.ok(ctx.app.movement.sendIntent("board", { carId: car.id }));
   const x0 = car.cx, y0 = car.cy;
   ctx.win.fire("keydown", { key: "d", preventDefault() {} });
+  driveFrames(ctx.app, 100000, 2); // ~100 ms de toque
   ctx.win.fire("keyup", { key: "d" });
   await flush();
-  driveFrames(ctx.app, 100000, 6);
-  assert.ok(angleNear(car.rot, 0), `bicicleta deveria terminar virada para leste, rot=${car.rot}`);
-  assert.ok(car.cx > x0 && car.cy > y0, "completou o giro avançando em arco");
+  driveFrames(ctx.app, 100100, 6);
+  const turned = ((Math.PI / 2 - car.rot) * 180) / Math.PI;
+  assert.ok(turned > 1 && turned < 10, `toque deveria girar poucos graus, girou ${turned}°`);
+  assert.ok(car.cx > x0 && car.cy > y0, "avançou em arco leve para a frente");
 });
 
-test("mestre: mesma direção de automóvel em orientações diferentes; S recua sem girar", () => {
-  for (const [rot, key, target] of [
-    [0, "d", -Math.PI / 2],
-    [Math.PI / 2, "a", Math.PI],
-    [Math.PI, "a", -Math.PI / 2],
-    [(3 * Math.PI) / 2, "d", Math.PI],
-    [Math.PI / 4, "a", (3 * Math.PI) / 4],
+test("mestre: mesma direção gradual em orientações diferentes; S recua sem girar (PR 55)", () => {
+  for (const [rot, key, sign] of [
+    [0, "d", -1],
+    [Math.PI / 2, "a", 1],
+    [Math.PI, "a", 1],
+    [(3 * Math.PI) / 2, "d", -1],
+    [Math.PI / 4, "a", 1],
   ]) {
     const ctx = makePlayerApp();
     const { car } = setupVehicle(ctx.app, { rot });
     ctx.app.state.selectedObjectId = car.id;
     ctx.app.state.selectedObjectIds = [car.id];
     assert.ok(ctx.app.vehicles.driveKey({ key, preventDefault() {} }));
-    driveFrames(ctx.app, 100000, 10);
-    assert.ok(angleNear(car.rot, target), `rot inicial ${rot}, tecla ${key}: rot=${car.rot}, alvo=${target}`);
+    driveFrames(ctx.app, 100000, 17); // 850 ms ≈ 89°
+    const turned = (normalizeAngle(car.rot - rot) * 180) / Math.PI;
+    assert.ok(Math.sign(turned) === sign && Math.abs(turned) > 85 && Math.abs(turned) < 93,
+      `rot inicial ${rot}, tecla ${key}: girou ${turned}°`);
     ctx.app.vehicles._debug.driveKeys.clear();
   }
 

@@ -466,6 +466,8 @@ test("varredura de hooks: todo hook obrigatório lido em src/ tem provedor no ma
     "isMyToken", "onTokenPointerDown", "onChipPointerDown",
     "onTokenDragEnd", "reconcileLocalMove", "isLocallyDriving",
     "listRoomPlayers",
+    // PR 55 — fichinhas após carga/undo (`drawings.js`/`history.js`).
+    "syncCarBadges", "renderCamCars",
   ];
   const { app } = makeAppCtx();
   for (const name of REQUIRED_FUNCTIONS) {

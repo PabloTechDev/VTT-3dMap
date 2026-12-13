@@ -172,11 +172,13 @@ export function addChildToParent(state, parentId, raw, opts = {}) {
   const parent = findParent(state, parentId);
   if (!parent) return { ok: false, reason: "no-parent" };
   if (!canEnter(parent)) return { ok: false, reason: "not-enterable" };
-  // PR 29 — veículo como filho não renderiza lá dentro
-  // (`drawings.js` pula veículos e `refreshCars` só lê
-  // `state.drawings`): recusar com motivo, em vez de deixar o
-  // mestre "perder" um carro dentro do interior até o reload.
-  if (raw && typeof raw === "object" && isVehicle(raw)) return { ok: false, reason: "vehicle-child" };
+  // PR 55 — veículo como filho ENTRA (bicicleta no galpão,
+  // caminhão na garagem): ele renderiza lá dentro pela
+  // fonte de carros filtrada pela vista (`visibleVehicles`
+  // em vehicles.js), persiste como qualquer filho
+  // (lx/ly/lrot relativos ao pai) e não tem interior
+  // próprio (`sanitizeObject` descarta `children` de
+  // veículo, e `canEnter` continua recusando entrar nele).
   const sanitize = opts.sanitizeObject || sanitizeObjectDefault;
   // PR 25: o pai vai junto para o `sanitize` — é ele que
   // permite derivar as locais do filho (`lx`/`ly`/`lrot`) a
@@ -415,10 +417,14 @@ export function shouldSuppressVisionFog(active) {
  * cujas FONTES já só trazem pai + filhos — ver `drawings.js`),
  * o contorno de seleção/hover e o piso do interior. Some tudo
  * o resto da cidade: grade, árvores, névoas, moldura, máscara,
- * manchas do chão, brilhos/fogos/carros/fumaça (essas fontes
- * são alimentadas a partir de `state.drawings` inteiro, então
+ * manchas do chão, brilhos/fogos/fumaça (essas fontes são
+ * alimentadas a partir de `state.drawings` inteiro, então
  * escondê-las é o que impede o vazamento da cidade para
  * dentro) e as camadas da névoa de visão (`vfog-*`).
+ * PR 55: `cars-3d`/`beam-glow` NÃO somem mais — a fonte de
+ * carros passou a ser filtrada pela vista (`visibleVehicles`:
+ * fora, só os da cidade; dentro, só os filhos do pai), então
+ * o veículo guardado aparece lá dentro sem vazar a cidade.
  */
 export function interiorHiddenLayers() {
   return [
@@ -429,10 +435,8 @@ export function interiorHiddenLayers() {
     "hover-cell-outline",
     "measure-line",
     "pole-glow",
-    "beam-glow",
     "fire-3d",
     "lamps-3d",
-    "cars-3d",
     "smoke-3d",
     "trees-trunks",
     "trees-canopy-lower",
@@ -760,8 +764,6 @@ export function createInteriors({
     if (!isInside()) return { ok: false, reason: "not-inside" };
     const res = addChildToParent(state, activeParentId(), raw, { sanitizeObject: sanitize, maxObjects });
     if (res.ok) refreshDrawings();
-    else if (res.reason === "vehicle-child")
-      notify("Veículos não entram no interior (não renderizam lá dentro).", "warn");
     return res;
   }
 

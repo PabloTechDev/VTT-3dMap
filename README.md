@@ -7,7 +7,19 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 54 — Árvores novas.** A árvore comum
+> **Estado atual: PR 55 — Direção gradual + veículos no
+> interior.** A/D não giram mais 90° seco: toque curto gira
+> poucos graus (~4° em 125 ms), segurar acelera a taxa até
+> o teto de 150°/s (90° em ~0,86 s), soltar para a curva e
+> reapertar recomeça do devagar — piloto, mestre, bicicleta
+> e todos os veículos na mesma lógica, ré como volante de
+> carro de verdade. E veículo pode ser guardado dentro de
+> estrutura (bicicleta no galpão, caminhão na garagem):
+> filho do pai, acompanha mover/girar/redimensionar,
+> persiste e sincroniza, aparece só dentro do interior,
+> embarca/desembarca lá dentro e não dirige lá dentro
+> (recusa com aviso). Nada para configurar no Firebase.
+> Antes, PR 54: árvores novas. A árvore comum
 > ganhou 3 variantes de silhueta (redonda clássica, alta
 > esguia tipo ipê, larga tipo figueira), todas com galhos
 > saindo do tronco e copa com volume em camadas, balançando
@@ -51,7 +63,7 @@ o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 > na frente, girar inverte). Antes, PR 48: iluminação sem
 > faixas; PR 47: token com tamanho fixo no mundo.
 > Save antigo abre igual, nada para configurar. Ver
-> `docs/PR54.md`, `docs/PR53.md`, `docs/PR52.md`, `docs/PR51.md`, `docs/PR50.md`, `docs/PR49.md`, `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> `docs/PR55.md`, `docs/PR54.md`, `docs/PR53.md`, `docs/PR52.md`, `docs/PR51.md`, `docs/PR50.md`, `docs/PR49.md`, `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
 > `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,
@@ -136,18 +148,18 @@ styles/
                           # (coordenadas locais `lx`/`ly`/`lrot` dos filhos, PR 25)
                           # (`zOffset` em sanitizeObject/features, PR 29; geometria do
                           #  armário, da carteira, da mesa e da janela, PR 29)
-    interiors.js          # entrar/sair, filhos, isolamento, piso, FOV (PR 21) + câmera dos jogadores no interior (PR 23)
+    interiors.js          # entrar/sair, filhos (veículo guardado incluso, PR 55), isolamento, piso, FOV (PR 21) + câmera dos jogadores no interior (PR 23)
                           # + filhos acoplados ao pai: `syncAfterMove`, `syncChildrenAbsolute`, `scaleChildrenFromSnapshot` (PR 25)
                           # + modo de edição (`editing`, `isParentLocked`, Esc em 2 níveis, PR 29)
     poles.js              # luz dos postes, flicker (createPoles) — a `fog-source` agora é escrita via `refreshFog` (PR 22; lâmpada soma `zOffset`, PR 29)
     drawings.js           # cache, refreshDrawings, vento, afterPayloadBuild (pai ativo vira fantasma dentro do interior, PR 27; `objSig` inclui `zOffset`, PR 29)
-    vehicles.js           # carros, passageiros, direção como automóvel real: A/D giram 90° avançando em arco (PR 41), fumaça, seleção
+    vehicles.js           # carros, passageiros, direção gradual como automóvel real (PR 41 + PR 55), veículo guardado no interior, fumaça, seleção
                           # (`refreshCars`/`syncTokenMarkers` ligados no
                           #  `main.js` no PR 28 — sem eles, `cars-source`
                           #  ficava vazia e o token duplicava ao embarcar)
     tokens.js             # tokens: marcadores, movimento, alcance, diálogo (+ vínculo com jogador, PR 40; recorte/escala, PR 43)
     token-image.js        # token-imagem puro: validação/compressão do upload, representação kind/scale (PR 43)
-    player-move.js        # movimentação do jogador: vínculo, intenções, piloto/passageiro, joystick sem dica permanente (PR 40 + PR 41)
+    player-move.js        # movimentação do jogador: vínculo, intenções (com interior, PR 55), piloto/passageiro, joystick sem dica permanente (PR 40 + PR 41)
     pins.js               # pins editáveis: marcadores, lista, placing (visibilidade pelo FOV atual, PR 22; só dentro da pegada do pai lá dentro, PR 23)
     index.js              # barrel das entidades
   ui/
@@ -253,8 +265,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-1097 testes (1094 pass + 3 skipped pré-existentes; base PR 1–53
-com 1085 + 12 novos da PR 54), sem dependências, sem build.
+1113 testes (1110 pass + 3 skipped pré-existentes; base PR 1–54
+com 1097 + 16 novos da PR 55), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`

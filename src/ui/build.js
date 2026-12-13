@@ -439,13 +439,9 @@ export function createBuild({
       notify(`Limite de ${MAX_OBJECTS} estruturas atingido.`, "warn");
       return;
     }
-    // PR 29 — veículo como filho não renderiza lá dentro: recusar
-    // com toast antes de criar (o `addChild` também recusaria,
-    // mas com a mensagem genérica de teto).
-    if (isInsideInterior() && VEHICLE_SPEC[type]) {
-      notify("Veículos não entram no interior (não renderizam lá dentro).", "warn");
-      return;
-    }
+    // PR 55 — veículo colocado dentro de um interior vira
+    // filho do pai (bicicleta no galpão), como qualquer
+    // construção: `addDrawing` guarda via `addChild`.
     const [cx, cy] = geo.clampLngLat(lngLat.lng, lngLat.lat);
     const o = {
       id: newObjId(),
@@ -614,13 +610,25 @@ export function createBuild({
       if (api && typeof api.activeParentId === "function" && api.activeParentId() === id)
         api.exitInterior();
     }
+    // PR 55: apagar uma estrutura solta os ocupantes de
+    // TODOS os veículos/portais da subárvore dela (o veículo
+    // guardado no galpão, o portal filho) — ninguém fica
+    // preso/invisível num desenho que sumiu. Os ocupantes
+    // saem ao redor do veículo, no lugar onde ele estava.
+    const releaseSubtreeOccupants = (root) => {
+      const walk = (d) => {
+        if (isVehicle(d)) releasePassengers(d);
+        if (d.type === "portal-interdimensional") releasePortalOccupants(d);
+        if (Array.isArray(d.children)) d.children.forEach(walk);
+      };
+      walk(root);
+    };
     const i = state.drawings.findIndex((d) => d.id === id);
     if (i === -1) {
       // PR 21: pode ser um filho dentro de um interior.
       const removedChild = removeChildFromState(state, id);
       if (!removedChild) return;
-      // PR 31: portal filho apagado também solta os ocupantes.
-      if (removedChild.type === "portal-interdimensional") releasePortalOccupants(removedChild);
+      releaseSubtreeOccupants(removedChild);
       if (!opts.batch) {
         if (state.selectedObjectIds.includes(id))
           setObjSelection(state.selectedObjectIds.filter((x) => x !== id));
@@ -635,11 +643,11 @@ export function createBuild({
     const [removed] = state.drawings.splice(i, 1);
     const pr = poles && poles.poleRuntime ? poles.poleRuntime : drawings ? drawings.poleRuntime : null;
     if (pr) pr.delete(id);
-    if (isVehicle(removed)) releasePassengers(removed);
-    // PR 31: apagar o portal solta os ocupantes ao redor dele
-    // (senão ficariam órfãos — o save os devolveria ao mapa no
-    // reload, mas a sessão atual os deixaria escondidos).
-    if (removed.type === "portal-interdimensional") releasePortalOccupants(removed);
+    // Veículo/portal apagado solta os ocupantes ao redor
+    // (senão ficariam órfãos — o save os devolveria ao mapa
+    // no reload, mas a sessão atual os deixaria escondidos),
+    // incluindo os guardados no interior dele (PR 55).
+    releaseSubtreeOccupants(removed);
     if (!opts.batch) {
       if (state.selectedObjectIds.includes(id))
         setObjSelection(state.selectedObjectIds.filter((x) => x !== id));
@@ -1062,7 +1070,9 @@ export function createBuild({
     for (const { d } of ordered) {
       if (!getObject(d.id)) continue; // já foi com o pai
       deleteObject(d.id, true, { noHistory: true, batch: true });
-      removed++;
+      // PR 55: pai travado em edição de interior é recusado
+      // pelo `deleteObject` — só conta quem realmente sumiu.
+      if (!getObject(d.id)) removed++;
     }
     setObjSelection([]);
     afterBulk(before, removed === 1 ? "Construção excluída." : `${removed} construções excluídas.`);
@@ -1122,8 +1132,10 @@ export function createBuild({
       return "veículo com ocupantes";
     if (d.type === "portal-interdimensional" && state.tokens.some((t) => t.inPortal === d.id))
       return "portal com tokens dentro";
-    if (findParentOf(state, d.id) && VEHICLE_SPEC[destType])
-      return "veículo não entra em interior";
+    // PR 55: substituir um filho POR veículo é permitido
+    // (ele nasce guardado no interior, como colocado à mão).
+    // Pai com interior ocupado e veículo/portal ocupado
+    // continuam bloqueados acima.
     return null;
   }
 
