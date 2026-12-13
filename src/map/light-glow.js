@@ -140,17 +140,24 @@ export function glowIconSizeExpression(latitude) {
     "interpolate",
     ["exponential", 2],
     ["zoom"],
+    // PR 51: coalesce — uma feição sem `r` (save antigo/import
+    // torto) vira tamanho 0 (invisível) em vez de derrubar a
+    // camada inteira com "Expected value to be of type number,
+    // but found null instead" na avaliação da expressão.
     13,
-    ["*", ["get", "r"], perMeterAt(13)],
+    ["*", ["coalesce", ["get", "r"], 0], perMeterAt(13)],
     22,
-    ["*", ["get", "r"], perMeterAt(22)],
+    ["*", ["coalesce", ["get", "r"], 0], perMeterAt(22)],
   ];
 }
 
 /** Expressão de `icon-opacity` para um período do dia. */
 export function glowOpacityExpression(lightPreset) {
   const k = GLOW_OPACITY_BY_PRESET[lightPreset] ?? 1;
-  return ["*", ["get", "o"], k];
+  // PR 51: coalesce pelo mesmo motivo do icon-size — `o`
+  // ausente não pode derrubar a camada (default = opacidade
+  // base do poste, a luz continua acesa).
+  return ["*", ["coalesce", ["get", "o"], GLOW_BASE_OPACITY_POLE], k];
 }
 
 /**
@@ -159,13 +166,19 @@ export function glowOpacityExpression(lightPreset) {
  * feição (antes eram 3 discos); fogueira idem.
  */
 export function glowFeature(cx, cy, radiusMeters, { campfire = false } = {}) {
+  // PR 51: a feição nasce sempre avaliável — raio/coordenadas
+  // não-finitos (objeto antigo com height/cx torto) viram 0 em
+  // vez de NaN/null, que o MapLibre rejeita na expressão.
+  const r = Number.isFinite(Number(radiusMeters)) ? Math.max(0, Number(radiusMeters)) : 0;
+  const x = Number.isFinite(Number(cx)) ? Number(cx) : 0;
+  const y = Number.isFinite(Number(cy)) ? Number(cy) : 0;
   return {
     type: "Feature",
     properties: {
-      r: radiusMeters,
+      r,
       o: campfire ? GLOW_BASE_OPACITY_CAMPFIRE : GLOW_BASE_OPACITY_POLE,
       icon: campfire ? GLOW_IMAGE_CAMPFIRE : GLOW_IMAGE_POLE,
     },
-    geometry: { type: "Point", coordinates: [cx, cy] },
+    geometry: { type: "Point", coordinates: [x, y] },
   };
 }

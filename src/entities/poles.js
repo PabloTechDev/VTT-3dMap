@@ -54,7 +54,7 @@
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON, CELL_METERS } from "../config/constants.js";
 import { tokenPosition } from "../core/geo.js";
 import { fogGeoJSON } from "../map/geojson.js";
-import { glowFeature, glowOpacityExpression } from "../map/light-glow.js";
+import { ensureGlowImages, glowFeature, glowOpacityExpression } from "../map/light-glow.js";
 import { POLE_TRIGGER_M, LAMP_ON, LAMP_OFF, isVehicle } from "./specs.js";
 import {
   poleRadius, poleLightRadius, poleIsOn, ellipsePts, placeRing,
@@ -113,10 +113,11 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
         r = poleRadius(d);
       // PR 29 — eixo Z: a lâmpada sobe junto com o poste elevado
       // (o glow fica no chão por definição, como o feixe do farol).
-      const z = d.zOffset || 0;
+      const z = Number.isFinite(Number(d.zOffset)) ? Number(d.zOffset) : 0;
+      const h = Number.isFinite(Number(d.height)) ? Number(d.height) : 0;
       lamps.push({
         type: "Feature",
-        properties: { id: d.id, base: d.height + z, height: d.height + z + r * 2.6, color: on ? LAMP_ON : LAMP_OFF },
+        properties: { id: d.id, base: h + z, height: h + z + r * 2.6, color: on ? LAMP_ON : LAMP_OFF },
         geometry: { type: "Polygon", coordinates: [placeRing(d, ellipsePts(r * 2.4, r * 2.4, 8, Math.PI / 8))] },
       });
       if (on) glow.push(glowFeature(d.cx, d.cy, poleLightRadius(d)));
@@ -133,9 +134,13 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
     if (!runtime.mapLoaded || !map || typeof map.getLayer !== "function" || !map.getLayer("pole-glow")) return;
     // PR 48: a camada virou symbol com gradiente; a intensidade
     // por período vive em GLOW_OPACITY_BY_PRESET (light-glow.js).
+    // PR 51: textura garantida em todo caminho de entrada
+    // (campanha nova, restaurada local/cloud, importada) —
+    // idempotente, só registra se faltar.
+    ensureGlowImages(map);
     map.setPaintProperty("pole-glow", "icon-opacity", glowOpacityExpression(state.lightPreset));
     if (map.getLayer("beam-glow"))
-      map.setPaintProperty("beam-glow", "fill-opacity", ["*", ["get", "o"], { day: 0.6, dusk: 1.3, night: 2.2 }[state.lightPreset] || 1]);
+      map.setPaintProperty("beam-glow", "fill-opacity", ["*", ["coalesce", ["get", "o"], 0], { day: 0.6, dusk: 1.3, night: 2.2 }[state.lightPreset] || 1]);
   }
 
   // ---------- mecânica dos postes: luz só aparece para quem chega perto ----------

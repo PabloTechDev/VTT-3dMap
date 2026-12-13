@@ -7,13 +7,18 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 50 — Construções existentes.**
-> Lista agrupada por tipo com contagem e busca sem acento na
-> aba Construção, seleção múltipla (item, tipo, todos do
-> filtro) e edição em massa: excluir com confirmação, cor,
-> tamanho, altura e substituir as selecionadas por outro tipo
-> no lugar — cada operação é um Ctrl+Z e um sync só. Antes,
-> PR 49: correção da iluminação dos postes.
+> **Estado atual: PR 51 — Postes acendem na campanha existente.**
+> A campanha atual do Pablo não acendia os postes (a nova
+> acendia): o toggle "Mostrar nomes de ruas e lugares"
+> escondia todas as camadas `symbol` do estilo, e desde o
+> PR 48 a poça de luz (`pole-glow`) é uma delas — campanha
+> com nomes desligados e salvos ficava sem luz, mesmo com
+> postes novos. Agora o toggle só mexe nos rótulos do estilo
+> base, e toda expressão data-driven do app tem coalesce
+> contra `null` de save antigo. Nada para apagar nem
+> configurar. Antes, PR 50: construções existentes (lista
+> agrupada, seleção múltipla, edição em massa, substituir).
+> Antes, PR 49: correção da iluminação dos postes.
 > O PR 48 tinha a expressão de tamanho da poça de luz numa
 > forma que o MapLibre rejeita em silêncio (zoom aninhado),
 > então a camada nunca existiu e os postes não iluminavam
@@ -23,7 +28,7 @@ o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 > na frente, girar inverte). Antes, PR 48: iluminação sem
 > faixas; PR 47: token com tamanho fixo no mundo.
 > Save antigo abre igual, nada para configurar. Ver
-> `docs/PR50.md`, `docs/PR49.md`, `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> `docs/PR51.md`, `docs/PR50.md`, `docs/PR49.md`, `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
 > `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,

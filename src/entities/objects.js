@@ -124,10 +124,17 @@ export function sanitizeObject(d, idx, opts = {}) {
       ? opts.parent
       : null;
   if (!d || !OBJ_TYPES.includes(d.type)) return null;
-  const num = (v, def) => (Number.isFinite(Number(v)) ? Number(v) : def);
+  // PR 51: null/"" /boolean NÃO são número — `Number(null)` é 0,
+  // então um save antigo com `height: null` virava poste de
+  // 0,5 m (clamp) e `cx: null` virava objeto em (0, 0). Campo
+  // ausente/inválido cai no default; coordenada inválida cai
+  // no formato antigo a/b ou descarta o objeto, como antes.
+  const isNum = (v) =>
+    v !== null && v !== undefined && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v));
+  const num = (v, def) => (isNum(v) ? Number(v) : def);
   let cx, cy, hx, hy, fx = 1, fy = 1, rot = 0;
 
-  if (Number.isFinite(Number(d.cx)) && Number.isFinite(Number(d.cy))) {
+  if (isNum(d.cx) && isNum(d.cy)) {
     cx = Number(d.cx);
     cy = Number(d.cy);
     hx = num(d.hx, 4);
@@ -647,7 +654,11 @@ export function vehicleParts(d, poleRuntime = new Map()) {
 /** Feixe de luz no chão (só visual) à frente do veículo com os faróis acesos. */
 export function vehicleBeams(d, poleRuntime = new Map()) {
   if (!vehicleLit(d, poleRuntime)) return null;
-  const L = d.hx, W = d.hy, B = VEHICLE_SPEC[d.type].beam;
+  const spec = VEHICLE_SPEC[d.type];
+  if (!spec || !Number.isFinite(Number(spec.beam))) return null;
+  const L = Number.isFinite(Number(d.hx)) ? Number(d.hx) : spec.hx;
+  const W = Number.isFinite(Number(d.hy)) ? Number(d.hy) : spec.hy;
+  const B = Number(spec.beam);
   const cone = (len, sp, o) => ({
     type: "Feature",
     properties: { o },
@@ -1596,14 +1607,18 @@ export function objectFeatures(d, poleRuntime = new Map()) {
   const preview = d.id === "preview";
   // PR 29 — eixo Z: o volume inteiro desloca junto (base e
   // altura somam `zOffset`); o preview continua no chão.
-  const z = d.zOffset || 0;
+  const z = Number.isFinite(Number(d.zOffset)) ? Number(d.zOffset) : 0;
+  const fin = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   return objectParts(d, poleRuntime).map((p, i) => ({
     type: "Feature",
     properties: {
       id: d.id,
-      base: preview ? 0 : p.base + z,
-      height: preview ? 1 : p.height + z,
-      color: p.color,
+      // PR 51: base/height sempre números finitos — peça de
+      // objeto antigo/incompleto não derruba a camada 3D com
+      // null/NaN na expressão fill-extrusion.
+      base: preview ? 0 : fin(p.base) + z,
+      height: preview ? 1 : fin(p.height) + z,
+      color: typeof p.color === "string" && p.color ? p.color : "#8a8f98",
       // copas das árvores construídas balançam com a ventania (1 = baixa, 2 = alta; 3 = palmeira; 4 = mato)
       sway: preview ? 0 : p.sway || (d.type === "tree" && i > 0 ? i : 0),
       tier: d.alpha || 0,

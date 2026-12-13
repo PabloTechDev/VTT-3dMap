@@ -77,8 +77,9 @@ test("icon-size ancorado no mundo: dobra a cada zoom, proporcional ao raio", () 
   assert.equal(expr[0], "interpolate");
   assert.deepEqual(expr[1], ["exponential", 2]);
   assert.deepEqual(expr[2], ["zoom"]);
-  assert.deepEqual(expr[4].slice(0, 2), ["*", ["get", "r"]]);
-  assert.deepEqual(expr[6].slice(0, 2), ["*", ["get", "r"]]);
+  // PR 51: coalesce protege contra feição sem `r` (null derrubaria a camada).
+  assert.deepEqual(expr[4].slice(0, 2), ["*", ["coalesce", ["get", "r"], 0]]);
+  assert.deepEqual(expr[6].slice(0, 2), ["*", ["coalesce", ["get", "r"], 0]]);
   const k13 = expr[4][2];
   const k22 = expr[6][2];
   assert.ok(Math.abs(k22 / k13 - 512) < 1e-9, "2^9 entre z13 e z22");
@@ -91,8 +92,8 @@ test("icon-size ancorado no mundo: dobra a cada zoom, proporcional ao raio", () 
 test("intensidade por período: dia quase nada, noite forte", () => {
   assert.ok(GLOW_OPACITY_BY_PRESET.day < GLOW_OPACITY_BY_PRESET.dusk);
   assert.ok(GLOW_OPACITY_BY_PRESET.dusk < GLOW_OPACITY_BY_PRESET.night);
-  assert.deepEqual(glowOpacityExpression("night"), ["*", ["get", "o"], GLOW_OPACITY_BY_PRESET.night]);
-  assert.deepEqual(glowOpacityExpression("desconhecido"), ["*", ["get", "o"], 1]);
+  assert.deepEqual(glowOpacityExpression("night"), ["*", ["coalesce", ["get", "o"], 0.5], GLOW_OPACITY_BY_PRESET.night]);
+  assert.deepEqual(glowOpacityExpression("desconhecido"), ["*", ["coalesce", ["get", "o"], 0.5], 1]);
 });
 
 test("refreshPoleVisuals: 1 feição de luz por poste/fogueira, sem discos", () => {
@@ -125,7 +126,7 @@ test("updateGlowOpacity escreve icon-opacity (não fill-opacity) por preset", ()
     poles.updateGlowOpacity();
     assert.deepEqual(
       map.paint["pole-glow"]["icon-opacity"],
-      ["*", ["get", "o"], GLOW_OPACITY_BY_PRESET[preset]],
+      ["*", ["coalesce", ["get", "o"], 0.5], GLOW_OPACITY_BY_PRESET[preset]] // PR 51: coalesce anti-null,
     );
     assert.equal(map.paint["pole-glow"]["fill-opacity"], undefined);
   }
@@ -156,7 +157,7 @@ test("camada pole-glow: symbol deitado no chão, abaixo do 3D e da névoa (sem v
   assert.equal(def.layout["icon-pitch-alignment"], "map");
   assert.equal(def.layout["icon-rotation-alignment"], "map");
   assert.equal(def.layout["icon-allow-overlap"], true);
-  assert.deepEqual(def.layout["icon-image"], ["get", "icon"]);
+  assert.deepEqual(def.layout["icon-image"], ["coalesce", ["get", "icon"], GLOW_IMAGE_POLE]); // PR 51
   assert.equal(map.layerBefore["pole-glow"], "drawings-3d");
   assert.ok(map.hasImage(GLOW_IMAGE_POLE), "textura registrada no load real");
   assert.ok(map.hasImage(GLOW_IMAGE_CAMPFIRE));
