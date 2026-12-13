@@ -59,7 +59,7 @@ import { interiorFloorFeature, interiorHiddenLayers } from "../entities/interior
 import { mulberry32 } from "../core/rng.js";
 import { fcOf } from "../entities/objects.js";
 import { resolveMapColors, mixHex } from "./palette.js";
-import { ensureGlowImages, glowIconSizeExpression, glowOpacityExpression } from "./light-glow.js";
+import { ensureGlowImages, glowIconSizeExpression, glowOpacityExpression, GLOW_IMAGE_POLE } from "./light-glow.js";
 
 /** Ordem das CHAMADAS de `addLayer` em `initMap()` (seção 10). */
 export const MAP_LAYER_ORDER = [
@@ -343,9 +343,9 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "fill-extrusion",
         source: "drawings-source",
         paint: {
-          "fill-extrusion-color": ["get", "color"],
-          "fill-extrusion-base": ["get", "base"],
-          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#8a8f98"],
+          "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
+          "fill-extrusion-height": ["coalesce", ["get", "height"], 0],
           "fill-extrusion-opacity": 1, // cor sólida (sem transparência); sem linha de contorno
         },
       });
@@ -357,6 +357,11 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       // postes vizinhos. Textura compartilhada registrada uma vez.
       // Continua ABAIXO de drawings-3d e da fog-layer: o brilho
       // não vaza por cima da névoa/FOV do jogador.
+      // PR 51: toda expressão data-driven das camadas do app
+      // usa coalesce com default seguro — uma feição de save
+      // antigo sem a propriedade vira invisível/neutra em vez
+      // de derrubar a camada inteira na avaliação ("Expected
+      // value to be of type number, but found null instead").
       ensureGlowImages(m);
       m.addSource("glow-source", { type: "geojson", data: EMPTY_FC });
       m.addLayer(
@@ -365,7 +370,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
           type: "symbol",
           source: "glow-source",
           layout: {
-            "icon-image": ["get", "icon"],
+            "icon-image": ["coalesce", ["get", "icon"], GLOW_IMAGE_POLE],
             "icon-size": glowIconSizeExpression(region.initialView.center[1]),
             "icon-pitch-alignment": "map",
             "icon-rotation-alignment": "map",
@@ -383,7 +388,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
           id: "beam-glow",
           type: "fill",
           source: "beams-source",
-          paint: { "fill-color": "#fff1b8", "fill-opacity": ["*", ["get", "o"], 1] },
+          paint: { "fill-color": "#fff1b8", "fill-opacity": ["*", ["coalesce", ["get", "o"], 0], 1] },
         },
         "drawings-3d",
       );
@@ -393,9 +398,9 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "fill-extrusion",
         source: "props-source",
         paint: {
-          "fill-extrusion-color": ["get", "color"],
-          "fill-extrusion-base": ["get", "base"],
-          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#8a8f98"],
+          "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
+          "fill-extrusion-height": ["coalesce", ["get", "height"], 0],
           "fill-extrusion-opacity": 1, // opaco: o MapLibre desenha 2x quando a opacidade é < 1
         },
       });
@@ -406,9 +411,9 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "fill-extrusion",
         source: "sway-source",
         paint: {
-          "fill-extrusion-color": ["get", "color"],
-          "fill-extrusion-base": ["get", "base"],
-          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#8a8f98"],
+          "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
+          "fill-extrusion-height": ["coalesce", ["get", "height"], 0],
           "fill-extrusion-opacity": 1,
         },
       });
@@ -421,9 +426,9 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
           source: "ghost-source",
           filter: ["==", ["get", "tier"], a],
           paint: {
-            "fill-extrusion-color": ["get", "color"],
-            "fill-extrusion-base": ["get", "base"],
-            "fill-extrusion-height": ["get", "height"],
+            "fill-extrusion-color": ["coalesce", ["get", "color"], "#8a8f98"],
+            "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
+            "fill-extrusion-height": ["coalesce", ["get", "height"], 0],
             "fill-extrusion-opacity": 1 - a / 100,
           },
         }),
@@ -435,9 +440,9 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "fill-extrusion",
         source: "fire-source",
         paint: {
-          "fill-extrusion-color": ["get", "color"],
-          "fill-extrusion-base": ["get", "base"],
-          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#8a8f98"],
+          "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
+          "fill-extrusion-height": ["coalesce", ["get", "height"], 0],
           "fill-extrusion-opacity": 1,
           "fill-extrusion-vertical-gradient": false,
         },
@@ -448,9 +453,9 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "fill-extrusion",
         source: "lamps-source",
         paint: {
-          "fill-extrusion-color": ["get", "color"],
-          "fill-extrusion-base": ["get", "base"],
-          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#8a8f98"],
+          "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
+          "fill-extrusion-height": ["coalesce", ["get", "height"], 0],
           "fill-extrusion-opacity": 1,
           "fill-extrusion-vertical-gradient": false,
         },
@@ -463,9 +468,9 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "fill-extrusion",
         source: "cars-source",
         paint: {
-          "fill-extrusion-color": ["get", "color"],
-          "fill-extrusion-base": ["get", "base"],
-          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#8a8f98"],
+          "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
+          "fill-extrusion-height": ["coalesce", ["get", "height"], 0],
           "fill-extrusion-opacity": 1,
         },
       });
@@ -475,9 +480,9 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "fill-extrusion",
         source: "smoke-source",
         paint: {
-          "fill-extrusion-color": ["get", "color"],
-          "fill-extrusion-base": ["get", "base"],
-          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#8a8f98"],
+          "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
+          "fill-extrusion-height": ["coalesce", ["get", "height"], 0],
           "fill-extrusion-opacity": 0.5,
           "fill-extrusion-vertical-gradient": false,
         },
@@ -492,9 +497,9 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "fill-extrusion",
         source: "portal-source",
         paint: {
-          "fill-extrusion-color": ["get", "color"],
-          "fill-extrusion-base": ["get", "base"],
-          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#8a8f98"],
+          "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
+          "fill-extrusion-height": ["coalesce", ["get", "height"], 0],
           "fill-extrusion-opacity": 0.85,
           "fill-extrusion-vertical-gradient": false,
         },
@@ -522,9 +527,9 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
           source: src,
           layout: { visibility: vis },
           paint: {
-            "fill-extrusion-color": ["get", "color"],
-            "fill-extrusion-base": ["get", "base"],
-            "fill-extrusion-height": ["get", "height"],
+            "fill-extrusion-color": ["coalesce", ["get", "color"], "#8a8f98"],
+            "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
+            "fill-extrusion-height": ["coalesce", ["get", "height"], 0],
             "fill-extrusion-opacity": opacity,
           },
         });
@@ -612,7 +617,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         type: "fill",
         source: "interior-floor-source",
         layout: { visibility: "none" },
-        paint: { "fill-color": ["get", "color"], "fill-opacity": 0.95 },
+        paint: { "fill-color": ["coalesce", ["get", "color"], "#8a8f98"], "fill-opacity": 0.95 },
       }, "drawings-3d");
 
       // Contorno da estrutura selecionada e destaque ao passar o
@@ -835,7 +840,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
     }
     m.addSource("ground-patches-source", { type: "geojson", data: fcOf(features) });
     m.addLayer(
-      { id: "ground-patches", type: "fill", source: "ground-patches-source", minzoom: 13, paint: { "fill-color": ["get", "c"], "fill-opacity": 0.2, "fill-antialias": false } },
+      { id: "ground-patches", type: "fill", source: "ground-patches-source", minzoom: 13, paint: { "fill-color": ["coalesce", ["get", "c"], "#8a8f98"], "fill-opacity": 0.2, "fill-antialias": false } },
       before.id,
     );
   }
@@ -899,7 +904,18 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       for (const layer of styleLayers) {
         if (layer.id === "interior-floor") continue;
         if (MAP_LAYER_ORDER.includes(layer.id)) continue;
-        setVis(layer.id, inside ? "none" : "visible");
+        // PR 51: ao sair, os rótulos do estilo base voltam
+        // conforme o toggle salvo — não "visible" seco (senão
+        // campanha com nomes desligados ganhava rótulos ao sair
+        // de um interior, até o próximo applyMapLight).
+        setVis(
+          layer.id,
+          inside
+            ? "none"
+            : layer.type === "symbol" && state.showMapLabels === false
+              ? "none"
+              : "visible",
+        );
       }
     } catch (_) {
       // estilo sem camadas: nada a esconder

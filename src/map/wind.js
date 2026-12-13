@@ -39,6 +39,7 @@
 import { $, } from "../core/utils.js";
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
 import { DEFAULT_MAP_COLORS, resolveMapColors } from "./palette.js";
+import { MAP_LAYER_ORDER } from "./map.js";
 
 /**
  * PR 42 — zoom mínimo para o vento animar. Abaixo dele a copa
@@ -190,7 +191,21 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
         intensity: state.shadows ? p.intensity : 0.16,
       });
       for (const layer of m.getStyle().layers || []) {
-        if (layer.type === "symbol" && !insideInterior)
+        // PR 51 — o toggle de rótulos vale SÓ para as camadas
+        // symbol do estilo base (nomes de ruas/lugares). As
+        // camadas do app ficam fora: desde o PR 48 a `pole-glow`
+        // é uma camada symbol (poça de gradiente dos postes) e
+        // este laço a escondia junto com os rótulos — campanha
+        // existente com "Mostrar nomes" desligado (salvo nas
+        // settings) ficava sem luz nenhuma à noite, mesmo com
+        // postes novos; campanha nova nasce com rótulos ligados
+        // e acendia. Mesmo padrão de isenção do
+        // `applyInteriorView` (map.js).
+        if (
+          layer.type === "symbol" &&
+          !insideInterior &&
+          !MAP_LAYER_ORDER.includes(layer.id)
+        )
           m.setLayoutProperty(
             layer.id,
             "visibility",

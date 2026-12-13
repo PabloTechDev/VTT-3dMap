@@ -88,7 +88,10 @@ export const isVehicle = (d) => !!d && getStructure(d.type)?.category === "veicu
 export const VEHICLE_SCALE_MIN = 0.4;
 export const VEHICLE_SCALE_MAX = 3;
 export const vehicleScale = (d) => {
-  const s = Number(d && d.scale);
+  // PR 51: `scale: null` (save antigo) é ausência, não 0 —
+  // Number(null) === 0 encolhia o veículo para 0,4× no load.
+  const raw = d && d.scale;
+  const s = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
   return Number.isFinite(s) ? Math.min(VEHICLE_SCALE_MAX, Math.max(VEHICLE_SCALE_MIN, s)) : 1;
 };
 /** Aplica a escala derivando hx/hy/height do spec (fonte única). */
