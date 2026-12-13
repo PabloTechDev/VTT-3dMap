@@ -423,6 +423,9 @@ export class FakeMap {
     return { center: [c.lng, c.lat], zoom: this.zoom, pitch: this.pitch, bearing: this.bearing };
   }
   getLayer(id) { return this.layers.has(id); }
+  // PR 48: texturas de luz (gradiente radial dos postes).
+  hasImage(id) { return !!(this.images && this.images.has(id)); }
+  addImage(id, image) { (this.images ||= new Map()).set(id, image); return this; }
   setPaintProperty(layer, prop, value) { (this.paint[layer] ||= {})[prop] = value; }
   setLayoutProperty(layer, prop, value) { (this.layout[layer] ||= {})[prop] = value; }
   setLight(light) { this.light = light; }

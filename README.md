@@ -7,17 +7,16 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 47 — Token com tamanho fixo no mundo.**
-> O recorte de papel (e o círculo sem imagem) tem altura
-> ancorada no mundo — mesma proporção em relação a
-> bike/carro/estruturas em qualquer zoom, sem o teto que
-> fazia o token encolher ao aproximar — com trava mínima de
-> 32 px de altura só para continuar clicável no zoom de
-> cidade. O slider de escala multiplica a altura em metros.
-> Junto, lupa de busca na aba Construção: filtra os botões
-> pelo nome conforme digita, sem acento importar.
+> **Estado atual: PR 48 — Iluminação dos postes sem faixas.**
+> A poça de luz de cada poste/fogueira é um gradiente radial
+> suave deitado no chão (uma feição por fonte, textura
+> compartilhada), sem os 3 discos concêntricos de antes:
+> postes vizinhos fundem numa área iluminada contínua, sem
+> bordas se cruzando. Intensidade acompanha o período do dia
+> e o brilho continua abaixo da névoa/FOV. Antes, PR 47:
+> token com tamanho fixo no mundo + busca na construção.
 > Save antigo abre igual, nada para configurar. Ver
-> `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
 > `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,
@@ -50,6 +49,7 @@ src/
     wind.js               # luz do mapa, vento (seção 9) — rótulos do estilo base não voltam dentro do interior (PR 23)
     map.js                # createMapApp(): initMap, chão, prédios (seção 10) — piso do interior abaixo de drawings-3d (PR 27); cores do terreno pela paleta, applyMapPalette() sem recriar o mapa (PR 46)
     palette.js            # paletas do mapa puras: 8 cores editáveis, padrão vivo, presets bizarros, sanitização (PR 46)
+    light-glow.js         # luz de poste/fogueira: gradiente radial suave, textura compartilhada, tamanho no mundo (PR 48)
     vision-fog.js         # createVisionFog(): névoa de visão (seção 12d) + FOV dinâmico por horário (PR 19) + `isCellVisibleToPlayers` (PR 22)
     index.js              # barrel do mapa
   camera/
@@ -218,8 +218,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-1023 testes (1020 pass + 3 skipped pré-existentes; base PR 1–45
-com 1009 + 14 novos da PR 46), sem dependências, sem build.
+1044 testes (1041 pass + 3 skipped pré-existentes; base PR 1–47
+com 1034 + 10 novos da PR 48), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`
