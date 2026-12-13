@@ -7,16 +7,17 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 48 — Iluminação dos postes sem faixas.**
-> A poça de luz de cada poste/fogueira é um gradiente radial
-> suave deitado no chão (uma feição por fonte, textura
-> compartilhada), sem os 3 discos concêntricos de antes:
-> postes vizinhos fundem numa área iluminada contínua, sem
-> bordas se cruzando. Intensidade acompanha o período do dia
-> e o brilho continua abaixo da névoa/FOV. Antes, PR 47:
-> token com tamanho fixo no mundo + busca na construção.
+> **Estado atual: PR 49 — Correção da iluminação dos postes.**
+> O PR 48 tinha a expressão de tamanho da poça de luz numa
+> forma que o MapLibre rejeita em silêncio (zoom aninhado),
+> então a camada nunca existiu e os postes não iluminavam
+> nada. Agora a poça de gradiente radial aparece de verdade:
+> uma por fonte, borda sumindo, postes vizinhos fundindo.
+> Junto, tokens ordenados por profundidade da câmera (perto
+> na frente, girar inverte). Antes, PR 48: iluminação sem
+> faixas; PR 47: token com tamanho fixo no mundo.
 > Save antigo abre igual, nada para configurar. Ver
-> `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> `docs/PR49.md`, `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
 > `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,
@@ -218,8 +219,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-1044 testes (1041 pass + 3 skipped pré-existentes; base PR 1–47
-com 1034 + 10 novos da PR 48), sem dependências, sem build.
+1048 testes (1045 pass + 3 skipped pré-existentes; base PR 1–48
+com 1044 + 4 novos da PR 49), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`

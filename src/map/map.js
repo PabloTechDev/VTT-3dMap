@@ -227,6 +227,10 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
     m.on("move", () => {
       updateScaleVars();
       if (deps.minimap && typeof deps.minimap.drawMinimap === "function") deps.minimap.drawMinimap();
+      // PR 49: profundidade dos tokens acompanha a câmera
+      // (`move` cobre arrastar, girar, inclinar e zoom).
+      if (deps.tokens && typeof deps.tokens.updateTokenDepthOrder === "function")
+        deps.tokens.updateTokenDepthOrder();
     });
     m.on("move", () => {
       if (state.camControl && !playersMode && deps.camera && typeof deps.camera.onControlledMove === "function")

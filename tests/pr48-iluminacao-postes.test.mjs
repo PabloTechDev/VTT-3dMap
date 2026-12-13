@@ -72,12 +72,15 @@ test("texturas registradas uma vez só, mesmo chamando de novo (performance)", (
 
 test("icon-size ancorado no mundo: dobra a cada zoom, proporcional ao raio", () => {
   const expr = glowIconSizeExpression(-23.6575);
-  assert.equal(expr[0], "*");
-  assert.deepEqual(expr[1], ["get", "r"]);
-  const interp = expr[2];
-  assert.deepEqual(interp[1], ["exponential", 2]);
-  const k13 = interp[4];
-  const k22 = interp[6];
+  // PR 49: interpolate EXTERNO (a spec só aceita ["zoom"] assim);
+  // as saídas é que são data-driven (raio da feição × constante).
+  assert.equal(expr[0], "interpolate");
+  assert.deepEqual(expr[1], ["exponential", 2]);
+  assert.deepEqual(expr[2], ["zoom"]);
+  assert.deepEqual(expr[4].slice(0, 2), ["*", ["get", "r"]]);
+  assert.deepEqual(expr[6].slice(0, 2), ["*", ["get", "r"]]);
+  const k13 = expr[4][2];
+  const k22 = expr[6][2];
   assert.ok(Math.abs(k22 / k13 - 512) < 1e-9, "2^9 entre z13 e z22");
   // Diâmetro em px de um poste de raio 29,7 m (9 m × 3,3) no z19:
   const ppm19 = Math.pow(2, 19) / (78271.517 * Math.cos((-23.6575 * Math.PI) / 180));
