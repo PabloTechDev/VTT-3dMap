@@ -51,6 +51,7 @@ import { $ , escapeHTML, ic } from "../core/utils.js";
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
 import { getObject } from "../entities/objects.js";
 import { VEHICLE_SPEC, isVehicle } from "../entities/specs.js";
+import { findParentOf } from "../entities/interiors.js";
 
 /** Constantes originais da câmera em 3ª pessoa (seção 12b). */
 export const CHASE = { zoom: 20.7, pitch: 66, ahead: 16, posRate: 6, angRate: 3.2 };
@@ -178,7 +179,9 @@ export function createCamera({ state, geo, region, runtime = {}, env = {}, hooks
 
   function setCamMode(mode) {
     const car = mode === "free" ? null : getObject(state, mode);
-    if (mode !== "free" && !isVehicle(car)) mode = "free";
+    // PR 55: veículo guardado num interior não é câmera de
+    // perseguição (a vista dele é a do interior, PR 23).
+    if (mode !== "free" && (!isVehicle(car) || findParentOf(state, car.id))) mode = "free";
     if (state.camControl && mode !== "free") setCamControl(false);
     // PR 23: a câmera de um veículo é da cidade — trocar para ela
     // dentro de um interior sairia com a cidade oculta (o chase

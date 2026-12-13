@@ -38,7 +38,7 @@ import {
   SIZE_METERS,
 } from "../config/constants.js";
 import { clamp, validImage } from "./utils.js";
-import { enforceObjectBudget } from "../entities/interiors.js";
+import { enforceObjectBudget, flattenDrawings } from "../entities/interiors.js";
 import { normalizeRepresentation } from "../entities/token-image.js";
 import { sanitizeMapColors, sanitizeMapPalette } from "../map/palette.js";
 
@@ -442,23 +442,31 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
     } else {
       state.drawings = [];
     }
-    // passageiro cujo carro não existe mais volta para o mapa
-    if (state.tokens.some((t) => t.inCar)) {
-      if (typeof deps.isVehicle !== "function") throw NOT_MIGRATED("isVehicle");
-      state.tokens.forEach((t) => {
-        if (t.inCar && !state.drawings.some((d) => d.id === t.inCar && deps.isVehicle(d))) t.inCar = null;
-      });
-    }
-    // PR 31 — ocupante cujo portal não existe mais (ou virou
-    // outro tipo) volta para o mapa, no mesmo padrão do carro.
-    if (state.tokens.some((t) => t.inPortal)) {
-      state.tokens.forEach((t) => {
-        if (
-          t.inPortal &&
-          !state.drawings.some((d) => d.id === t.inPortal && d.type === "portal-interdimensional")
-        )
-          t.inPortal = null;
-      });
+    // Passageiro cujo carro não existe mais volta para o
+    // mapa. PR 55: a busca é na árvore inteira (pais +
+    // filhos) — o ocupante do veículo guardado num interior
+    // continua embarcado no reload/import/nuvem, em vez de
+    // ser solto na rua. Idem portal filho (PR 31).
+    {
+      const flat = flattenDrawings(state.drawings);
+      if (state.tokens.some((t) => t.inCar)) {
+        if (typeof deps.isVehicle !== "function") throw NOT_MIGRATED("isVehicle");
+        state.tokens.forEach((t) => {
+          if (t.inCar && !flat.some((d) => d.id === t.inCar && deps.isVehicle(d))) {
+            t.inCar = null;
+            t.boardedAt = null;
+          }
+        });
+      }
+      if (state.tokens.some((t) => t.inPortal)) {
+        state.tokens.forEach((t) => {
+          if (
+            t.inPortal &&
+            !flat.some((d) => d.id === t.inPortal && d.type === "portal-interdimensional")
+          )
+            t.inPortal = null;
+        });
+      }
     }
 
     if (settings && typeof settings === "object") {

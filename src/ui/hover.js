@@ -52,6 +52,7 @@ import { CELL_METERS, METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/c
 import { cellPolygon, EMPTY_FC } from "../map/geojson.js";
 import { applyFogCircle as applyFogCirclePure } from "../map/fog.js";
 import { tokenPosition as tokenPositionPure } from "../core/geo.js";
+import { getObject as getObjectDeep } from "../entities/objects.js";
 
 /** Distância em quadrados (Chebyshev) e em metros entre duas células. Pura. */
 export function squaresMeters(dx, dy) {
@@ -118,7 +119,7 @@ export function createHover({
   const getEl = hooks.getEl || $;
   const map = () => hooks.map || runtime.map || null;
   const mapLoaded = () => !!runtime.mapLoaded;
-  const getObject = (id) => state.drawings.find((d) => d.id === id) || null;
+  const getObject = (id) => getObjectDeep(state, id); // PR 55: acha veículo filho também
   const tokenPos = (t) =>
     tokenPositionPure(geo, t, { getObject, snapToGrid: state.snapToGrid });
   const getSelectedToken = () => {

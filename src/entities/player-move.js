@@ -28,10 +28,11 @@
  * `boardedAt` entre os ocupantes vinculados); os demais são
  * passageiros. Passageiro que tenta andar sai do veículo na
  * direção pedida. O piloto dirige como num automóvel real
- * (PR 41): W avança na frente atual, S recua, A gira a frente
- * 90° à esquerda e avança em arco, D gira 90° à direita e
- * avança em arco — nunca desliza de lado (ver `driveCommand`
- * e `vehicles.js`). Ele sai arrastando a
+ * (PR 41 + PR 55): W avança na frente atual, S recua sem
+ * virar a frente, A/D giram a frente gradualmente avançando
+ * em arco (toque = poucos graus, segurar acelera até o
+ * teto; em ré, como volante) — nunca desliza de lado (ver
+ * `driveCommand` e `vehicles.js`). Ele sai arrastando a
  * fichinha dele para fora ou clicando fora; o controle passa
  * na hora para o próximo ocupante vinculado. O mestre continua
  * podendo mover qualquer token e dirigir qualquer veículo
@@ -46,6 +47,7 @@ import { CELL_METERS, METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/c
 import { tokenPosition } from "../core/geo.js";
 import { isCellInFov } from "../map/vision-fog.js";
 import { getObject, localToLngLat } from "./objects.js";
+import { findParentOf, isPointInsideParent } from "./interiors.js";
 import { isVehicle, VEHICLE_SPEC } from "./specs.js";
 
 /** Tecla → direção (WASD e setas, os dois valem). */
@@ -118,16 +120,16 @@ export function normalizeAngle(angle) {
 }
 
 /**
- * Comando de direção de um veículo funcional (PR 41), como
- * num automóvel real: `steer` é o giro pedido da frente
- * (+1 = 90° à esquerda, -1 = 90° à direita, 0 = manter) e
- * `throttle` é o deslocamento longitudinal (+1 avança na
- * frente atual, -1 recua). A/D sozinhos também avançam;
- * A+D se cancelam no giro e avançam reto; S tem prioridade
- * de ré quando combinado com A/D (gira a frente pedida
- * enquanto recua em arco); W+S sem giro não anda. Não há
- * vetor lateral: quem gira e desloca é `vehicles.js`, em
- * arco, usando `spec.turn`/`spec.speed`. Pura.
+ * Comando de direção de um veículo funcional (PR 41 + PR 55),
+ * como num automóvel real: `steer` é o lado do volante
+ * (+1 = esquerda, -1 = direita, 0 = manter) e `throttle` é
+ * o deslocamento longitudinal (+1 avança na frente atual,
+ * -1 recua). A/D sozinhos também avançam; A+D se cancelam
+ * no giro e avançam reto; S tem prioridade de ré quando
+ * combinado com A/D (volante em ré: o arco sai ao contrário,
+ * ver `vehicles.js`); W+S sem giro não anda. Não há vetor
+ * lateral: quem gira (gradual, PR 55) e desloca é
+ * `vehicles.js`, em arco, usando `spec.speed`. Pura.
  */
 export function driveCommand(keys) {
   const set = new Set(keys || []);
@@ -166,6 +168,12 @@ export function sanitizeMoveIntent(raw) {
   const seq = Number(raw.seq);
   if (!Number.isFinite(seq) || seq <= 0) return null;
   const out = { kind: raw.kind, seq: Math.floor(seq) };
+  // PR 55: interior onde a câmera do jogador está (id do pai)
+  // — é o que deixa o MESTRE validar embarque/desembarque lá
+  // dentro e recusar dirigir/andar, sem depender da câmera
+  // dele. Cliente antigo sem o campo: `null`, como antes.
+  if (typeof raw.interior === "string" && raw.interior)
+    out.interior = raw.interior.slice(0, 128);
   if (raw.kind === "step") {
     const dx = Math.sign(Number(raw.dx) || 0);
     const dy = Math.sign(Number(raw.dy) || 0);
@@ -322,10 +330,50 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
    * Quem chama decide persistir/broadcast (mestre) ou só
    * redesenhar (jogador otimista — persist dele é no-op).
    */
+  /** O desenho `id` está dentro do interior `ancestorId` (filho ou neto)? */
+  function isInsideAncestor(id, ancestorId) {
+    let cur = id;
+    for (let depth = 0; depth < 4 && cur; depth++) {
+      const parent = findParentOf(state, cur);
+      if (!parent) return false;
+      if (parent.id === ancestorId) return true;
+      cur = parent.id;
+    }
+    return false;
+  }
+
   function applyIntent(token, intent) {
     if (!token) return { ok: false, reason: "Nenhum token vinculado a você. Peça ao mestre para vincular." };
-    if (typeof hooks.isInsideInterior === "function" && hooks.isInsideInterior() && env.playersMode) {
-      return { ok: false, reason: "Você está vendo um interior — a movimentação volta na cidade." };
+    // PR 55 — interior: embarcar/desembarcar no veículo
+    // guardado lá dentro PODE; dirigir e andar a pé NÃO (a
+    // recusa de sempre, agora só para movimento). No aparelho
+    // do jogador o interior vem da câmera dele; no mestre,
+    // do campo `interior` da intenção (a câmera do mestre
+    // não manda na validação do jogador).
+    const localInside =
+      env.playersMode &&
+      typeof hooks.isInsideInterior === "function" &&
+      hooks.isInsideInterior();
+    const localParent =
+      localInside && typeof hooks.interiorParent === "function"
+        ? hooks.interiorParent()
+        : null;
+    const interiorId = env.playersMode
+      ? localParent
+        ? localParent.id
+        : localInside
+          ? "__inside__"
+          : null
+      : intent.interior || null;
+    const interiorParent = interiorId && interiorId !== "__inside__"
+      ? getObject(state, interiorId)
+      : localParent;
+    if (interiorId && intent.kind !== "board" && intent.kind !== "exit") {
+      return {
+        ok: false,
+        reason:
+          "Você está vendo um interior — dá para embarcar/desembarcar no veículo guardado, mas não dirigir nem andar aqui dentro. A movimentação volta na cidade.",
+      };
     }
     const role = roleOf(token);
 
@@ -333,6 +381,12 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
       if (role !== "driver") return { ok: false, reason: "Só o piloto dirige. O primeiro a entrar no veículo é o piloto." };
       const car = getObject(state, token.inCar);
       if (!isVehicle(car)) return { ok: false, reason: "Veículo não encontrado." };
+      if (findParentOf(state, car.id) && intent.keys.length) {
+        return {
+          ok: false,
+          reason: `${VEHICLE_SPEC[car.type].label} está guardado num interior: dá para desembarcar, mas não dirigir lá dentro.`,
+        };
+      }
       if (car.faulty && intent.keys.length) {
         return { ok: false, reason: `${VEHICLE_SPEC[car.type].label} com defeito: não anda.` };
       }
@@ -346,6 +400,22 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
       if (role !== "foot") return { ok: false, reason: "Saia do veículo/portal antes de entrar em outro." };
       const car = getObject(state, intent.carId);
       if (!isVehicle(car)) return { ok: false, reason: "Isso não é um veículo funcional." };
+      const carParent = findParentOf(state, car.id);
+      if (interiorId) {
+        // Embarque lá dentro: só no veículo guardado NESTE
+        // interior, e sem FOV (a visão lá dentro é total).
+        const here =
+          interiorId === "__inside__"
+            ? !!carParent
+            : isInsideAncestor(car.id, interiorId);
+        if (!here)
+          return { ok: false, reason: "Esse veículo não está neste interior." };
+      } else if (carParent) {
+        return {
+          ok: false,
+          reason: `${VEHICLE_SPEC[car.type].label} está guardado num interior — embarque lá dentro.`,
+        };
+      }
       // O centro pode cair fora do FOV mesmo com a pegada do
       // veículo visível/encostada no token (ônibus/metrô são
       // longos): basta ver centro, bordas da pegada ou estar
@@ -359,7 +429,7 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
         .filter(Boolean);
       const adjacent = centerCell &&
         Math.max(Math.abs(centerCell.col - token.col), Math.abs(centerCell.row - token.row)) <= 1;
-      if (!adjacent && !sampleCells.some((cell) => canPlayerSeeCell(state, geo, cell.col, cell.row, poleLit()))) {
+      if (!interiorId && !adjacent && !sampleCells.some((cell) => canPlayerSeeCell(state, geo, cell.col, cell.row, poleLit()))) {
         return { ok: false, reason: "Esse veículo está fora da sua visão." };
       }
       const v = vehicles();
@@ -411,10 +481,32 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
     }
 
     if (intent.kind === "drag" || intent.kind === "exit") {
-      if (!canPlayerSeeCell(state, geo, intent.col, intent.row, poleLit())) {
-        return { ok: false, reason: "Fora da sua área de visão — o token fica onde está." };
-      }
       const lngLat = intent.lng !== undefined ? { lng: intent.lng, lat: intent.lat } : null;
+      if (interiorId) {
+        // Desembarque lá dentro: o destino precisa ficar
+        // dentro da pegada do pai (sem FOV — visão total lá
+        // dentro). Clicar fora do galpão não teleporta o
+        // token para a rua.
+        const center = geo.cellToCenter(intent.col, intent.row);
+        const dest = lngLat || { lng: center[0], lat: center[1] };
+        if (interiorParent && !isPointInsideParent(interiorParent, dest.lng, dest.lat)) {
+          return {
+            ok: false,
+            reason: "Desembarque dentro do interior — clique num ponto lá dentro, fora do veículo.",
+          };
+        }
+      } else {
+        const curCar = token.inCar ? getObject(state, token.inCar) : null;
+        if (curCar && findParentOf(state, curCar.id)) {
+          return {
+            ok: false,
+            reason: "Esse veículo está guardado num interior — desembarque lá dentro.",
+          };
+        }
+        if (!canPlayerSeeCell(state, geo, intent.col, intent.row, poleLit())) {
+          return { ok: false, reason: "Fora da sua área de visão — o token fica onde está." };
+        }
+      }
       if (role === "passenger" || role === "driver" || role === "portal") {
         exitTo(token, intent.col, intent.row, lngLat);
         return { ok: true };
@@ -440,7 +532,20 @@ export function createPlayerMove({ state, geo, runtime = {}, env = {}, hooks = {
     // Sem isto, embarcar depois de recarregar era otimista no
     // aparelho e sumia no broadcast seguinte (sem chip/piloto).
     seq = Math.max(seq, Number(token.moveSeq) || 0);
-    const intent = sanitizeMoveIntent({ kind, seq: seq + 1, ...data });
+    // PR 55: a intenção carrega o interior da câmera do
+    // jogador (se houver) para o mestre validar igual.
+    const parent =
+      typeof hooks.isInsideInterior === "function" &&
+      hooks.isInsideInterior() &&
+      typeof hooks.interiorParent === "function"
+        ? hooks.interiorParent()
+        : null;
+    const intent = sanitizeMoveIntent({
+      kind,
+      seq: seq + 1,
+      interior: parent ? parent.id : null,
+      ...data,
+    });
     if (!intent) return false;
     const res = applyIntent(token, intent);
     if (!res.ok) {

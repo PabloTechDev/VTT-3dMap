@@ -71,6 +71,7 @@
 import { SYNC_CHANNEL } from "../config/constants.js";
 import { getObject } from "../entities/objects.js";
 import { isVehicle } from "../entities/specs.js";
+import { findParentOf } from "../entities/interiors.js";
 import { CHASE, CHASE_TYPE } from "./camera.js";
 
 export { SYNC_CHANNEL, CHASE, CHASE_TYPE };
@@ -288,6 +289,11 @@ export function createSync({ state, geo, region, runtime = {}, env = {}, hooks =
     for (const c of m.cars) {
       const car = getObject(state, c.id);
       if (!isVehicle(car)) continue;
+      // PR 55: veículo guardado num interior não anda pela
+      // rua — a posição dele é relativa ao pai e só muda com
+      // o pai (broadcast de estado). Um `cars` com ele dentro
+      // não pode soltar o acoplamento (cx/cy sem lx/ly).
+      if (findParentOf(state, car.id)) continue;
       // PR 40: o piloto dirigindo otimista no próprio aparelho
       // não é puxado para trás pela posição (atrasada) do
       // mestre; ao soltar as teclas, o próximo cars/state

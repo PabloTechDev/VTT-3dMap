@@ -68,6 +68,7 @@
 "use strict";
 
 import { $ } from "./utils.js";
+import { isVehicle } from "../entities/specs.js";
 
 /** Limite de ações guardadas no histórico (original: 20). */
 export const HISTORY_LIMIT = 20;
@@ -174,6 +175,36 @@ export function pushDrawingsHistory(state, before, hooks = {}) {
 export function applyDrawingsAction(state, action, reverse, hooks = {}) {
   state.drawings = cloneDrawings(reverse ? action.before : action.after);
   const alive = new Set(drawingIds(state.drawings));
+  // PR 55: desfazer/refazer que faz um veículo/portal sumir
+  // (ex.: Ctrl+Z da colocação da bicicleta no galpão com
+  // alguém embarcado) solta os ocupantes no lugar — token
+  // nunca fica preso/invisível num desenho que não existe.
+  // A célula do token já é a do veículo (embarque a gravou).
+  {
+    const byId = new Map();
+    const walk = (list) => {
+      for (const d of list || []) {
+        byId.set(d.id, d);
+        if (Array.isArray(d.children)) walk(d.children);
+      }
+    };
+    walk(state.drawings);
+    for (const t of state.tokens || []) {
+      if (t.inCar) {
+        const car = byId.get(t.inCar);
+        if (!isVehicle(car)) {
+          // Sumiu ou virou outra coisa (substituir/undo):
+          // solta o ocupante no lugar.
+          t.inCar = null;
+          t.boardedAt = null;
+        }
+      }
+      if (t.inPortal) {
+        const portal = byId.get(t.inPortal);
+        if (!portal || portal.type !== "portal-interdimensional") t.inPortal = null;
+      }
+    }
+  }
   state.selectedObjectIds = (state.selectedObjectIds || []).filter((id) => alive.has(id));
   if (state.selectedObjectId && !alive.has(state.selectedObjectId)) {
     state.selectedObjectId = state.selectedObjectIds.length
@@ -181,6 +212,8 @@ export function applyDrawingsAction(state, action, reverse, hooks = {}) {
       : null;
   }
   if (typeof hooks.validateInterior === "function") hooks.validateInterior();
+  if (typeof hooks.syncTokenMarkers === "function") hooks.syncTokenMarkers();
+  if (typeof hooks.syncCarBadges === "function") hooks.syncCarBadges();
   if (typeof hooks.refreshDrawings === "function") hooks.refreshDrawings();
   if (typeof hooks.refreshSelection === "function") hooks.refreshSelection();
   if (typeof hooks.updatePoleLighting === "function") hooks.updatePoleLighting();

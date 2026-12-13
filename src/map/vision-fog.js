@@ -104,7 +104,7 @@
 import { CELL_METERS, DLON, DLAT, VISION_MULT, FOV_RANGE } from "../config/constants.js";
 import { clamp, $ } from "../core/utils.js";
 import { EMPTY_FC } from "./geojson.js";
-import { poleIsOn, poleLightRadius } from "../entities/objects.js";
+import { poleIsOn, poleLightRadius, getObject as getObjectDeep } from "../entities/objects.js";
 
 /** Opacidades das 6 faixas de escuridão (VERBATIM). */
 export const VF_OPACITY = [0.14, 0.3, 0.46, 0.62, 0.78, 0.92];
@@ -186,7 +186,7 @@ function resolveTokenPosition(state, geo, opts = {}) {
     ((t) =>
       geo.tokenPosition(t, {
         getObject:
-          opts.getObject || ((id) => state.drawings.find((d) => d.id === id) || null),
+          opts.getObject || ((id) => getObjectDeep(state, id)),
         snapToGrid: state.snapToGrid,
       }))
   );
@@ -421,7 +421,7 @@ export function createVisionFog({
   const persistState = hooks.persistState || (() => {});
   const persistSoon = hooks.persistSoon || (() => {});
   const getObject =
-    deps.getObject || ((id) => state.drawings.find((d) => d.id === id) || null);
+    deps.getObject || ((id) => getObjectDeep(state, id));
   const tokenPositionFn =
     deps.tokenPosition ||
     ((t) => geo.tokenPosition(t, { getObject, snapToGrid: state.snapToGrid }));
