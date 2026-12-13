@@ -93,6 +93,7 @@ import {
   portalFxSettings,
 } from "../entities/objects.js";
 import { countObjects, removeChildFromState, syncAfterMove, syncChildrenAbsolute, findParentOf } from "../entities/interiors.js";
+import { pickTreeVariant } from "../map/trees.js";
 
 /**
  * PR 47 — busca na aba de construção: normaliza para comparar
@@ -561,6 +562,9 @@ export function createBuild({
     } else {
       o.hx = o.hy = { tree: 8, palm: 4.5, grassL: 3, grassM: 3, grassH: 3 }[type] || 4;
       o.seed = Math.floor(randomFn() * 4294967295);
+      // PR 54: ao plantar, sorteia a variante (pode repetir) e
+      // GRAVA no objeto — reload/sync mostram a mesma árvore.
+      if (type === "tree") o.variant = pickTreeVariant(randomFn());
     }
     // PR 31: o portal nasce com os campos de cor/intensidade
     // materializados (defaults derivados de `color`) — o objeto
@@ -1221,6 +1225,10 @@ export function createBuild({
         d.portalParticleColor = s.particle; d.portalGlow = s.glow; d.portalFx = s.fx;
       }
       if (d.seed === undefined) d.seed = Math.floor(randomFn() * 4294967295);
+      // PR 54: substituir POR árvore sorteia variante nova para
+      // cada uma; substituir árvore por outra coisa apaga o campo.
+      if (destType === "tree") d.variant = pickTreeVariant(randomFn());
+      else delete d.variant;
     }
     syncAfterMove(state, ok);
     afterBulk(before, `${ok.length} substituída(s) por ${label}.`);

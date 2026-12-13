@@ -24,12 +24,19 @@
  *      irregularidade) consome SÓ o `v`, nunca o `rand` principal.
  *
  * `treeParts(p, v, sx, sy)`, por árvore, NESTA ordem:
- *   1. `s = v()` → kind (conifer < 0.16, round < 0.88, senão tall).
+ *   1. `s = v()` → variante PR 54 (redonda < 0.5, alta < 0.75,
+ *      senão larga; `p.variant` válido sobrescreve o sorteio,
+ *      mas o `v()` é consumido do mesmo jeito).
  *   2. `lowerH` e `upperH` — 1 `v()` cada.
  *   3. `tone` — 1 `v()`.
  *   4. `rot` — 1 `v()`; `ox`, `oy` — 1 `v()` cada.
  *   5. Os três `ring()` (trunk, lower, upper): 8 vértices cada, e
  *      cada vértice consome 2 `v()` (jitter de ângulo e de raio).
+ *   6. PR 54: só DEPOIS dos anéis principais vêm os `v()` dos
+ *      galhos e dos volumes extras da copa — o tronco (anel,
+ *      posição) sai idêntico ao de antes; nenhuma árvore do
+ *      cenário base se move (prova: hash dos centros dos
+ *      troncos em tests/map.test.mjs).
  *
  * Por isso as constantes de zona/cores vivem no topo deste módulo
  * (eram locais de `generateTrees()` no original) e `isExcluded()`
@@ -108,6 +115,55 @@ export const FOREST_ZONES = [
 export const LOWER_GREENS = ["#14532d", "#166534", "#15803d", "#1b5e36", "#1e6b3a"];
 export const UPPER_GREENS = ["#16a34a", "#22c55e", "#2e8b57", "#26a65b", "#34d399"];
 export const TRUNK_BROWNS = ["#5c3a21", "#6b4226", "#4e311c"];
+
+/**
+ * PR 54 — as 3 variantes da árvore comum (o tipo `tree` do
+ * registro; palmeira/mato continuam tipos próprios). A variante
+ * é só silhueta: cor continua vindo de `lowerColor`/`upperColor`
+ * (cenário base) ou da cor editável do objeto (colocada).
+ * - "redonda": clássica — tronco médio, galhos em leque, copa
+ *   redonda em camadas com volumes laterais e topo.
+ * - "alta": esguia tipo ipê — tronco mais alto, copa estreita
+ *   e alta, galhos longos subindo.
+ * - "larga": tipo figueira — tronco curto, galhos espalhados,
+ *   copa larga e achatada.
+ */
+export const TREE_VARIANTS = ["redonda", "alta", "larga"];
+
+/** Sorteio da variante: redonda 50%, alta 25%, larga 25% (ambiente natural). */
+export function pickTreeVariant(roll) {
+  const r = Number(roll);
+  if (!Number.isFinite(r)) return "redonda";
+  return r < 0.5 ? "redonda" : r < 0.75 ? "alta" : "larga";
+}
+
+export const isTreeVariant = (v) => TREE_VARIANTS.includes(v);
+
+/**
+ * Variante determinística de uma árvore antiga (save sem o
+ * campo `variant`): hash FNV-1a de id + posição. Estável em
+ * reload/sync e sem mover/redimensionar a árvore — o
+ * `sanitizeObject` materializa o resultado no objeto, então o
+ * próximo save já carrega a variante gravada.
+ */
+export function deriveTreeVariant({ id = "", cx = 0, cy = 0 } = {}) {
+  const key = `${id}|${Number(cx).toFixed(6)}|${Number(cy).toFixed(6)}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return pickTreeVariant((h % 10000) / 10000);
+}
+
+/**
+ * Fase do balanço do vento de uma árvore inteira (tronco não
+ * balança; galhos/copa compartilham a fase do centro da árvore
+ * para balançarem coerentes — PR 54). Mesma fórmula histórica
+ * do centro do anel, agora aplicada ao centro da árvore.
+ */
+export const treeSwayPhase = (lng, lat) =>
+  Math.abs(lng * 1e5 * 0.37 + lat * 1e5 * 0.71) % (Math.PI * 2);
 
 /** Marcos arbóreos altos (4), para dar leitura de escala sem lotar a cena. */
 export const LANDMARK_TREES = [
@@ -197,33 +253,45 @@ export function isExcluded(lng, lat) {
 }
 
 /**
- * Árvore low-poly com 3 polígonos (tronco + copa baixa + copa alta), como antes,
- * mas agora cada uma sorteia uma "espécie" (conifer, redonda, alta, larga) e tem
- * vértices irregulares, copa deslocada e variação de tom. Retorna peças em metros.
+ * Árvore low-poly com tronco, galhos saindo do tronco e copa
+ * com volume em camadas (PR 54). Retorna peças em metros:
+ * `{ role, pts, base, height, color, sway }` — role é
+ * "trunk" | "branch" | "lower" | "upper" e `sway` é o código
+ * de balanço do vento (0 tronco parado, 5 galho, 1 copa baixa,
+ * 2 copa alta; ver `src/entities/drawings.js`).
  *
- * ATENÇÃO — a ordem dos `v()` abaixo é a regra de ouro (ver cabeçalho):
- * kind → lowerH → upperH → tone → rot → ox → oy → 3× ring() de 8 vértices.
+ * As 3 variantes (ver TREE_VARIANTS) têm silhuetas distintas
+ * com teto de 9 peças/árvore (performance mobile — centenas de
+ * árvores no cenário base): redonda 9, alta 8, larga 8.
+ *
+ * ATENÇÃO — a ordem dos `v()` é a regra de ouro (ver cabeçalho):
+ * variante → lowerH → upperH → tone → rot → ox → oy → 3× ring()
+ * principais → galhos/volumes extras. O anel do tronco sai
+ * idêntico ao pré-PR54 (mesma posição no cenário base).
  */
 export function treeParts(p, v, sx = 1, sy = 1) {
-  // Variedade SUAVE: quase todas as árvores seguem o mesmo padrão (copa redonda),
-  // com poucas variações discretas de espécie, tamanho, tom e forma.
   const s = v();
-  const kind = s < 0.16 ? "conifer" : s < 0.88 ? "round" : "tall";
+  const variant = isTreeVariant(p.variant) ? p.variant : pickTreeVariant(s);
   let { trunkH, lowerH, upperH, trunkR, lowerR, upperR } = p;
   let lowC = p.lowerColor,
     upC = p.upperColor;
-  if (kind === "conifer") {
-    lowerR *= 0.9;
-    upperR = lowerR * 0.5;
-    upperH *= 1.08;
-    lowC = shade(lowC, 0.9);
-    upC = shade(upC, 0.92);
-  } else if (kind === "tall") {
-    lowerR *= 0.92;
-    upperR = lowerR * 0.7;
-    lowerH *= 1.06;
-    upperH *= 1.1;
-    trunkH *= 1.08;
+  if (variant === "alta") {
+    // Esguia tipo ipê: tronco alto, copa estreita e alta.
+    trunkH *= 1.35;
+    lowerR *= 0.74;
+    upperR = lowerR * 0.62;
+    lowerH *= 1.08;
+    upperH *= 1.14;
+    lowC = shade(lowC, 0.95);
+    upC = shade(upC, 1.05);
+  } else if (variant === "larga") {
+    // Tipo figueira: tronco curto, copa larga e achatada.
+    trunkH *= 0.82;
+    lowerR *= 1.18;
+    upperR = lowerR * 0.82;
+    lowerH *= 0.96;
+    upperH = lowerH + (upperH - lowerH) * 0.55;
+    lowC = shade(lowC, 0.92);
   }
   lowerH = Math.max(lowerH * (0.97 + v() * 0.06), trunkH + 3);
   upperH = Math.max(upperH * (0.97 + v() * 0.06), lowerH + 2.5);
@@ -233,20 +301,86 @@ export function treeParts(p, v, sx = 1, sy = 1) {
   const rot = v() * Math.PI;
   const ox = (v() - 0.5) * lowerR * 0.2,
     oy = (v() - 0.5) * lowerR * 0.2;
-  const ring = (r, off, cx, cy, jit) => {
+  const ring = (r, off, cx, cy, jit, n = 8) => {
     const pts = [];
-    for (let i = 0; i < 8; i++) {
-      const a = off + (i * Math.PI) / 4 + (v() - 0.5) * 0.12;
+    for (let i = 0; i < n; i++) {
+      const a = off + (i * Math.PI * 2) / n + (v() - 0.5) * 0.12;
       const rr = r * (1 - jit + v() * 2 * jit);
       pts.push([(cx + Math.cos(a) * rr) * sx, (cy + Math.sin(a) * rr) * sy]);
     }
     return pts;
   };
+  const trunkPts = ring(trunkR, rot, 0, 0, 0.05);
+  const lowerPts = ring(lowerR, rot + 0.2, 0, 0, 0.09, 7);
+  const upperPts = ring(upperR, rot + 0.45, ox, oy, 0.09, 7);
+
+  // --- PR 54: galhos + volumes extras (v() só daqui em diante) ---
+  const branchColor = shade(p.trunkColor, 0.9);
+  const branchCount = 3;
+  const branchLen = variant === "alta" ? 0.95 : variant === "larga" ? 0.92 : 0.78;
+  const branchTop =
+    variant === "alta" ? upperH * 0.82 : variant === "larga" ? lowerH * 0.98 : lowerH * 0.92;
+  const branches = [];
+  for (let i = 0; i < branchCount; i++) {
+    const ang = rot + (i * Math.PI * 2) / branchCount + (v() - 0.5) * 0.5;
+    const r1 = lowerR * branchLen * (0.85 + v() * 0.3);
+    const r0 = trunkR * 0.3;
+    const w = Math.max(0.35, trunkR * 0.42) / 2;
+    const ca = Math.cos(ang),
+      sa = Math.sin(ang);
+    const px = -sa * w,
+      py = ca * w;
+    const base = trunkH * (0.72 + v() * 0.15);
+    branches.push({
+      role: "branch",
+      pts: [
+        [(ca * r0 + px) * sx, (sa * r0 + py) * sy],
+        [(ca * r1 + px * 0.6) * sx, (sa * r1 + py * 0.6) * sy],
+        [(ca * r1 - px * 0.6) * sx, (sa * r1 - py * 0.6) * sy],
+        [(ca * r0 - px) * sx, (sa * r0 - py) * sy],
+      ],
+      base,
+      height: Math.max(branchTop, base + 0.5),
+      color: branchColor,
+      sway: 5,
+    });
+  }
+  // Volumes laterais da copa baixa: quebram o cone único e dão
+  // a leitura de copa "em nuvens" de cada variante.
+  const sideCount = variant === "alta" ? 1 : 2;
+  const sides = [];
+  for (let i = 0; i < sideCount; i++) {
+    const ang = rot + 0.9 + i * 2.4 + (v() - 0.5) * 0.6;
+    const dist = lowerR * 0.58;
+    const r = lowerR * (0.42 + v() * 0.1);
+    sides.push({
+      role: "lower",
+      pts: ring(r, rot + i, Math.cos(ang) * dist, Math.sin(ang) * dist, 0.1, 6),
+      base: trunkH + (lowerH - trunkH) * 0.25,
+      height: lowerH * (0.96 + v() * 0.08),
+      color: shade(lowC, i % 2 ? 1.06 : 0.9),
+      sway: 1,
+    });
+  }
   const parts = [
-    { role: "trunk", pts: ring(trunkR, rot, 0, 0, 0.05), base: 0, height: trunkH, color: p.trunkColor },
-    { role: "lower", pts: ring(lowerR, rot + 0.2, 0, 0, 0.09), base: trunkH, height: lowerH, color: lowC },
-    { role: "upper", pts: ring(upperR, rot + 0.45, ox, oy, 0.09), base: lowerH - 1.2, height: upperH, color: upC },
+    { role: "trunk", pts: trunkPts, base: 0, height: trunkH, color: p.trunkColor, sway: 0 },
+    ...branches,
+    { role: "lower", pts: lowerPts, base: trunkH, height: lowerH, color: lowC, sway: 1 },
+    ...sides,
+    { role: "upper", pts: upperPts, base: lowerH - 1.2, height: upperH, color: upC, sway: 2 },
   ];
+  if (variant !== "larga") {
+    // Topo deslocado: a copa redonda/alta termina em volume,
+    // não em tampa plana. A larga fica achatada de propósito.
+    parts.push({
+      role: "upper",
+      pts: ring(upperR * 0.55, rot + 0.8, ox * 1.6, oy * 1.6, 0.1, 6),
+      base: upperH - (upperH - lowerH) * 0.45,
+      height: upperH,
+      color: shade(upC, 1.1),
+      sway: 2,
+    });
+  }
   if (p.fitH) {
     const k = p.fitH / upperH;
     parts.forEach((q) => {
@@ -292,15 +426,28 @@ export function generateTrees(opts = {}) {
     lat < bounds.north - 0.0003;
 
   const pushTree = (lng, lat, p, v) => {
+    // PR 54: fase única por árvore (galhos/copa coerentes) e
+    // galhos na fonte da copa baixa com amplitude menor — sem
+    // fonte/camada nova, o tick de vento escreve as mesmas 2
+    // fontes de sempre (portão de zoom do PR 42 intacto).
+    const phase = Math.round(treeSwayPhase(lng, lat) * 1e3) / 1e3;
+    // PR 54 (performance): coordenadas a 7 casas (~1 cm) e
+    // alturas a 1 casa — o GeoJSON reescrito pelo vento a cada
+    // tick fica bem menor que com doubles cheios, sem mover
+    // nenhuma árvore de forma visível/mensurável no jogo.
+    const r7 = (x) => Math.round(x * 1e7) / 1e7;
+    const r2 = (x) => Math.round(x * 10) / 10;
     for (const part of treeParts(p, v)) {
       const ring = part.pts.map(([u, w]) => [
-        lng + u / METERS_PER_DEG_LON,
-        lat + w / METERS_PER_DEG_LAT,
+        r7(lng + u / METERS_PER_DEG_LON),
+        r7(lat + w / METERS_PER_DEG_LAT),
       ]);
       ring.push(ring[0]);
-      (part.role === "trunk" ? trunks : part.role === "lower" ? lower : upper).push({
+      const properties = { base: r2(part.base), height: r2(part.height), color: part.color, phase };
+      if (part.role === "branch") properties.amp = 0.45;
+      (part.role === "trunk" ? trunks : part.role === "upper" ? upper : lower).push({
         type: "Feature",
-        properties: { base: part.base, height: part.height, color: part.color },
+        properties,
         geometry: { type: "Polygon", coordinates: [ring] },
       });
     }
@@ -371,6 +518,7 @@ export function generateTrees(opts = {}) {
       {
         trunkH: 7, lowerH: 22, upperH: 33, trunkR: 3.2, lowerR: 15, upperR: 8.5,
         trunkColor: "#4e311c", lowerColor: "#14532d", upperColor: "#22c55e",
+        variant: "redonda", // marco clássico, copa cheia (PR 54)
         fitH: 33, // mantém a altura original dos marcos
       },
       mulberry32(LANDMARK_SEED_BASE + i * LANDMARK_SEED_STEP),

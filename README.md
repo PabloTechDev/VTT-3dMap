@@ -7,8 +7,17 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 53 — Ícones SVG na landing + trava do
-> link de mestre.** Os cards da landing trocam os glifos que
+> **Estado atual: PR 54 — Árvores novas.** A árvore comum
+> ganhou 3 variantes de silhueta (redonda clássica, alta
+> esguia tipo ipê, larga tipo figueira), todas com galhos
+> saindo do tronco e copa com volume em camadas, balançando
+> com o vento (galho menos que a copa, tronco parado).
+> Plantar sorteia a variante e grava no objeto — reload/sync
+> mostram a mesma árvore; árvore antiga ganha variante
+> determinística sem se mover, e as 588 do cenário base
+> também não se moveram (prova por hash dos centros dos
+> troncos). Portão de zoom do vento (PR 42) intacto. Antes,
+> PR 53: ícones SVG na landing + trava do link de mestre. Os cards da landing trocam os glifos que
 > o celular renderizava como emoji colorido por SVG inline
 > preto-e-branco. E abrir o link de mestre de uma campanha
 > (`?room=CODIGO`) só monta a mesa para a conta dona dela
@@ -42,7 +51,7 @@ o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 > na frente, girar inverte). Antes, PR 48: iluminação sem
 > faixas; PR 47: token com tamanho fixo no mundo.
 > Save antigo abre igual, nada para configurar. Ver
-> `docs/PR53.md`, `docs/PR52.md`, `docs/PR51.md`, `docs/PR50.md`, `docs/PR49.md`, `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> `docs/PR54.md`, `docs/PR53.md`, `docs/PR52.md`, `docs/PR51.md`, `docs/PR50.md`, `docs/PR49.md`, `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
 > `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,
@@ -244,8 +253,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-1085 testes (1082 pass + 3 skipped pré-existentes; base PR 1–52
-com 1070 + 15 novos da PR 53), sem dependências, sem build.
+1097 testes (1094 pass + 3 skipped pré-existentes; base PR 1–53
+com 1085 + 12 novos da PR 54), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`
