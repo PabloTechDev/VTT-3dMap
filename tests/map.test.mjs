@@ -50,7 +50,14 @@ import {
 import { DIADEMA, PLAY_AREA } from "../src/config/regions/diadema.js";
 
 /** sha256 do JSON de `generateTrees()` (Diadema) — ver docs/PR2.md. */
-const TREES_SHA256 = "d32dfc860f61ea75fb60800ee4e4f1553adf1de7022387736b0b3b145f095f68";
+const TREES_SHA256 = "61627a7b85f18db5cf28a0e6cf29b32b055d076c56e1aa2f662b27a86e66d9f1";
+/**
+ * PR 54: hash dos CENTROS dos troncos (coordenadas a 7 casas) —
+ * idêntico ao calculado sobre o código pré-PR54 (hash completo
+ * antigo d32dfc86...): a geometria nova não moveu nenhuma das
+ * 588 árvores do cenário base.
+ */
+const TRUNK_CENTERS_SHA256 = "33fc0c9e20bf8e0733b8220b24a21f02235d0b23970da5b29b88a4e8db351bbf";
 
 function makeEnv() {
   const region = getRegion("diadema");
@@ -124,8 +131,20 @@ test("generateTrees: contagem = 588 (590 colocadas, 2 fora dos limites novos) + 
   // Os 4 marcos entram depois e já estão nesses 588 (584 geradas + 4).
   const expected = 588;
   assert.equal(trees.trunks.features.length, expected);
-  assert.equal(trees.lower.features.length, expected);
-  assert.equal(trees.upper.features.length, expected);
+  // PR 54: copa em camadas + galhos — mais peças por árvore
+  // (teto de 9), mas 1 tronco por árvore, nos mesmos lugares.
+  assert.ok(trees.lower.features.length > expected);
+  assert.ok(trees.upper.features.length > expected);
+  const total =
+    trees.trunks.features.length + trees.lower.features.length + trees.upper.features.length;
+  assert.ok(total <= expected * 9, `peças demais: ${total}`);
+  assert.equal(
+    createHash("sha256")
+      .update(JSON.stringify(trees.trunks.features.map(treeCenter)))
+      .digest("hex"),
+    TRUNK_CENTERS_SHA256,
+    "centros dos troncos mudaram — árvore do cenário base se moveu",
+  );
 
   const centers = trees.trunks.features.map(treeCenter);
   const generated = centers.slice(0, centers.length - LANDMARK_TREES.length);
@@ -179,8 +198,13 @@ test("treeParts: determinístico com a mesma seed; não consome o rand principal
   const parts1 = treeParts(p, mulberry32(777));
   const parts2 = treeParts(p, mulberry32(777));
   assert.deepEqual(parts1, parts2);
-  assert.equal(parts1.length, 3);
-  assert.deepEqual(parts1.map((q) => q.role), ["trunk", "lower", "upper"]);
+  // PR 54: tronco + galhos + copa em camadas (variante sorteada
+  // pela seed — aqui qualquer uma das 3, teto de 9 peças).
+  assert.ok(parts1.length >= 8 && parts1.length <= 9);
+  assert.equal(parts1[0].role, "trunk");
+  assert.ok(parts1.some((q) => q.role === "branch"));
+  assert.ok(parts1.filter((q) => q.role === "lower").length >= 2);
+  assert.ok(parts1.some((q) => q.role === "upper"));
   assert.equal(parts1[0].pts.length, 8);
   assert.notDeepEqual(treeParts(p, mulberry32(778)), parts1);
 

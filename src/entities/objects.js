@@ -54,7 +54,7 @@
 import { clamp } from "../core/utils.js";
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON, INTERIOR_MAX_DEPTH } from "../config/constants.js";
 import { mulberry32 } from "../core/rng.js";
-import { shade, treeParts, circlePolygon } from "../map/trees.js";
+import { shade, treeParts, circlePolygon, isTreeVariant, deriveTreeVariant, treeSwayPhase } from "../map/trees.js";
 import { EMPTY_FC } from "../map/geojson.js";
 import {
   OBJ_TYPES, VEHICLE_SPEC, isVehicle, vehicleScale, OBJ_COLOR, OBJ_DEF_H,
@@ -199,6 +199,14 @@ export function sanitizeObject(d, idx, opts = {}) {
   }
   if (["rock", "tree", "building", "palm", "campfire", "grassL", "grassM", "grassH", "portal-interdimensional"].includes(d.type))
     out.seed = (Number(d.seed) >>> 0) || ((idx + 1) * 2654435761) >>> 0;
+  // PR 54: variante da árvore gravada no objeto (save/export/
+  // import/cloud/sync mostram a mesma árvore para todos). Save
+  // antigo sem o campo: derivada deterministicamente de
+  // id+posição e materializada aqui — lugar/tamanho intactos.
+  if (d.type === "tree")
+    out.variant = isTreeVariant(d.variant)
+      ? d.variant
+      : deriveTreeVariant({ id: out.id, cx, cy });
   const vs = VEHICLE_SPEC[d.type];
   if (vs) {
     // PR 46: escala editável — `scale` é a fonte; hx/hy/height
@@ -372,12 +380,17 @@ export function objectParts(d, poleRuntime = new Map()) {
         trunkH: Math.max(1.5, H * 0.26), lowerH: H * 0.78, upperH: H,
         trunkR: clamp(R * 0.2, 0.5, 2.6), lowerR: R, upperR: R * 0.6,
         trunkColor: "#5c3a21", lowerColor: shade(d.color, 0.8), upperColor: shade(d.color, 1.2),
+        // PR 54: variante gravada; objeto ainda não sanitizado
+        // (preview/sync cru) cai na mesma derivação do sanitize.
+        variant: isTreeVariant(d.variant)
+          ? d.variant
+          : deriveTreeVariant({ id: d.id, cx: d.cx, cy: d.cy }),
         fitH: H,
       },
       mulberry32(d.seed >>> 0),
       d.hx / R,
       d.hy / R,
-    ).map(({ pts, base, height, color }) => ({ pts, base, height, color }));
+    );
   }
   if (d.type === "building") {
     const rnd = mulberry32(d.seed >>> 0),
@@ -1630,8 +1643,12 @@ export function objectFeatures(d, poleRuntime = new Map()) {
       base: preview ? 0 : fin(p.base) + z,
       height: preview ? 1 : fin(p.height) + z,
       color: typeof p.color === "string" && p.color ? p.color : "#8a8f98",
-      // copas das árvores construídas balançam com a ventania (1 = baixa, 2 = alta; 3 = palmeira; 4 = mato)
-      sway: preview ? 0 : p.sway || (d.type === "tree" && i > 0 ? i : 0),
+      // copas/galhos das árvores construídas balançam com a ventania
+      // (1 = copa baixa, 2 = copa alta, 5 = galho — PR 54;
+      // 3 = palmeira; 4 = mato). A fase é a da árvore inteira,
+      // para galhos e copa balançarem coerentes.
+      sway: preview ? 0 : p.sway || 0,
+      ...(d.type === "tree" ? { phase: treeSwayPhase(d.cx, d.cy) } : null),
       tier: d.alpha || 0,
     },
     geometry: { type: "Polygon", coordinates: [placeRing(d, p.pts)] },

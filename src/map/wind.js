@@ -90,7 +90,14 @@ export function buildWindModelData(trees) {
         cx,
         cy,
         n,
-        phase: Math.abs(cx * 1e5 * 0.37 + cy * 1e5 * 0.71) % (Math.PI * 2),
+        // PR 54: fase/amplitude por peça quando a árvore as
+        // declara (galhos balançam menos que a copa, na mesma
+        // fase da árvore); sem elas, o comportamento histórico
+        // (fase do centro do anel, amplitude da camada).
+        phase: Number.isFinite(f.properties && f.properties.phase)
+          ? f.properties.phase
+          : Math.abs(cx * 1e5 * 0.37 + cy * 1e5 * 0.71) % (Math.PI * 2),
+        amp: Number.isFinite(f.properties && f.properties.amp) ? f.properties.amp : null,
       });
       return {
         type: "Feature",
@@ -118,8 +125,9 @@ export function applyWindToModel(model, t, still, sources = {}) {
     for (const it of layer.items) {
       const gust = 0.55 + 0.45 * Math.sin(t * 0.6 + it.cx * 4000 + it.cy * 3000);
       const sway = 0.6 * Math.sin(t * 1.9 + it.phase) + 0.4 * Math.sin(t * 3.1 + it.phase * 1.7);
-      const lean = still ? 0 : amp[key] * gust * (0.5 + 0.5 * sway);
-      const side = still ? 0 : amp[key] * gust * 0.18 * Math.sin(t * 1.3 + it.phase);
+      const a = it.amp == null ? amp[key] : it.amp;
+      const lean = still ? 0 : a * gust * (0.5 + 0.5 * sway);
+      const side = still ? 0 : a * gust * 0.18 * Math.sin(t * 1.3 + it.phase);
       for (let k = 0; k <= it.n; k++) {
         const kk = k === it.n ? 0 : k; // o último ponto repete o primeiro
         const bx = it.base[kk][0],
