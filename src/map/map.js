@@ -59,6 +59,7 @@ import { interiorFloorFeature, interiorHiddenLayers } from "../entities/interior
 import { mulberry32 } from "../core/rng.js";
 import { fcOf } from "../entities/objects.js";
 import { resolveMapColors, mixHex } from "./palette.js";
+import { ensureGlowImages, glowIconSizeExpression, glowOpacityExpression } from "./light-glow.js";
 
 /** Ordem das CHAMADAS de `addLayer` em `initMap()` (seção 10). */
 export const MAP_LAYER_ORDER = [
@@ -345,14 +346,29 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         },
       });
 
-      // Postes e rochas (opacos) + luz dos postes
+      // Luz dos postes/fogueiras (PR 48): gradiente radial suave
+      // deitado no chão (symbol com pitch-alignment "map"), uma
+      // feição por fonte — sem os 3 discos concêntricos de antes,
+      // cujas bordas duras viravam faixas que se cruzavam entre
+      // postes vizinhos. Textura compartilhada registrada uma vez.
+      // Continua ABAIXO de drawings-3d e da fog-layer: o brilho
+      // não vaza por cima da névoa/FOV do jogador.
+      ensureGlowImages(m);
       m.addSource("glow-source", { type: "geojson", data: EMPTY_FC });
       m.addLayer(
         {
           id: "pole-glow",
-          type: "fill",
+          type: "symbol",
           source: "glow-source",
-          paint: { "fill-color": "#ffd27a", "fill-opacity": ["*", ["get", "o"], 1] },
+          layout: {
+            "icon-image": ["get", "icon"],
+            "icon-size": glowIconSizeExpression(region.initialView.center[1]),
+            "icon-pitch-alignment": "map",
+            "icon-rotation-alignment": "map",
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+          paint: { "icon-opacity": glowOpacityExpression(state.lightPreset) },
         },
         "drawings-3d",
       );

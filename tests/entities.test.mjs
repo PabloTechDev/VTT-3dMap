@@ -315,7 +315,7 @@ test("poles: refreshPoleVisuals escreve lamps/glow nas fontes falsas", () => {
   poles.refreshPoleVisuals();
   assert.equal(lamps.data.features.length, 1);
   assert.equal(lamps.data.features[0].properties.color, LAMP_ON);
-  assert.ok(glow.data.features.length >= 3); // poça do poste + brilho da fogueira
+  assert.equal(glow.data.features.length, 2); // PR 48: 1 feição de luz por fonte (poste + fogueira), sem os 3 discos
 });
 
 // ---------------------------------------------------------------------------

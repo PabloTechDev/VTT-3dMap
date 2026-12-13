@@ -54,7 +54,7 @@
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON, CELL_METERS } from "../config/constants.js";
 import { tokenPosition } from "../core/geo.js";
 import { fogGeoJSON } from "../map/geojson.js";
-import { circlePolygon } from "../map/trees.js";
+import { glowFeature, glowOpacityExpression } from "../map/light-glow.js";
 import { POLE_TRIGGER_M, LAMP_ON, LAMP_OFF, isVehicle } from "./specs.js";
 import {
   poleRadius, poleLightRadius, poleIsOn, ellipsePts, placeRing,
@@ -104,14 +104,10 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
     const lamps = [],
       glow = [];
     for (const d of state.drawings) {
-      if (d.type === "campfire")
-        [[1, 0.1], [0.6, 0.12], [0.3, 0.16]].forEach(([k, o]) =>
-          glow.push({
-            type: "Feature",
-            properties: { o },
-            geometry: { type: "Polygon", coordinates: circlePolygon(d.cx, d.cy, 9 * k, 28) },
-          }),
-        );
+      // PR 48: uma feição de luz por fonte (gradiente radial suave,
+      // ver map/light-glow.js) — antes eram 3 discos concêntricos
+      // com bordas duras que viravam faixas no chão.
+      if (d.type === "campfire") glow.push(glowFeature(d.cx, d.cy, 9, { campfire: true }));
       if (d.type !== "pole") continue;
       const on = poleIsOn(d, poleRuntime),
         r = poleRadius(d);
@@ -123,16 +119,7 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
         properties: { id: d.id, base: d.height + z, height: d.height + z + r * 2.6, color: on ? LAMP_ON : LAMP_OFF },
         geometry: { type: "Polygon", coordinates: [placeRing(d, ellipsePts(r * 2.4, r * 2.4, 8, Math.PI / 8))] },
       });
-      if (on) {
-        const R = poleLightRadius(d);
-        [[1, 0.16], [0.62, 0.18], [0.3, 0.22]].forEach(([k, o]) =>
-          glow.push({
-            type: "Feature",
-            properties: { o },
-            geometry: { type: "Polygon", coordinates: circlePolygon(d.cx, d.cy, R * k, 40) },
-          }),
-        );
-      }
+      if (on) glow.push(glowFeature(d.cx, d.cy, poleLightRadius(d)));
     }
     const fc = (features) => ({ type: "FeatureCollection", features });
     const l = mapSource("lamps-source");
@@ -144,8 +131,9 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
   function updateGlowOpacity() {
     const map = hooks.map || runtime.map;
     if (!runtime.mapLoaded || !map || typeof map.getLayer !== "function" || !map.getLayer("pole-glow")) return;
-    const k = { day: 0.5, dusk: 1.3, night: 2.2 }[state.lightPreset] || 1;
-    map.setPaintProperty("pole-glow", "fill-opacity", ["*", ["get", "o"], k]);
+    // PR 48: a camada virou symbol com gradiente; a intensidade
+    // por período vive em GLOW_OPACITY_BY_PRESET (light-glow.js).
+    map.setPaintProperty("pole-glow", "icon-opacity", glowOpacityExpression(state.lightPreset));
     if (map.getLayer("beam-glow"))
       map.setPaintProperty("beam-glow", "fill-opacity", ["*", ["get", "o"], { day: 0.6, dusk: 1.3, night: 2.2 }[state.lightPreset] || 1]);
   }

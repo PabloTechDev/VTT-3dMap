@@ -1,0 +1,157 @@
+/**
+ * Xandre — src/map/light-glow.js
+ * PR 48 (Iluminação dos postes sem faixas)
+ *
+ * Antes, a poça de luz de cada poste/fogueira eram 3 discos
+ * concêntricos de `fill` com opacidades fixas (1 / 0,62 / 0,3 do
+ * raio). Cada disco tinha borda dura: viam-se 3 faixas no chão e,
+ * com 2–3 postes perto, as bordas se cruzavam ("se comendo") e o
+ * chão ficava poluído — desenho geométrico, não iluminação.
+ *
+ * Agora cada fonte de luz é UM ponto com uma textura radial de
+ * gradiente suave (alpha caindo até zero na borda), desenhada por
+ * uma camada `symbol` com `icon-pitch-alignment: "map"` (deitada
+ * no chão, acompanha a perspectiva) e tamanho ancorado no mundo
+ * (expressão por zoom: diâmetro = 2 × raio em metros × px/m).
+ * Sem borda, sobreposições só somam brilho (composição alpha de
+ * gradientes que terminam em zero) — postes vizinhos fundem numa
+ * área iluminada contínua, como luz de verdade.
+ *
+ * Por que não blending aditivo de verdade: a especificação de
+ * estilo do MapLibre não expõe modo de mistura por camada (não há
+ * `*-blend-mode` no paint). Um custom layer WebGL daria aditivo,
+ * mas custaria reimplementar projeção/pitch/ordem com a névoa e
+ * pesaria no mobile. A composição alpha de gradientes suaves
+ * entrega o efeito visual pedido (brilho que soma e funde, sem
+ * faixas) com uma textura compartilhada de 256² gerada uma vez —
+ * nenhum canvas por poste, nenhum custo por frame.
+ *
+ * A textura é gerada matematicamente (RGBA puro), sem canvas:
+ * o mesmo código roda no navegador e nos testes Node, e a curva
+ * de queda é testável número a número.
+ */
+
+"use strict";
+
+/** Lado da textura radial compartilhada (px). Uma só para todos. */
+export const GLOW_TEXTURE_SIZE = 256;
+
+/** Ids das texturas registradas no mapa (uma por cor de luz). */
+export const GLOW_IMAGE_POLE = "xandre-glow-pole";
+export const GLOW_IMAGE_CAMPFIRE = "xandre-glow-campfire";
+
+/** Cor quente de lâmpada de rua / laranja de fogueira. */
+export const GLOW_COLOR_POLE = "#ffd27a";
+export const GLOW_COLOR_CAMPFIRE = "#ff9a3c";
+
+/**
+ * Intensidade por período do dia (multiplica o `o` da feição).
+ * De dia a poça quase some; à noite é o brilho principal da cena.
+ */
+export const GLOW_OPACITY_BY_PRESET = { day: 0.35, dusk: 0.95, night: 1.6 };
+
+/** Opacidade-base da feição (centro do gradiente, antes do preset). */
+export const GLOW_BASE_OPACITY_POLE = 0.5;
+export const GLOW_BASE_OPACITY_CAMPFIRE = 0.45;
+
+/**
+ * Curva de queda do gradiente: alpha em função da distância
+ * normalizada t (0 = centro, 1 = borda do raio). (1 − t²)² é
+ * suave no centro E na borda (derivada zero nos dois extremos),
+ * então não aparece nem anel no meio nem corte na extremidade.
+ */
+export function glowAlphaAt(t) {
+  if (!(t >= 0) || t >= 1) return 0;
+  const u = 1 - t * t;
+  return u * u;
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(String(hex).replace("#", ""), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * Gera a imagem RGBA do gradiente radial (formato que o
+ * `map.addImage` do MapLibre aceita: { width, height, data }).
+ * Pura e determinística — mesma entrada, mesmos bytes.
+ */
+export function makeGlowImage({ size = GLOW_TEXTURE_SIZE, color = GLOW_COLOR_POLE } = {}) {
+  const [r, g, b] = hexToRgb(color);
+  const data = new Uint8Array(size * size * 4);
+  const half = size / 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x + 0.5 - half) / half;
+      const dy = (y + 0.5 - half) / half;
+      const t = Math.hypot(dx, dy);
+      const i = (y * size + x) * 4;
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+      data[i + 3] = Math.round(255 * glowAlphaAt(t));
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+/**
+ * Registra as texturas de luz no mapa, uma única vez cada.
+ * Idempotente e tolerante a mapa sem addImage (testes antigos /
+ * uso isolado): sem textura, a camada symbol simplesmente não
+ * desenha — nunca lança.
+ */
+export function ensureGlowImages(map) {
+  if (!map || typeof map.addImage !== "function") return false;
+  const defs = [
+    [GLOW_IMAGE_POLE, GLOW_COLOR_POLE],
+    [GLOW_IMAGE_CAMPFIRE, GLOW_COLOR_CAMPFIRE],
+  ];
+  for (const [id, color] of defs) {
+    if (typeof map.hasImage === "function" && map.hasImage(id)) continue;
+    map.addImage(id, makeGlowImage({ color }));
+  }
+  return true;
+}
+
+/**
+ * Expressão de `icon-size` ancorada no mundo: o diâmetro da poça
+ * em px é 2 × raio(m) × px-por-metro(zoom, latitude), e o
+ * icon-size é esse diâmetro dividido pelo lado da textura.
+ * Mesma fórmula de metros-por-pixel do `updateScaleVars`
+ * (tiles de 512 px): mpp = 78271,517 × cos(lat) / 2^zoom.
+ * Interpolação exponencial base 2 = crescimento exato por zoom.
+ */
+export function glowIconSizeExpression(latitude) {
+  const cos = Math.cos(((Number(latitude) || 0) * Math.PI) / 180);
+  const perMeterAt = (zoom) =>
+    (2 * Math.pow(2, zoom)) / (78271.517 * cos * GLOW_TEXTURE_SIZE);
+  return [
+    "*",
+    ["get", "r"],
+    ["interpolate", ["exponential", 2], ["zoom"], 13, perMeterAt(13), 22, perMeterAt(22)],
+  ];
+}
+
+/** Expressão de `icon-opacity` para um período do dia. */
+export function glowOpacityExpression(lightPreset) {
+  const k = GLOW_OPACITY_BY_PRESET[lightPreset] ?? 1;
+  return ["*", ["get", "o"], k];
+}
+
+/**
+ * Uma feição de luz: ponto no centro da fonte, com raio em metros
+ * (`r`), opacidade-base (`o`) e textura (`icon`). Um poste = uma
+ * feição (antes eram 3 discos); fogueira idem.
+ */
+export function glowFeature(cx, cy, radiusMeters, { campfire = false } = {}) {
+  return {
+    type: "Feature",
+    properties: {
+      r: radiusMeters,
+      o: campfire ? GLOW_BASE_OPACITY_CAMPFIRE : GLOW_BASE_OPACITY_POLE,
+      icon: campfire ? GLOW_IMAGE_CAMPFIRE : GLOW_IMAGE_POLE,
+    },
+    geometry: { type: "Point", coordinates: [cx, cy] },
+  };
+}
