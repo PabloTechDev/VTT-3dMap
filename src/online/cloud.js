@@ -791,6 +791,8 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     call("fog", "refreshFog");
     call("fog", "updateExploredBadge");
     call("wind", "applyMapLight");
+    call("mapApp", "applyMapPalette");
+    call("events", "syncMapColorUI");
     call("chrome", "applyViewModeUI");
     call("chrome", "applyLayersUI");
     call("chrome", "applySidebarUI");
@@ -1151,14 +1153,25 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     const box = getEl("gm-phones");
     if (!box) return;
     const list = Object.entries(cloud.players);
-    if (!cloud.room || !list.length) {
+    if (!cloud.room) {
       box.innerHTML = '<p class="hint" style="margin:0">Crie uma sala online e espere os jogadores entrarem para controlar os celulares.</p>';
       return;
     }
     // não refaz a lista enquanto o mestre está mexendo num controle
+    // (vale também no ramo sem jogadores, onde ele pode estar
+    // digitando valor/descrição de uma conta de NPC)
     const ae = activeEl();
     if (ae && typeof box.contains === "function" && box.contains(ae) && ae.matches("input")) return;
     const balances = bankBalances(cloud.bankEntries);
+    if (!list.length) {
+      // PR 46 (correção acumulada do PR 45): sem jogador na sala
+      // ainda, as contas de NPC do banco continuam visíveis —
+      // o mestre pré-carrega o Seu Zé com troco antes da sessão.
+      box.innerHTML =
+        '<p class="hint" style="margin:0">Nenhum jogador entrou ainda. As contas de NPC do banco já podem ser preparadas:</p>' +
+        gmBankNpcSectionHTML(balances);
+      return;
+    }
     box.innerHTML = list
       .map(([uid, p]) => {
         const ph = cloud.phones[uid] || { battery: 100, broken: false };

@@ -40,6 +40,7 @@ import {
 import { clamp, validImage } from "./utils.js";
 import { enforceObjectBudget } from "../entities/interiors.js";
 import { normalizeRepresentation } from "../entities/token-image.js";
+import { sanitizeMapColors, sanitizeMapPalette } from "../map/palette.js";
 
 // ---------------------------------------------------------------------------
 // RLE da névoa de guerra (verbatim, seção 3)
@@ -350,6 +351,8 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
         wind: state.wind,
         shadows: state.shadows,
         lightPreset: state.lightPreset,
+        mapPalette: state.mapPalette,
+        mapColors: state.mapColors,
         lightSidebar: state.lightSidebar,
         snapToGrid: state.snapToGrid,
         showMapLabels: state.showMapLabels,
@@ -473,6 +476,10 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
       )
         ? settings.lightPreset
         : "day";
+      // PR 46: saves antigos sem os campos nascem na paleta
+      // viva padrão; conjunto inválido é saneado cor a cor.
+      state.mapPalette = sanitizeMapPalette(settings.mapPalette);
+      state.mapColors = sanitizeMapColors(settings.mapColors);
       state.lightSidebar = !!settings.lightSidebar;
       state.snapToGrid = settings.snapToGrid !== false;
       state.showMapLabels = settings.showMapLabels !== false;

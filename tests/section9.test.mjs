@@ -127,7 +127,7 @@ test("applyMapLight: dia/entardecer/noite — setLight, fundo e classes", () => 
   assert.ok(!doc.getElementById("map")._classes.has("map-night"));
   state.lightPreset = "day";
   wind.applyMapLight();
-  assert.equal(map.paint.background["background-color"], "#ece3cc");
+  assert.equal(map.paint.background["background-color"], "#f2d492");
   assert.deepEqual(map.light.position, MAP_LIGHT.day.position);
   assert.equal(map.light.intensity, 0.55);
   state.shadows = false; // sem sombras: intensidade fixa 0,16

@@ -57,7 +57,7 @@ import { mulberry32 } from "../core/rng.js";
 import { shade, treeParts, circlePolygon } from "../map/trees.js";
 import { EMPTY_FC } from "../map/geojson.js";
 import {
-  OBJ_TYPES, VEHICLE_SPEC, isVehicle, OBJ_COLOR, OBJ_DEF_H,
+  OBJ_TYPES, VEHICLE_SPEC, isVehicle, vehicleScale, OBJ_COLOR, OBJ_DEF_H,
   GHOST_TIERS, MIN_HALF, MAX_OBJECTS, POLE_LIGHT_FACTOR, HL_ON, HL_OFF, TL_ON, TL_OFF,
 } from "./specs.js";
 
@@ -183,9 +183,14 @@ export function sanitizeObject(d, idx, opts = {}) {
     out.seed = (Number(d.seed) >>> 0) || ((idx + 1) * 2654435761) >>> 0;
   const vs = VEHICLE_SPEC[d.type];
   if (vs) {
-    out.hx = vs.hx;
-    out.hy = vs.hy;
-    out.height = vs.h;
+    // PR 46: escala editável — `scale` é a fonte; hx/hy/height
+    // são derivados do spec × escala, então hitbox, gizmo,
+    // embarque e câmera acompanham sem código novo. Save antigo
+    // sem `scale` nasce em 1 (tamanho de sempre).
+    out.scale = vehicleScale(d);
+    out.hx = vs.hx * out.scale;
+    out.hy = vs.hy * out.scale;
+    out.height = vs.h * out.scale;
     out.faulty = !!d.faulty;
     out.lights = !!d.lights;
   }
@@ -450,8 +455,11 @@ export function rotBox(cx, cy, hl, hw, ang) {
   return [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([u, v]) => [cx + u * c - v * s, cy + u * s + v * c]);
 }
 
-export function vehicleParts(d, poleRuntime = new Map()) {
-  const L = d.hx, W = d.hy, on = vehicleLit(d, poleRuntime);
+function vehiclePartsBase(d, poleRuntime = new Map()) {
+  // PR 46: a geometria nasce no tamanho do spec; a escala é
+  // aplicada por fora (`vehicleParts`), proporcional em tudo.
+  const vs = VEHICLE_SPEC[d.type];
+  const L = vs ? vs.hx : d.hx, W = vs ? vs.hy : d.hy, on = vehicleLit(d, poleRuntime);
   const hl = on ? HL_ON : HL_OFF, tl = on ? TL_ON : TL_OFF;
   const wheel = "#15151a";
   const parts = [];
@@ -616,6 +624,24 @@ export function vehicleParts(d, poleRuntime = new Map()) {
     { pts: boxPts(L * 0.74, 0, 0.07, 0.1), base: 0.7, height: 0.88, color: hl },
     { pts: boxPts(-L * 0.78, 0, 0.05, 0.08), base: 0.55, height: 0.7, color: tl },
   ];
+}
+
+/**
+ * PR 46: peças do veículo na escala editável (`d.scale`,
+ * 0,4×–3×). Escala proporcional: planta, base e altura — um
+ * carro 2× é o mesmo desenho duas vezes maior, rodas e
+ * faróis inclusive. Sem `scale` (save antigo), idêntico a antes.
+ */
+export function vehicleParts(d, poleRuntime = new Map()) {
+  const parts = vehiclePartsBase(d, poleRuntime);
+  const s = vehicleScale(d);
+  if (s === 1) return parts;
+  return parts.map((p) => ({
+    ...p,
+    pts: p.pts.map(([u, v]) => [u * s, v * s]),
+    base: p.base * s,
+    height: p.height * s,
+  }));
 }
 
 /** Feixe de luz no chão (só visual) à frente do veículo com os faróis acesos. */

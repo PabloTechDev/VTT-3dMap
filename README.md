@@ -7,18 +7,20 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 45 — banco do celular + correção do
-> "Entrar"/logo.** App Banco no celular dos jogadores (saldo
-> começando em R$ 0, extrato, transferência pelo número de
-> celular validada pelo mestre via livro-razão em
-> `chats/bank_{mestre}`, sem nó novo nem regra nova) e
-> administração do mestre em "Celulares dos jogadores"
-> (adicionar/retirar/definir saldo de jogador e de NPC, com
-> descrição no extrato). Junto, o botão "Entrar" e a logo da
-> navbar do portal voltam a acompanhar a cor do cabeçalho ao
-> rolar e no mobile. Dados do celular intactos, nada para
-> configurar. Ver
-> `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> **Estado atual: PR 46 — Espaço move a câmera construindo,
+> tamanho dos veículos e paletas do mapa.** Com uma construção
+> selecionada, segurar Espaço + arrastar move a câmera sem
+> posicionar nada (cursor mãozinha; campo de texto não é
+> sequestrado). Veículos ganham slider de tamanho 0,4×–3× no
+> painel (persiste, sincroniza, Ctrl+Z). O terreno nasce muito
+> mais vivo e "Mapa e iluminação" ganha editor das 8 cores do
+> mapa + seção destacada **Paletas bizarras** (Morioh, sépia,
+> dourada, neon, inverno) que troca todas as cores de uma vez
+> e sincroniza para os jogadores — terreno preparado para
+> paleta por dimensão, sem sistema de dimensões agora. Junto,
+> as contas de NPC do banco aparecem mesmo sem jogador na
+> sala. Nada para configurar. Ver
+> `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
 > `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,
@@ -49,7 +51,8 @@ src/
     geojson.js            # máscara, moldura, grade, névoa, cellPolygon (predicado `visible`, PR 22)
     fog.js                # createFog(): névoa de guerra (na visão do jogador, desenha o FOV atual, PR 22)
     wind.js               # luz do mapa, vento (seção 9) — rótulos do estilo base não voltam dentro do interior (PR 23)
-    map.js                # createMapApp(): initMap, chão, prédios (seção 10) — piso do interior abaixo de drawings-3d (PR 27)
+    map.js                # createMapApp(): initMap, chão, prédios (seção 10) — piso do interior abaixo de drawings-3d (PR 27); cores do terreno pela paleta, applyMapPalette() sem recriar o mapa (PR 46)
+    palette.js            # paletas do mapa puras: 8 cores editáveis, padrão vivo, presets bizarros, sanitização (PR 46)
     vision-fog.js         # createVisionFog(): névoa de visão (seção 12d) + FOV dinâmico por horário (PR 19) + `isCellVisibleToPlayers` (PR 22)
     index.js              # barrel do mapa
   camera/
@@ -218,8 +221,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-1009 testes (1006 pass + 3 skipped pré-existentes; base PR 1–44
-com 997 + 12 novos da PR 45), sem dependências, sem build.
+1023 testes (1020 pass + 3 skipped pré-existentes; base PR 1–45
+com 1009 + 14 novos da PR 46), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`

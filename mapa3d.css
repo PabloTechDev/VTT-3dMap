@@ -1137,6 +1137,70 @@ body.dark-mode .maplibregl-ctrl-icon {
 #map.cursor-pick .maplibregl-canvas {
   cursor: pointer;
 }
+/* PR 46: Espaço segurado no modo construção = mover a câmera */
+#map.cursor-space-pan .maplibregl-canvas {
+  cursor: grab;
+}
+#map.cursor-space-pan:active .maplibregl-canvas {
+  cursor: grabbing;
+}
+
+/* PR 46: editor de cores + paletas bizarras (Mapa e iluminação) */
+.map-color-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+}
+.map-color-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 13px;
+}
+.map-color-field input[type="color"] {
+  width: 44px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid currentColor;
+  background: transparent;
+  cursor: pointer;
+}
+.palette-bizarre {
+  margin-top: 10px;
+  padding: 10px;
+  border: 2px dashed currentColor;
+  border-radius: 10px;
+}
+.palette-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.palette-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  text-align: left;
+}
+.palette-btn[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+  font-weight: 700;
+}
+.palette-swatches {
+  display: inline-flex;
+  flex: none;
+}
+.palette-swatches i {
+  width: 12px;
+  height: 20px;
+  display: block;
+}
+.palette-swatches i:first-child { border-radius: 4px 0 0 4px; }
+.palette-swatches i:last-child { border-radius: 0 4px 4px 0; }
 
 /* alças de redimensionar (estilo Roblox) */
 .gz-edge {

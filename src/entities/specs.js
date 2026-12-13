@@ -84,6 +84,23 @@ export const VEHICLE_SPEC = Object.fromEntries(
 );
 
 export const isVehicle = (d) => !!d && getStructure(d.type)?.category === "veiculo";
+/** PR 46: escala editável do veículo (mesma faixa do token-imagem). */
+export const VEHICLE_SCALE_MIN = 0.4;
+export const VEHICLE_SCALE_MAX = 3;
+export const vehicleScale = (d) => {
+  const s = Number(d && d.scale);
+  return Number.isFinite(s) ? Math.min(VEHICLE_SCALE_MAX, Math.max(VEHICLE_SCALE_MIN, s)) : 1;
+};
+/** Aplica a escala derivando hx/hy/height do spec (fonte única). */
+export function setVehicleScale(d, scale) {
+  const vs = VEHICLE_SPEC[d && d.type];
+  if (!vs) return d;
+  d.scale = vehicleScale({ scale });
+  d.hx = vs.hx * d.scale;
+  d.hy = vs.hy * d.scale;
+  d.height = vs.h * d.scale;
+  return d;
+}
 
 /** Portal interdimensional (PR 31): área de ocupação compartilhada de tokens, sem cap. */
 export const isPortal = (d) => !!d && d.type === "portal-interdimensional";

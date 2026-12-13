@@ -23,6 +23,7 @@
 "use strict";
 
 import { effVision } from "./geo.js";
+import { DEFAULT_MAP_COLORS } from "../map/palette.js";
 
 /**
  * Wrapper do original: `effVision(t)` lia `state.lightPreset`.
@@ -58,6 +59,11 @@ export function createState(region, opts = {}) {
     wind: false,
     shadows: false,
     lightPreset: "day",
+    // PR 46: cores do terreno — preset vigente ("normal" vivo,
+    // bizarras ou "custom") + conjunto editável. Vai em
+    // `settings` do save e sincroniza para os jogadores.
+    mapPalette: "normal",
+    mapColors: { ...DEFAULT_MAP_COLORS },
     lightSidebar: false,
     snapToGrid: true,
     showMapLabels: true,

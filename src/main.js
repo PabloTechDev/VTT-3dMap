@@ -723,6 +723,9 @@ export function createApp(ctx = {}) {
   // PR 21: o isolamento das camadas da cidade só existe depois
   // do `mapApp` — ligado aqui, antes de qualquer bootstrap.
   hooks.applyInteriorView = (active) => mapApp.applyInteriorView(active);
+  // PR 46: editor de cores/paletas (events.js) reaplica a paleta
+  // no mapa real — ligado aqui, depois do mapApp existir.
+  hooks.applyMapPalette = () => mapApp.applyMapPalette();
   // PR 23: a seção "Câmera dos Jogadores" muda o rótulo do botão
   // ao entrar/sair do interior (`interiors.js` chama este hook).
   hooks.renderCamUI = () => camera.renderCamUI();

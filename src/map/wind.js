@@ -38,6 +38,7 @@
 
 import { $, } from "../core/utils.js";
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
+import { DEFAULT_MAP_COLORS, resolveMapColors } from "./palette.js";
 
 /**
  * PR 42 — zoom mínimo para o vento animar. Abaixo dele a copa
@@ -51,8 +52,8 @@ import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
  */
 export const WIND_MIN_ZOOM = 14.5;
 
-/** Cor de fundo do chão de dia (seção 10; ver cabeçalho). */
-export const GROUND_BG_DAY = "#ece3cc";
+/** Cor de fundo do chão de dia no padrão (PR 46: é o "ground" da paleta viva). */
+export const GROUND_BG_DAY = DEFAULT_MAP_COLORS.ground;
 
 /** Luz do mapa por horário (posição [x, y, z], intensidade). */
 export const MAP_LIGHT = {
@@ -203,7 +204,7 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
               ? "#080714"
               : state.lightPreset === "dusk"
                 ? "#241c31"
-                : GROUND_BG_DAY,
+                : resolveMapColors(state).ground,
           );
       }
     } catch (_) {}
