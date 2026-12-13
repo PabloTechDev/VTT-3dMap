@@ -867,15 +867,34 @@ dialog h3 {
    Marcadores no mapa
    ========================================================================== */
 
-/* Tokens: tamanho em px derivado dos metros reais (--size-m) e da escala do mapa (--ppm),
-   com piso e teto para continuar legível de longe e não explodir de perto. */
+/* Tokens (PR 47): tamanho FIXO NO MUNDO — largura de referência
+   em metros reais (--size-m, S/M/L = 3/5/9 m) vezes a escala do
+   mapa (--ppm, pixels por metro, atualizado no zoom em
+   src/map/map.js). A figura mede 1,5x essa largura de altura
+   (x escala editável, no token-imagem), então a proporção em
+   relação a bike/carro/estruturas é a mesma em qualquer zoom.
+   SEM teto: o antigo clamp(...,80px) fazia o token encolher em
+   relação ao mundo ao aproximar. Só há trava MÍNIMA de tela:
+   a figura nunca fica abaixo de 32px de altura (piso da unidade
+   --tk = 32 / 1,5), para continuar reconhecível/clicável no
+   zoom de cidade. Fórmula espelhada em tokenWidthUnitPx /
+   tokenFigureHeightPx (src/entities/token-image.js). */
 .tk {
-  --tk: clamp(16px, calc(var(--size-m, 5) * var(--ppm, 1) * 1px), 80px);
+  --tk: max(calc(var(--size-m, 5) * var(--ppm, 1) * 1px), calc(32px / 1.5));
   display: flex;
   flex-direction: column;
   align-items: center;
   cursor: pointer;
   pointer-events: auto;
+}
+/* Token-imagem: o piso leva a escala em conta para a ALTURA da
+   figura (1,5 x --tk x escala) nunca cair abaixo dos 32px,
+   mesmo com escala 0,4x. Acima do piso, mundo puro. */
+.tk.has-image {
+  --tk: max(
+    calc(var(--size-m, 5) * var(--ppm, 1) * 1px),
+    calc(32px / (1.5 * var(--tk-scale, 1)))
+  );
 }
 .tk:hover {
   z-index: 30;
@@ -1093,6 +1112,65 @@ body.dark-mode .maplibregl-ctrl-icon {
   background: var(--danger);
   border-color: var(--danger);
   color: #fff;
+}
+/* PR 47 — lupa da construção: filtra a grade conforme digita.
+   Fica grudada no topo da seção ao rolar a lista (o teclado
+   virtual não esconde o campo nem os primeiros resultados);
+   alvo de toque de 44px e fonte de 16px (sem zoom automático
+   do iOS ao focar). */
+.build-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.build-search .ic {
+  color: var(--muted);
+  flex: none;
+}
+.build-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+  outline: none;
+}
+.build-search input::placeholder {
+  color: var(--muted);
+}
+.build-search button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.build-search button:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.build-search-empty {
+  margin: 0;
+  padding: 10px 4px;
+  text-align: center;
+}
+/* O display:flex do botão venceria o [hidden] do navegador. */
+.build-grid button[hidden] {
+  display: none;
 }
 .build-sub {
   border: 1px solid var(--line);

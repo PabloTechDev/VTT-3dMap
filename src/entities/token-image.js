@@ -66,6 +66,71 @@ export const TOKEN_SCALE_MIN = 0.4;
 export const TOKEN_SCALE_MAX = 3;
 export const TOKEN_SCALE_DEFAULT = 1;
 
+/**
+ * PR 47 — tamanho fixo no mundo, com trava mínima de tela.
+ *
+ * A figura do token tem altura ancorada no mundo: a largura
+ * de referência é o tamanho S/M/L do token em metros
+ * (`SIZE_METERS`: 3/5/9 m — a escala de miniatura exagerada
+ * do mapa, célula de 15 m) e a altura da figura é 1,5× essa
+ * largura, multiplicada pela escala editável. Ou seja, um
+ * token M em 1× mede 5 m de largura de referência e 7,5 m
+ * de altura de figura NO MUNDO, em qualquer zoom — a mesma
+ * proporção em relação à bike (2 m), ao carro e às
+ * estruturas, perto ou longe. É exatamente o tamanho que ele
+ * já tinha no zoom de gameplay (a fórmula `--size-m × --ppm`
+ * já existia); o que quebrava a imersão era o
+ * `clamp(16px, …, 80px)` do CSS: o teto de 80 px fazia o
+ * token encolher em relação ao mundo ao dar zoom, e o piso
+ * de 16 px fazia ele inflar em relação ao mundo de longe.
+ *
+ * Altura "realista" de 1,8 m foi descartada de propósito:
+ * no zoom de gameplay (ppm ≈ 4–15) ela daria 7–27 px de
+ * figura — um encolhimento de ~4× em relação ao visual que
+ * o Pablo aprovou, e a trava mínima dominaria quase todo o
+ * zoom útil, voltando ao tamanho constante de tela. Quem
+ * quiser personagem menor usa o slider (0,4× ≈ 3 m de altura
+ * no M) ou o tamanho S.
+ *
+ * Trava mínima: a figura nunca fica abaixo de 32 px de
+ * altura na tela, só para continuar reconhecível/clicável
+ * no zoom de cidade. Acima disso, tamanho de mundo puro —
+ * sem teto: dar zoom faz o token crescer junto com o mundo.
+ * O CSS (`mapa3d.css`, `.tk` / `.tk.has-image`) implementa
+ * exatamente estas fórmulas; os testes amarram os dois.
+ */
+export const TOKEN_FIGURE_ASPECT = 1.5; // altura = 1,5 × largura de referência
+export const TOKEN_MIN_FIGURE_HEIGHT_PX = 32;
+
+/** Altura da figura do token em metros no mundo. Pura. */
+export function tokenFigureHeightMeters(sizeMeters, scale) {
+  const size = Number(sizeMeters) > 0 ? Number(sizeMeters) : 5;
+  return size * TOKEN_FIGURE_ASPECT * clampTokenScale(scale);
+}
+
+/**
+ * Altura da figura em px na tela: altura no mundo × ppm
+ * (pixels por metro da câmera), com a trava mínima de
+ * 32 px. Sem teto. Pura.
+ */
+export function tokenFigureHeightPx(sizeMeters, scale, ppm) {
+  const worldPx = tokenFigureHeightMeters(sizeMeters, scale) * (Number(ppm) > 0 ? Number(ppm) : 0);
+  return Math.max(worldPx, TOKEN_MIN_FIGURE_HEIGHT_PX);
+}
+
+/**
+ * Unidade de largura `--tk` em px (a figura mede `--tk` de
+ * largura e `1,5 × --tk × escala` de altura no CSS): o
+ * maior entre a largura no mundo e o piso que garante a
+ * trava mínima de altura. Pura — espelho da fórmula do CSS.
+ */
+export function tokenWidthUnitPx(sizeMeters, scale, ppm) {
+  const size = Number(sizeMeters) > 0 ? Number(sizeMeters) : 5;
+  const worldPx = size * (Number(ppm) > 0 ? Number(ppm) : 0);
+  const floorPx = TOKEN_MIN_FIGURE_HEIGHT_PX / (TOKEN_FIGURE_ASPECT * clampTokenScale(scale));
+  return Math.max(worldPx, floorPx);
+}
+
 /** Tipos aceitos no upload (transparência preservada). */
 export const TOKEN_IMAGE_TYPES = ["image/png", "image/webp", "image/gif", "image/jpeg", "image/avif"];
 

@@ -77,6 +77,7 @@ import {
   OBJ_COLOR,
   OBJ_DEF_H,
   OBJ_LABEL,
+  OBJ_CATEGORY,
   PATH_MODES,
   POINT_MODES,
   SHAPE_MODES,
@@ -91,6 +92,32 @@ import {
   portalFxSettings,
 } from "../entities/objects.js";
 import { countObjects, removeChildFromState, syncAfterMove, syncChildrenAbsolute, findParentOf } from "../entities/interiors.js";
+
+/**
+ * PR 47 — busca na aba de construção: normaliza para comparar
+ * sem acento/caixa ("onibus" acha "Ponto de ônibus", "galpao"
+ * acha "Galpão industrial"). Pura.
+ */
+export function normalizeBuildSearch(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Uma construção bate com a busca? Compara nome exibido, id e
+ * categoria; cada palavra digitada precisa aparecer (então
+ * "ponto onibus" e "onibus ponto" acham o mesmo botão).
+ * Busca vazia mostra tudo. Pura.
+ */
+export function buildMatchesSearch({ label, id, category } = {}, query) {
+  const terms = normalizeBuildSearch(query).split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const haystack = normalizeBuildSearch(`${label || ""} ${id || ""} ${category || ""}`);
+  return terms.every((term) => haystack.includes(term));
+}
 
 /**
  * Cria uma forma arrastada (retângulo/círculo/triângulo/prédio).
@@ -968,11 +995,58 @@ export function createBuild({
     setChecked("chk-veh-lights", state.vehLights);
   }
 
+  /**
+   * PR 47 — filtra a grade de construção pela busca: esconde os
+   * botões que não batem (nome/id/categoria, sem acento/caixa),
+   * mostra o estado vazio quando nada bate e o botão de limpar
+   * quando há texto. NÃO mexe em drawMode/aria-pressed: a
+   * construção selecionada continua selecionada mesmo filtrada
+   * para fora da lista. Devolve quantos botões ficaram visíveis.
+   */
+  function filterBuildGrid(query) {
+    if (!doc) return 0;
+    let visible = 0;
+    doc.querySelectorAll("[data-draw]").forEach((b) => {
+      const id = b.dataset ? b.dataset.draw : "";
+      const label = (b.textContent || "").trim() || OBJ_LABEL[id] || id;
+      const show = buildMatchesSearch(
+        { label, id, category: OBJ_CATEGORY[id] || "ferramenta" },
+        query,
+      );
+      b.hidden = !show;
+      if (show) visible++;
+    });
+    const empty = getEl("build-search-empty");
+    if (empty) {
+      empty.hidden = visible > 0;
+      if (!visible)
+        empty.textContent = `Nenhuma construção encontrada para “${String(query || "").trim()}”.`;
+    }
+    const clear = getEl("build-search-clear");
+    if (clear) clear.hidden = !String(query || "").trim();
+    return visible;
+  }
+
   function bindBuildEvents() {
     if (!doc || !win) return;
     doc
       .querySelectorAll("[data-draw]")
       .forEach((b) => b.addEventListener("click", () => setDrawMode(b.dataset.draw)));
+    // PR 47 — lupa da construção: filtra conforme digita.
+    // O campo é um <input>, então a guarda de foco em texto do
+    // teclado global (events.js) já devolve o Espaço à digitação
+    // — ele não arma o pan do PR 46 aqui dentro.
+    const search = getEl("build-search");
+    if (search) search.addEventListener("input", () => filterBuildGrid(search.value));
+    const searchClear = getEl("build-search-clear");
+    if (searchClear)
+      searchClear.addEventListener("click", () => {
+        if (search) {
+          search.value = "";
+          if (typeof search.focus === "function") search.focus();
+        }
+        filterBuildGrid("");
+      });
     const on = (id, event, fn) => {
       const el = getEl(id);
       if (el) el.addEventListener(event, fn);
@@ -1219,6 +1293,7 @@ export function createBuild({
     updateBuildHover,
     handleBuildClick,
     handleBuildKey,
+    filterBuildGrid,
     syncBuildUI,
     bindBuildEvents,
     updateBoxSelect,
