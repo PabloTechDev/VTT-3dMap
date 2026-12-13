@@ -7,7 +7,12 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 51 — Postes acendem na campanha existente.**
+> **Estado atual: PR 52 — Checkbox "Poste aceso".** Cada
+> poste tem interruptor próprio no painel (padrão ligado,
+> save antigo nasce aceso), independente de "Mostrar nomes":
+> a visibilidade da luz é reafirmada a cada `applyMapLight`.
+> Empilhado sobre o PR 51 — mergear 51 e depois 52.
+> Antes, PR 51: postes acendem na campanha existente.
 > A campanha atual do Pablo não acendia os postes (a nova
 > acendia): o toggle "Mostrar nomes de ruas e lugares"
 > escondia todas as camadas `symbol` do estilo, e desde o
@@ -28,7 +33,7 @@ o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 > na frente, girar inverte). Antes, PR 48: iluminação sem
 > faixas; PR 47: token com tamanho fixo no mundo.
 > Save antigo abre igual, nada para configurar. Ver
-> `docs/PR51.md`, `docs/PR50.md`, `docs/PR49.md`, `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
+> `docs/PR52.md`, `docs/PR51.md`, `docs/PR50.md`, `docs/PR49.md`, `docs/PR48.md`, `docs/PR47.md`, `docs/PR46.md`, `docs/PR45.md`, `docs/PR44.md`, `docs/PR43.md`, `docs/PR42.md`, `docs/PR41.md`, `docs/PR40.md`,
 > `docs/PR39.md`,
 > `docs/PR38.md`, `docs/PR37.md`, `docs/PR36.md`,
 > `docs/PR35.md`, `docs/PR34.md`, `docs/PR33.md`,
@@ -230,8 +235,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-1057 testes (1054 pass + 3 skipped pré-existentes; base PR 1–49
-com 1048 + 9 novos da PR 50), sem dependências, sem build.
+1070 testes (1067 pass + 3 skipped pré-existentes; base PR 1–51
+com 1064 + 6 novos da PR 52), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`

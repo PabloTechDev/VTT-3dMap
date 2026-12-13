@@ -665,6 +665,13 @@ export function createGizmo({
     if (faultyWrap) faultyWrap.hidden = !allDefect;
     const faultyEl = getEl("obj-faulty");
     if (faultyEl) faultyEl.checked = allDefect && ds.every((x) => x.faulty);
+    // PR 52: "Poste aceso" só quando toda a seleção é poste;
+    // marcado quando todos estão acesos (lit !== false).
+    const allPoles = ds.every((x) => x.type === "pole");
+    const litWrap = getEl("obj-pole-lit-wrap");
+    if (litWrap) litWrap.hidden = !allPoles;
+    const litEl = getEl("obj-pole-lit");
+    if (litEl) litEl.checked = allPoles && ds.every((x) => x.lit !== false);
     // PR 31 — campos do portal: só quando TODA a seleção é
     // portal (um ou vários); os valores vêm de
     // `portalFxSettings` (defaults derivados de `color` quando o

@@ -138,6 +138,18 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
     // (campanha nova, restaurada local/cloud, importada) —
     // idempotente, só registra se faltar.
     ensureGlowImages(map);
+    // PR 52 — independência provada, não só isenção: o PR 51
+    // isentou a `pole-glow` do toggle "Mostrar nomes", mas
+    // isentar não REEXIBE uma camada já escondida na sessão
+    // (estado preso de interior/toggle anterior). Aqui, fora de
+    // interior, a visibilidade da luz é reafirmada em todo
+    // `applyMapLight` (load, período, sync, restauração): nomes
+    // desligados + poste aceso = luz visível. Dentro de
+    // interior quem manda é o `applyInteriorView` (cidade some).
+    const insideInterior =
+      typeof hooks.isInsideInterior === "function" && hooks.isInsideInterior();
+    if (!insideInterior && typeof map.setLayoutProperty === "function")
+      map.setLayoutProperty("pole-glow", "visibility", "visible");
     map.setPaintProperty("pole-glow", "icon-opacity", glowOpacityExpression(state.lightPreset));
     if (map.getLayer("beam-glow"))
       map.setPaintProperty("beam-glow", "fill-opacity", ["*", ["coalesce", ["get", "o"], 0], { day: 0.6, dusk: 1.3, night: 2.2 }[state.lightPreset] || 1]);
@@ -223,14 +235,15 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
     if (!faultyCache || now - lastFaultyScan >= FAULTY_RESCAN_MS) {
       lastFaultyScan = now;
       faultyCache = state.drawings.filter(
-        (d) => (d.type === "pole" || isVehicle(d)) && d.faulty,
+        // PR 52: poste desligado (lit === false) não pisca.
+        (d) => (d.type === "pole" || isVehicle(d)) && d.faulty && d.lit !== false,
       );
     }
     if (!faultyCache.length) return;
     let changed = false,
       vchanged = false;
     for (const d of faultyCache) {
-      if (!d.faulty) continue; // desligado depois da varredura
+      if (!d.faulty || d.lit === false) continue; // defeito/poste desligado depois da varredura
       let rt = poleRuntime.get(d.id);
       if (!rt) {
         rt = { on: true, next: now + 500 + randomFn() * 3000 };
