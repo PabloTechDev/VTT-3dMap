@@ -7,7 +7,19 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 58 — Limite de estruturas 800 → 3.000.**
+> **Estado atual: PR 59 — Lote de estruturas + céu/câmera.**
+> 21 estruturas novas (51 → 72 tipos): interiores de mercadinho/
+> casa (prateleira, balcão, mesa com cadeiras, cama, sofá,
+> geladeira, fogão, estante, caixas, barril), exteriores
+> (troncos de fogueira, container, antena parabólica, muro com
+> portão, sacos de lixo), militar (caminhão de comboio cap 12,
+> jipe cap 5, barricada, tenda de campanha, caixa de munição)
+> e **moto dirigível com garupa** (cap 2). Céu por período na
+> faixa do horizonte (sol/nuvens de dia, laranja no
+> entardecer, lua/estrelas à noite, transição suave, chuva por
+> cima) e pitch máximo 70° → **85°** (botão "Olhar o céu") —
+> detalhes e roteiro em `docs/PR59.md`. Nada para configurar no
+> Firebase. Antes, PR 58 — Limite de estruturas 800 → 3.000.
 > Para preencher o mapa quase inteiro: teto global de 3.000
 > (pais + filhos de interior, mesma semântica), com o refresh
 > sem reenvio redundante de fontes ao MapLibre, corte de

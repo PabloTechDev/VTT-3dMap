@@ -128,7 +128,7 @@ test("initMap mestre: opções, controles e interações do original", () => {
   assert.equal(map.opts.bearing, ctx.region.initialView.bearing);
   assert.equal(map.opts.minZoom, 13.4);
   assert.equal(map.opts.maxZoom, 22);
-  assert.equal(map.opts.maxPitch, 70);
+  assert.equal(map.opts.maxPitch, 85); // PR 59: céu/horizonte
   assert.equal(map.opts.pixelRatio, 1); // Node sem window: (0 || 1), teto 1,5
   assert.equal(map.opts.interactive, true);
   assert.equal(map.opts.preserveDrawingBuffer, false);

@@ -70,6 +70,27 @@ import { caminhao } from "./caminhao.js";
 import { caixaDeCorreio } from "./caixa-de-correio.js";
 import { padaria } from "./padaria.js";
 import { portalInterdimensional } from "./portal-interdimensional.js";
+import { prateleira } from "./prateleira.js";
+import { balcaoAtendimento } from "./balcao-atendimento.js";
+import { mesaComCadeiras } from "./mesa-com-cadeiras.js";
+import { cama } from "./cama.js";
+import { sofa } from "./sofa.js";
+import { geladeira } from "./geladeira.js";
+import { fogao } from "./fogao.js";
+import { estanteLivros } from "./estante-livros.js";
+import { caixasEmpilhadas } from "./caixas-empilhadas.js";
+import { barril } from "./barril.js";
+import { troncosFogueira } from "./troncos-fogueira.js";
+import { container } from "./container.js";
+import { antenaParabolica } from "./antena-parabolica.js";
+import { muroTijolosPortao } from "./muro-tijolos-portao.js";
+import { sacosLixo } from "./sacos-lixo.js";
+import { caminhaoComboio } from "./caminhao-comboio.js";
+import { jipeMilitar } from "./jipe-militar.js";
+import { barricadaSacosAreia } from "./barricada-sacos-areia.js";
+import { tendaCampanha } from "./tenda-campanha.js";
+import { caixaMunicao } from "./caixa-municao.js";
+import { moto } from "./moto.js";
 
 register(rect);
 register(circle);
@@ -122,6 +143,27 @@ register(caminhao);
 register(caixaDeCorreio);
 register(padaria);
 register(portalInterdimensional);
+register(prateleira); // PR 59
+register(balcaoAtendimento); // PR 59
+register(mesaComCadeiras); // PR 59
+register(cama); // PR 59
+register(sofa); // PR 59
+register(geladeira); // PR 59
+register(fogao); // PR 59
+register(estanteLivros); // PR 59
+register(caixasEmpilhadas); // PR 59
+register(barril); // PR 59
+register(troncosFogueira); // PR 59
+register(container); // PR 59
+register(antenaParabolica); // PR 59
+register(muroTijolosPortao); // PR 59
+register(sacosLixo); // PR 59
+register(caminhaoComboio); // PR 59
+register(jipeMilitar); // PR 59
+register(barricadaSacosAreia); // PR 59
+register(tendaCampanha); // PR 59
+register(caixaMunicao); // PR 59
+register(moto); // PR 59
 
 export {
   register,

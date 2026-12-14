@@ -358,7 +358,7 @@ export function ellipsePts(rx, ry, n = 20, off = 0) {
 }
 export function localRing(d) {
   const { hx, hy, fx, fy } = d;
-  if (d.type === "rect" || d.type === "building" || d.type === "hut" || d.type === "loja" || d.type === "sobrado" || d.type === "quiosque" || d.type === "ponto-de-onibus" || d.type === "armario-duas-portas" || d.type === "carteira-escolar" || d.type === "mesa" || d.type === "janela" || d.type === "casa-terrea" || d.type === "galpao-industrial" || d.type === "posto-de-gasolina" || d.type === "igreja" || d.type === "barraca-de-rua" || d.type === "totem-excentrico" || d.type === "maquina-desconhecida" || d.type === "monumento-impossivel" || d.type === "escultura-absurda" || isVehicle(d))
+  if (d.type === "rect" || d.type === "building" || d.type === "hut" || d.type === "loja" || d.type === "sobrado" || d.type === "quiosque" || d.type === "ponto-de-onibus" || d.type === "armario-duas-portas" || d.type === "carteira-escolar" || d.type === "mesa" || d.type === "janela" || d.type === "casa-terrea" || d.type === "galpao-industrial" || d.type === "posto-de-gasolina" || d.type === "igreja" || d.type === "barraca-de-rua" || d.type === "totem-excentrico" || d.type === "maquina-desconhecida" || d.type === "monumento-impossivel" || d.type === "escultura-absurda" || d.type === "prateleira" || d.type === "balcao-atendimento" || d.type === "mesa-com-cadeiras" || d.type === "cama" || d.type === "sofa" || d.type === "geladeira" || d.type === "fogao" || d.type === "estante-livros" || d.type === "caixas-empilhadas" || d.type === "container" || d.type === "muro-tijolos-portao" || d.type === "caminhao-comboio" || d.type === "jipe-militar" || d.type === "barricada-sacos-areia" || d.type === "tenda-campanha" || d.type === "caixa-municao" || d.type === "moto" || isVehicle(d))
     return [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]];
   if (d.type === "triangle")
     return [[-fx * hx, -fy * hy], [fx * hx, fy * hy], [-fx * hx, fy * hy]];
@@ -456,6 +456,24 @@ export function objectParts(d, poleRuntime = new Map()) {
   if (d.type === "torre-de-vigia") return torreDeVigiaParts(d);
   if (d.type === "galpao-industrial") return galpaoIndustrialParts(d);
   if (d.type === "tent") return tentParts(d);
+  if (d.type === "prateleira") return prateleiraParts(d);
+  if (d.type === "balcao-atendimento") return balcaoAtendimentoParts(d);
+  if (d.type === "mesa-com-cadeiras") return mesaComCadeirasParts(d);
+  if (d.type === "cama") return camaParts(d);
+  if (d.type === "sofa") return sofaParts(d);
+  if (d.type === "geladeira") return geladeiraParts(d);
+  if (d.type === "fogao") return fogaoParts(d);
+  if (d.type === "estante-livros") return estanteLivrosParts(d);
+  if (d.type === "caixas-empilhadas") return caixasEmpilhadasParts(d);
+  if (d.type === "barril") return barrilParts(d);
+  if (d.type === "troncos-fogueira") return troncosFogueiraParts(d);
+  if (d.type === "container") return containerParts(d);
+  if (d.type === "antena-parabolica") return antenaParabolicaParts(d);
+  if (d.type === "muro-tijolos-portao") return muroTijolosPortaoParts(d);
+  if (d.type === "sacos-lixo") return sacosLixoParts(d);
+  if (d.type === "barricada-sacos-areia") return barricadaSacosAreiaParts(d);
+  if (d.type === "tenda-campanha") return tendaCampanhaParts(d);
+  if (d.type === "caixa-municao") return caixaMunicaoParts(d);
   if (d.type === "rock") {
     const rnd = mulberry32(d.seed >>> 0);
     const parts = [];
@@ -643,6 +661,74 @@ function vehiclePartsBase(d, poleRuntime = new Map()) {
       { pts: boxPts(L * 0.93, W * 0.6, 0.12, 0.22), base: 0.7, height: 1.1, color: hl },
       { pts: boxPts(-L * 0.95, -W * 0.6, 0.1, 0.2), base: 0.7, height: 1.1, color: tl },
       { pts: boxPts(-L * 0.95, W * 0.6, 0.1, 0.2), base: 0.7, height: 1.1, color: tl },
+    );
+    return parts;
+  }
+
+  if (d.type === "caminhao-comboio") {
+    // Frente = +x. Cabine + caçamba com lona arqueada (degraus)
+    // + bancos laterais aparentes: transporte de tropa/carga,
+    // distinto do baú fechado do caminhão comum. 18 peças.
+    parts.push(
+      { pts: boxPts(0, 0, L, W * 0.8), base: 0.35, height: 0.55, color: "#2b2b35" },
+      { pts: boxPts(L * 0.72, 0, L * 0.24, W * 0.95), base: 0.5, height: 1.95, color: d.color }, // cabine
+      { pts: boxPts(L * 0.94, 0, 0.1, W * 0.85), base: 1.25, height: 1.9, color: "#17202c" },
+      { pts: boxPts(L * 0.72, 0, L * 0.24, W * 0.95), base: 1.95, height: 2.1, color: shade(d.color, 0.85) },
+      { pts: boxPts(-L * 0.3, 0, L * 0.64, W * 0.98), base: 0.55, height: 1.45, color: shade(d.color, 0.9) }, // caçamba
+      { pts: boxPts(-L * 0.3, 0, L * 0.64, W * 0.92), base: 1.45, height: 2.75, color: shade(d.color, 1.18) }, // lona
+      { pts: boxPts(-L * 0.3, 0, L * 0.64, W * 0.55), base: 2.75, height: 3.35, color: shade(d.color, 1.28) }, // arco da lona
+      { pts: boxPts(-L * 0.94, 0, 0.08, W * 0.7), base: 1.5, height: 2.7, color: "#23281c" }, // abertura traseira
+    );
+    for (const sx of [0.66, -0.42, -0.8]) for (const sy of [-1, 1])
+      parts.push({ pts: boxPts(sx * L, sy * W * 0.98, 0.48, 0.18), base: 0, height: 0.85, color: wheel });
+    parts.push(
+      { pts: boxPts(L * 0.95, -W * 0.6, 0.1, 0.22), base: 0.75, height: 1.15, color: hl },
+      { pts: boxPts(L * 0.95, W * 0.6, 0.1, 0.22), base: 0.75, height: 1.15, color: hl },
+      { pts: boxPts(-L * 0.96, -W * 0.6, 0.08, 0.2), base: 0.75, height: 1.15, color: tl },
+      { pts: boxPts(-L * 0.96, W * 0.6, 0.08, 0.2), base: 0.75, height: 1.15, color: tl },
+    );
+    return parts;
+  }
+  if (d.type === "jipe-militar") {
+    // Frente = +x. Aberto: para-brisa dobrável, bancos, arco de
+    // capota e estepe atrás — sem teto fechado (≠ carro). 18 peças.
+    parts.push(
+      { pts: boxPts(0, 0, L, W * 0.95), base: 0.4, height: 1.05, color: d.color }, // carroceria
+      { pts: boxPts(L * 0.55, 0, L * 0.38, W * 0.9), base: 1.05, height: 1.3, color: shade(d.color, 1.1) }, // capô
+      { pts: boxPts(L * 0.16, 0, 0.08, W * 0.85), base: 1.3, height: 2.0, color: "#26303f" }, // para-brisa
+      { pts: boxPts(-L * 0.18, -W * 0.45, L * 0.3, W * 0.38), base: 1.05, height: 1.35, color: "#3a402e" }, // banco
+      { pts: boxPts(-L * 0.18, W * 0.45, L * 0.3, W * 0.38), base: 1.05, height: 1.35, color: "#3a402e" },
+      { pts: boxPts(-L * 0.68, 0, L * 0.26, W * 0.85), base: 1.05, height: 1.32, color: "#3a402e" }, // banco traseiro
+      { pts: boxPts(-L * 0.42, -W * 0.92, 0.07, 0.07), base: 1.3, height: 2.05, color: "#2b2b35" }, // arco capota
+      { pts: boxPts(-L * 0.42, W * 0.92, 0.07, 0.07), base: 1.3, height: 2.05, color: "#2b2b35" },
+      { pts: boxPts(-L * 0.42, 0, 0.07, W * 0.92), base: 2.0, height: 2.08, color: "#2b2b35" },
+      { pts: ellAt(-L * 1.0, 0, 0.16, W * 0.55, 10), base: 0.7, height: 1.55, color: wheel }, // estepe
+    );
+    for (const sx of [-0.62, 0.62]) for (const sy of [-1, 1])
+      parts.push({ pts: ellAt(sx * L, sy * W * 0.98, 0.46, 0.2, 10), base: 0, height: 0.92, color: wheel });
+    parts.push(
+      { pts: boxPts(L * 0.96, -W * 0.62, 0.1, 0.2), base: 0.8, height: 1.15, color: hl },
+      { pts: boxPts(L * 0.96, W * 0.62, 0.1, 0.2), base: 0.8, height: 1.15, color: hl },
+      { pts: boxPts(-L * 0.96, -W * 0.62, 0.08, 0.18), base: 0.8, height: 1.15, color: tl },
+      { pts: boxPts(-L * 0.96, W * 0.62, 0.08, 0.18), base: 0.8, height: 1.15, color: tl },
+    );
+    return parts;
+  }
+  if (d.type === "moto") {
+    // Frente = +x. Duas rodas alinhadas, tanque, banco comprido
+    // (piloto + garupa), guidão e farol redondo. 11 peças.
+    parts.push(
+      { pts: ellAt(L * 0.72, 0, 0.34, 0.09, 12), base: 0, height: 0.68, color: wheel },
+      { pts: ellAt(-L * 0.72, 0, 0.34, 0.09, 12), base: 0, height: 0.68, color: wheel },
+      { pts: boxPts(-L * 0.05, 0, L * 0.55, 0.16), base: 0.42, height: 0.72, color: "#2b2b35" }, // motor/quadro
+      { pts: ellAt(L * 0.28, 0, L * 0.3, 0.24, 10), base: 0.72, height: 1.02, color: d.color }, // tanque
+      { pts: boxPts(-L * 0.42, 0, L * 0.42, 0.2), base: 0.82, height: 1.0, color: "#17171c" }, // banco piloto+garupa
+      { pts: boxPts(L * 0.58, 0, 0.07, 0.07), base: 0.6, height: 1.22, color: "#55555f" }, // garfo
+      { pts: boxPts(L * 0.52, 0, 0.07, 0.42), base: 1.18, height: 1.3, color: "#23232c" }, // guidão
+      { pts: ellAt(L * 0.78, 0, 0.13, 0.15, 10), base: 0.82, height: 1.12, color: hl }, // farol
+      { pts: boxPts(-L * 0.88, 0, 0.07, 0.11), base: 0.78, height: 0.96, color: tl },
+      { pts: boxPts(-L * 0.25, W * 0.75, L * 0.42, 0.09), base: 0.32, height: 0.46, color: "#8a8f98" }, // escapamento
+      { pts: boxPts(L * 0.05, -W * 0.6, L * 0.3, 0.08), base: 0.3, height: 0.42, color: "#3a3a44" },
     );
     return parts;
   }
@@ -1611,6 +1697,305 @@ export function galpaoIndustrialParts(d) {
  * cabana (telhado de 2 águas + paredes) e do quiosque (telhado
  * plano + balcão).
  */
+// ---------------------------------------------------------------------------
+// PR 59 — lote de estruturas (interiores, exteriores, militar, moto).
+// Todas determinísticas (sem seed), cor chapada low-poly, teto de
+// peças por item documentado em docs/PR59.md (máx. 18). A forma
+// nasce proporcional a hx/hy/height: redimensionar/altura/massa/
+// substituir/interior funcionam pelo caminho comum.
+// ---------------------------------------------------------------------------
+
+/** Prateleira de mercadinho: 2 laterais + 3 prateleiras + produtos coloridos (13 peças). */
+export function prateleiraParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const frame = shade(d.color, 0.65);
+  const parts = [
+    { pts: boxPts(-hx * 0.94, 0, hx * 0.07, hy), base: 0, height: H, color: frame },
+    { pts: boxPts(hx * 0.94, 0, hx * 0.07, hy), base: 0, height: H, color: frame },
+    { pts: boxPts(0, -hy * 0.92, hx, hy * 0.08), base: 0, height: H, color: shade(d.color, 0.8) }, // fundo
+  ];
+  const prod = ["#d94f3d", "#f2b33d", "#3d9b6b", "#3d7bd9", "#b53dd9", "#e8e3d5"];
+  [0.06, 0.38, 0.7].forEach((f, i) => {
+    parts.push({ pts: boxPts(0, 0, hx, hy), base: H * f, height: H * (f + 0.05), color: d.color });
+    for (let k = 0; k < 2; k++)
+      parts.push({
+        pts: boxPts((k ? 0.45 : -0.45) * hx, hy * 0.25, hx * 0.34, hy * 0.55),
+        base: H * (f + 0.05), height: H * (f + 0.27), color: prod[i * 2 + k],
+      });
+  });
+  parts.push({ pts: boxPts(0, 0, hx * 1.02, hy * 1.02), base: H * 0.97, height: H, color: frame }); // topo
+  return parts;
+}
+
+/** Balcão de atendimento: frente + tampo largo + caixa registradora (5 peças). */
+export function balcaoAtendimentoParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx * 0.94, hy * 0.88), base: 0, height: H * 0.86, color: d.color }, // corpo/frente
+    { pts: boxPts(0, hy * 0.9, hx * 0.94, hy * 0.1), base: H * 0.12, height: H * 0.8, color: shade(d.color, 0.72) }, // painel frontal
+    { pts: boxPts(0, 0, hx * 1.04, hy * 1.08), base: H * 0.86, height: H, color: shade(d.color, 1.25) }, // tampo
+    { pts: boxPts(-hx * 0.62, -hy * 0.2, hx * 0.2, hy * 0.42), base: H, height: H * 1.34, color: "#2b2b35" }, // caixa
+    { pts: boxPts(-hx * 0.62, hy * 0.28, hx * 0.17, hy * 0.08), base: H * 1.1, height: H * 1.42, color: "#9fe8c0" }, // visor
+  ];
+}
+
+/** Mesa com 4 cadeiras (tampo + 4 pés + 4 assentos + 4 encostos = 13 peças). */
+export function mesaComCadeirasParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const leg = shade(d.color, 0.6), chair = shade(d.color, 0.85);
+  const parts = [{ pts: boxPts(0, 0, hx * 0.58, hy * 0.58), base: H * 0.82, height: H, color: d.color }];
+  for (const sx of [-1, 1]) for (const sy of [-1, 1])
+    parts.push({ pts: boxPts(sx * hx * 0.48, sy * hy * 0.48, 0.09, 0.09), base: 0, height: H * 0.82, color: leg });
+  for (const [cx, cy, bx, by] of [[0, -hy * 0.82, hx * 0.3, hy * 0.16], [0, hy * 0.82, hx * 0.3, hy * 0.16], [-hx * 0.82, 0, hx * 0.16, hy * 0.3], [hx * 0.82, 0, hx * 0.16, hy * 0.3]]) {
+    parts.push({ pts: boxPts(cx, cy, bx, by), base: H * 0.45, height: H * 0.55, color: chair }); // assento
+    const ex = cx ? cx + Math.sign(cx) * hx * 0.14 : 0, ey = cy ? cy + Math.sign(cy) * hy * 0.14 : 0;
+    parts.push({ pts: boxPts(ex, ey, cx ? hx * 0.05 : bx, cy ? hy * 0.05 : by), base: H * 0.55, height: H * 1.15, color: shade(d.color, 0.72) }); // encosto
+  }
+  return parts;
+}
+
+/** Cama: estrado + colchão + travesseiro + cobertor + cabeceira (5 peças). */
+export function camaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.42, color: shade(d.color, 0.55) }, // estrado
+    { pts: boxPts(0, 0, hx * 0.94, hy * 0.96), base: H * 0.42, height: H * 0.72, color: "#f2ede2" }, // colchão
+    { pts: boxPts(0, hy * 0.28, hx * 0.96, hy * 0.66), base: H * 0.72, height: H * 0.88, color: d.color }, // cobertor
+    { pts: boxPts(0, -hy * 0.72, hx * 0.62, hy * 0.2), base: H * 0.72, height: H * 1.0, color: "#ffffff" }, // travesseiro
+    { pts: boxPts(0, -hy * 0.97, hx, hy * 0.06), base: 0, height: H * 1.7, color: shade(d.color, 0.5) }, // cabeceira
+  ];
+}
+
+/** Sofá: base + encosto + 2 braços + 2 almofadas (6 peças). */
+export function sofaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.5, color: d.color },
+    { pts: boxPts(0, -hy * 0.82, hx, hy * 0.2), base: H * 0.5, height: H * 1.25, color: shade(d.color, 0.85) }, // encosto
+    { pts: boxPts(-hx * 0.9, 0, hx * 0.12, hy), base: H * 0.5, height: H * 0.95, color: shade(d.color, 0.78) },
+    { pts: boxPts(hx * 0.9, 0, hx * 0.12, hy), base: H * 0.5, height: H * 0.95, color: shade(d.color, 0.78) },
+    { pts: boxPts(-hx * 0.42, hy * 0.18, hx * 0.36, hy * 0.62), base: H * 0.5, height: H * 0.66, color: shade(d.color, 1.18) },
+    { pts: boxPts(hx * 0.42, hy * 0.18, hx * 0.36, hy * 0.62), base: H * 0.5, height: H * 0.66, color: shade(d.color, 1.1) },
+  ];
+}
+
+/** Geladeira: corpo + porta do freezer + puxadores (5 peças). */
+export function geladeiraParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H, color: d.color },
+    { pts: boxPts(0, hy * 1.0, hx * 0.94, hy * 0.06), base: H * 0.68, height: H * 0.97, color: shade(d.color, 0.88) }, // freezer
+    { pts: boxPts(0, hy * 1.0, hx * 0.94, hy * 0.06), base: H * 0.06, height: H * 0.65, color: shade(d.color, 0.95) }, // porta
+    { pts: boxPts(hx * 0.72, hy * 1.08, 0.05, 0.05), base: H * 0.72, height: H * 0.92, color: "#5a5a66" },
+    { pts: boxPts(hx * 0.72, hy * 1.08, 0.05, 0.05), base: H * 0.34, height: H * 0.6, color: "#5a5a66" },
+  ];
+}
+
+/** Fogão: corpo + 4 bocas + forno com vidro + painel (8 peças). */
+export function fogaoParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const parts = [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.92, color: d.color },
+    { pts: boxPts(0, hy * 1.0, hx * 0.8, hy * 0.06), base: H * 0.14, height: H * 0.62, color: "#23232c" }, // vidro do forno
+    { pts: boxPts(0, -hy * 0.88, hx, hy * 0.12), base: H * 0.92, height: H * 1.28, color: shade(d.color, 0.8) }, // painel traseiro
+  ];
+  for (const sx of [-1, 1]) for (const sy of [-1, 1])
+    parts.push({ pts: ellAt(sx * hx * 0.48, sy * hy * 0.42, hx * 0.3, hy * 0.3, 10), base: H * 0.92, height: H, color: "#2b2b35" });
+  parts.push({ pts: boxPts(0, hy * 1.06, hx * 0.7, 0.05), base: H * 0.68, height: H * 0.76, color: "#8a8f98" }); // puxador
+  return parts;
+}
+
+/** Estante de livros: laterais + 3 prateleiras + lombadas coloridas (12 peças). */
+export function estanteLivrosParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const frame = shade(d.color, 0.7);
+  const parts = [
+    { pts: boxPts(-hx * 0.94, 0, hx * 0.07, hy), base: 0, height: H, color: frame },
+    { pts: boxPts(hx * 0.94, 0, hx * 0.07, hy), base: 0, height: H, color: frame },
+    { pts: boxPts(0, -hy * 0.92, hx, hy * 0.08), base: 0, height: H, color: shade(d.color, 0.85) },
+  ];
+  const spines = ["#8a3b3b", "#3b5a8a", "#3b8a5a", "#8a7a3b", "#6b3b8a", "#a85a2e"];
+  [0.05, 0.37, 0.69].forEach((f, i) => {
+    parts.push({ pts: boxPts(0, 0, hx, hy), base: H * f, height: H * (f + 0.045), color: d.color });
+    for (let k = 0; k < 2; k++)
+      parts.push({
+        pts: boxPts((k ? 0.42 : -0.42) * hx, hy * 0.15, hx * 0.36, hy * 0.6),
+        base: H * (f + 0.045), height: H * (f + 0.29), color: spines[i * 2 + k],
+      });
+  });
+  return parts;
+}
+
+/** Caixas empilhadas: 3 caixas desencontradas com fita (6 peças). */
+export function caixasEmpilhadasParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const tape = shade(d.color, 0.7);
+  return [
+    { pts: boxPts(-hx * 0.3, -hy * 0.25, hx * 0.68, hy * 0.7), base: 0, height: H * 0.48, color: d.color },
+    { pts: boxPts(-hx * 0.3, -hy * 0.25, hx * 0.68, hy * 0.14), base: H * 0.48, height: H * 0.53, color: tape },
+    { pts: boxPts(hx * 0.38, hy * 0.32, hx * 0.58, hy * 0.62), base: 0, height: H * 0.4, color: shade(d.color, 0.9) },
+    { pts: boxPts(hx * 0.38, hy * 0.32, hx * 0.58, hy * 0.12), base: H * 0.4, height: H * 0.45, color: tape },
+    { pts: rotBox(-hx * 0.12, hy * 0.05, hx * 0.55, hy * 0.55, 0.28), base: H * 0.45, height: H * 0.92, color: shade(d.color, 1.1) },
+    { pts: rotBox(-hx * 0.12, hy * 0.05, hx * 0.55, hy * 0.12, 0.28), base: H * 0.92, height: H, color: tape },
+  ];
+}
+
+/** Barril: corpo bojudo em 3 faixas + 2 aros + tampa (6 peças). */
+export function barrilParts(d) {
+  const H = d.height, r = Math.max(d.hx, d.hy);
+  return [
+    { pts: ellAt(0, 0, r * 0.86, r * 0.86, 12), base: 0, height: H * 0.3, color: shade(d.color, 0.85) },
+    { pts: ellAt(0, 0, r, r, 12), base: H * 0.3, height: H * 0.7, color: d.color },
+    { pts: ellAt(0, 0, r * 0.86, r * 0.86, 12), base: H * 0.7, height: H * 0.96, color: shade(d.color, 0.92) },
+    { pts: ellAt(0, 0, r * 0.98, r * 0.98, 12), base: H * 0.26, height: H * 0.34, color: "#3a3a44" }, // aro
+    { pts: ellAt(0, 0, r * 0.98, r * 0.98, 12), base: H * 0.66, height: H * 0.74, color: "#3a3a44" }, // aro
+    { pts: ellAt(0, 0, r * 0.8, r * 0.8, 12), base: H * 0.96, height: H, color: shade(d.color, 1.15) }, // tampa
+  ];
+}
+
+/**
+ * Troncos deitados ao redor da fogueira: 3 troncos horizontais
+ * em U (cilindro deitado = elipse alongada extrudada baixa) com
+ * pontas claras de corte nas extremidades (9 peças). Sentar-se
+ * neles é leitura de forma: altura de banco (~0,45 m no padrão).
+ */
+export function troncosFogueiraParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const bark = shade(d.color, 0.75), cut = "#e8d3a8";
+  const parts = [];
+  const log = (cx, cy, hl, hw, ang) => {
+    parts.push({ pts: rotBox(cx, cy, hl, hw, ang), base: 0, height: H * 0.82, color: bark });
+    const c = Math.cos(ang), s = Math.sin(ang);
+    for (const e of [-1, 1])
+      parts.push({
+        pts: ellAt(cx + e * hl * c, cy + e * hl * s, hw * 1.02, hw * 1.02, 10),
+        base: 0, height: H * 0.86, color: cut, // ponta de corte clara
+      });
+  };
+  log(0, -hy * 0.78, hx * 0.82, hy * 0.17, 0);
+  log(-hx * 0.8, hy * 0.18, hy * 0.72, hx * 0.13, Math.PI / 2);
+  log(hx * 0.8, hy * 0.18, hy * 0.72, hx * 0.13, Math.PI / 2);
+  return parts;
+}
+
+/** Container: caixa corrugada (frisos) + portas na ponta + teto (10 peças). */
+export function containerParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const parts = [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.94, color: d.color },
+    { pts: boxPts(0, 0, hx * 1.01, hy * 1.02), base: H * 0.94, height: H, color: shade(d.color, 0.8) }, // teto
+  ];
+  for (let i = 0; i < 5; i++) {
+    const x = -hx * 0.72 + i * hx * 0.36;
+    parts.push({ pts: boxPts(x, hy * 1.0, hx * 0.07, hy * 0.05), base: H * 0.06, height: H * 0.9, color: shade(d.color, 0.78) }); // friso
+    parts.push({ pts: boxPts(x, -hy * 1.0, hx * 0.07, hy * 0.05), base: H * 0.06, height: H * 0.9, color: shade(d.color, 0.78) });
+  }
+  // portas na ponta +x (2 folhas + travas) substituem 2 frisos do teto visual
+  parts.push(
+    { pts: boxPts(hx * 1.0, -hy * 0.48, hx * 0.04, hy * 0.46), base: H * 0.05, height: H * 0.92, color: shade(d.color, 0.88) },
+    { pts: boxPts(hx * 1.0, hy * 0.48, hx * 0.04, hy * 0.46), base: H * 0.05, height: H * 0.92, color: shade(d.color, 0.88) },
+  );
+  return parts.slice(0, 14);
+}
+
+/** Antena parabólica: base + mastro + prato inclinado em degraus + braço/LNB (7 peças). */
+export function antenaParabolicaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: ellAt(0, 0, hx * 0.42, hy * 0.42, 10), base: 0, height: H * 0.1, color: "#5a5a66" }, // base
+    { pts: ellAt(0, 0, hx * 0.12, hy * 0.12, 8), base: H * 0.1, height: H * 0.52, color: "#8a8f98" }, // mastro
+    { pts: ellAt(0, -hy * 0.18, hx * 0.95, hy * 0.8, 14), base: H * 0.52, height: H * 0.68, color: shade(d.color, 0.85) }, // prato (borda)
+    { pts: ellAt(0, -hy * 0.1, hx * 0.72, hy * 0.6, 14), base: H * 0.68, height: H * 0.8, color: d.color }, // prato (meio)
+    { pts: ellAt(0, -hy * 0.02, hx * 0.42, hy * 0.36, 12), base: H * 0.8, height: H * 0.9, color: shade(d.color, 1.08) }, // fundo do prato
+    { pts: boxPts(0, hy * 0.42, 0.06, hy * 0.42), base: H * 0.72, height: H * 0.8, color: "#5a5a66" }, // braço
+    { pts: ellAt(0, hy * 0.82, hx * 0.14, hy * 0.14, 8), base: H * 0.74, height: H * 0.9, color: "#2b2b35" }, // LNB
+  ];
+}
+
+/** Muro de tijolos com portão: 2 trechos + pilares + portão de grade + fiadas (9 peças). */
+export function muroTijolosPortaoParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const brick = d.color, mortar = shade(d.color, 1.3);
+  const parts = [
+    { pts: boxPts(-hx * 0.68, 0, hx * 0.32, hy), base: 0, height: H, color: brick },
+    { pts: boxPts(hx * 0.68, 0, hx * 0.32, hy), base: 0, height: H, color: brick },
+    { pts: boxPts(-hx * 0.68, 0, hx * 0.32, hy * 1.06), base: H * 0.42, height: H * 0.5, color: mortar }, // fiada
+    { pts: boxPts(hx * 0.68, 0, hx * 0.32, hy * 1.06), base: H * 0.42, height: H * 0.5, color: mortar },
+    { pts: boxPts(-hx * 0.36, 0, hx * 0.07, hy * 1.35), base: 0, height: H * 1.14, color: shade(brick, 0.8) }, // pilar
+    { pts: boxPts(hx * 0.36, 0, hx * 0.07, hy * 1.35), base: 0, height: H * 1.14, color: shade(brick, 0.8) },
+    { pts: boxPts(-hx * 0.36, 0, hx * 0.1, hy * 1.5), base: H * 1.14, height: H * 1.22, color: mortar }, // chapéu do pilar
+    { pts: boxPts(hx * 0.36, 0, hx * 0.1, hy * 1.5), base: H * 1.14, height: H * 1.22, color: mortar },
+  ];
+  // portão: grade fina entre os pilares (3 barras verticais num bloco só + travessa)
+  parts.push(
+    { pts: boxPts(0, 0, hx * 0.3, hy * 0.22), base: H * 0.08, height: H * 0.9, color: "#2b2b35" },
+    { pts: boxPts(0, hy * 0.3, hx * 0.3, hy * 0.1), base: H * 0.46, height: H * 0.56, color: "#55555f" },
+  );
+  return parts;
+}
+
+/** Sacos de lixo: 4 sacos pretos amarrados agrupados (corpo + nó) = 8 peças. */
+export function sacosLixoParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const parts = [];
+  const bag = (cx, cy, r, h, tone) => {
+    parts.push({ pts: ellAt(cx, cy, r, r * 0.9, 10), base: 0, height: h * 0.82, color: shade(d.color, tone) });
+    parts.push({ pts: ellAt(cx, cy, r * 0.34, r * 0.3, 8), base: h * 0.82, height: h, color: shade(d.color, tone * 1.7) }); // nó amarrado
+  };
+  bag(-hx * 0.45, -hy * 0.3, hx * 0.42, H, 1);
+  bag(hx * 0.42, -hy * 0.38, hx * 0.38, H * 0.88, 1.25);
+  bag(hx * 0.1, hy * 0.42, hx * 0.46, H * 0.94, 0.85);
+  bag(-hx * 0.62, hy * 0.48, hx * 0.3, H * 0.7, 1.45);
+  return parts;
+}
+
+/** Barricada de sacos de areia: fileiras desencontradas em pirâmide (10 peças). */
+export function barricadaSacosAreiaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  const parts = [];
+  const row = (y, n, f0, f1, span) => {
+    for (let i = 0; i < n; i++) {
+      const x = n === 1 ? 0 : -span + (2 * span * i) / (n - 1);
+      parts.push({
+        pts: ellAt(x, y, (span / n) * 1.05, hy * 0.52, 10),
+        base: H * f0, height: H * f1, color: shade(d.color, 0.9 + ((i + n) % 3) * 0.12),
+      });
+    }
+  };
+  row(-hy * 0.42, 4, 0, 0.36, hx * 0.78);
+  row(hy * 0.42, 4, 0, 0.36, hx * 0.78);
+  row(0, 3, 0.34, 0.68, hx * 0.58);
+  row(0, 2, 0.66, 1.0, hx * 0.34);
+  return parts.slice(0, 13);
+}
+
+/** Tenda de campanha militar: lona em 2 águas (degraus) + entrada + mastro (8 peças). */
+export function tendaCampanhaParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx * 1.02, hy * 1.02), base: 0, height: 0.08, color: shade(d.color, 0.65) }, // lona do chão
+    { pts: boxPts(0, 0, hx, hy), base: 0.08, height: H * 0.42, color: d.color }, // paredes
+    { pts: boxPts(0, 0, hx * 1.04, hy * 0.78), base: H * 0.42, height: H * 0.68, color: shade(d.color, 1.08) }, // água 1
+    { pts: boxPts(0, 0, hx * 1.04, hy * 0.48), base: H * 0.68, height: H * 0.88, color: shade(d.color, 1.16) }, // água 2
+    { pts: boxPts(0, 0, hx * 1.04, hy * 0.16), base: H * 0.88, height: H, color: shade(d.color, 1.24) }, // cumeeira
+    { pts: boxPts(hx * 0.99, 0, hx * 0.04, hy * 0.34), base: 0.08, height: H * 0.62, color: "#23281c" }, // entrada
+    { pts: boxPts(hx * 0.99, -hy * 0.42, hx * 0.04, hy * 0.1), base: 0.08, height: H * 0.62, color: shade(d.color, 0.8) }, // aba
+    { pts: ellAt(-hx * 0.9, 0, 0.09, 0.09, 8), base: H * 0.8, height: H * 1.18, color: "#3a3a44" }, // mastro/bandeira
+  ];
+}
+
+/** Caixa de munição/suprimentos: caixa verde + tampa + alça + faixa (5 peças). */
+export function caixaMunicaoParts(d) {
+  const H = d.height, hx = d.hx, hy = d.hy;
+  return [
+    { pts: boxPts(0, 0, hx, hy), base: 0, height: H * 0.78, color: d.color },
+    { pts: boxPts(0, 0, hx * 1.04, hy * 1.05), base: H * 0.78, height: H, color: shade(d.color, 0.82) }, // tampa
+    { pts: boxPts(0, 0, hx * 0.42, hy * 0.16), base: H, height: H * 1.22, color: "#2b2b35" }, // alça
+    { pts: boxPts(0, hy * 1.02, hx * 0.7, hy * 0.06), base: H * 0.3, height: H * 0.58, color: "#e8d98a" }, // faixa/rótulo
+    { pts: boxPts(-hx * 0.72, hy * 1.02, hx * 0.1, hy * 0.06), base: H * 0.62, height: H * 0.95, color: "#3a3a44" }, // fecho
+  ];
+}
+
 export function tentParts(d) {
   const H = d.height, hx = d.hx, hy = d.hy;
   const parts = [
