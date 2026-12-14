@@ -403,6 +403,7 @@ export function createPortal({ state, geo, runtime = {}, fog = null, poles = nul
         if (!marker) continue; // sem DOM/MapLibre (Node/testes): o badge não existe, mas o `live` já foi marcado
         b = { marker, el, sig: "" };
         portalBadges.set(portal.id, b);
+        if (runtime.badgeMarkers) runtime.badgeMarkers.set(portal.id, b); // PR 60
       }
       if (b.sig !== sig) {
         b.sig = sig;
@@ -418,6 +419,7 @@ export function createPortal({ state, geo, runtime = {}, fog = null, poles = nul
       if (!live.has(id)) {
         b.marker.remove();
         portalBadges.delete(id);
+        if (runtime.badgeMarkers) runtime.badgeMarkers.delete(id); // PR 60
       }
   }
 

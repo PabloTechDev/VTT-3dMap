@@ -1553,10 +1553,9 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     out.width = Math.max(1, Math.round(cv.width * k));
     out.height = Math.max(1, Math.round(cv.height * k));
     const g = out.getContext("2d");
-    g.drawImage(cv, 0, 0, out.width, out.height);
-    // PR 59: o céu (faixa do horizonte) entra na foto fiel à
-    // tela, depois do mapa e antes dos tokens — mesma ordem da
-    // tela (sky z2 < chuva z3 < tokens; a chuva continua fora).
+    // PR 60: o céu é o FUNDO — entra na foto ANTES do mapa e
+    // dos tokens, mesma ordem da tela (céu z0 < mapa < chuva
+    // z3 < tokens; a chuva continua fora da foto).
     try {
       const host = (typeof map.getContainer === "function" && map.getContainer()) ||
         (doc && typeof doc.getElementById === "function" && doc.getElementById("map"));
@@ -1566,6 +1565,7 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
           !(skyCv.style && skyCv.style.display === "none"))
         g.drawImage(skyCv, 0, 0, out.width, out.height);
     } catch (_) {}
+    g.drawImage(cv, 0, 0, out.width, out.height);
     const cr = cv.getBoundingClientRect();
     if (!cr.width || !cr.height) return out.toDataURL("image/jpeg", quality);
     const sx = out.width / cr.width, sy = out.height / cr.height;
@@ -1654,6 +1654,7 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     };
     const isShown = (el) => {
       if (!el || el.hidden) return false;
+      if (hasClass(el, "behind-camera")) return false; // PR 60
       if (el.style && el.style.display === "none") return false;
       const cs = computed(el);
       if (cs && (cs.display === "none" || cs.visibility === "hidden")) return false;

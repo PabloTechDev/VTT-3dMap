@@ -7,7 +7,13 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 59 — Lote de estruturas + céu/câmera.**
+> **Estado atual: PR 60 — Céu como fundo de verdade.**
+> O céu foi para trás do canvas do mapa (background do estilo
+> transparente): estrutura/árvore/token que cruza o horizonte
+> desenha por cima do céu, sem linha de corte; marcador DOM
+> atrás da câmera some em vez de projetar gigante na frente.
+> Detalhes e roteiro em `docs/PR60.md`. Nada para configurar no
+> Firebase. Antes, PR 59 — Lote de estruturas + céu/câmera.
 > 21 estruturas novas (51 → 72 tipos): interiores de mercadinho/
 > casa (prateleira, balcão, mesa com cadeiras, cama, sofá,
 > geladeira, fogão, estante, caixas, barril), exteriores

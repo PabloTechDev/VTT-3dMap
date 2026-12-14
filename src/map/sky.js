@@ -2,21 +2,29 @@
  * Xandre — src/map/sky.js
  * PR 59 — céu por período (dia/entardecer/noite) + câmera que
  * inclina até o horizonte.
+ * PR 60 — céu como FUNDO de verdade: o canvas vai ATRÁS do
+ * canvas do mapa (z 0, primeiro filho do #map) e a camada
+ * `background` do estilo fica transparente, então estrutura,
+ * árvore e token que cruzam o horizonte desenham POR CIMA do
+ * céu — nada é cortado por uma linha reta (print do Pablo).
+ * O céu pinta a tela inteira: gradiente até a linha do
+ * horizonte e, abaixo dela, a cor do horizonte tingida pelo
+ * chão (é o fundo que aparece onde o mapa não tem chão).
  *
- * Técnica (mesma família da chuva do PR 56): o céu é ATMOSFERA
- * DA TELA, um único <canvas> sobre o mapa e abaixo da chuva e
- * dos tokens — sem camada GeoJSON, sem setData, sem alocação
- * por frame (nuvens/estrelas pré-alocadas). Ele só pinta a
- * FAIXA DO HORIZONTE: a parte da tela que, com o pitch atual,
- * olha acima da linha do horizonte. Com o campo de visão
+ * Técnica (mesma família da chuva do PR 56): um único
+ * <canvas> atrás do mapa — sem camada GeoJSON, sem setData,
+ * sem alocação por frame (nuvens/estrelas pré-alocadas).
+ * Sol/lua/nuvens/estrelas só vivem na FAIXA DO HORIZONTE: a
+ * parte da tela que, com o pitch atual, olha acima da linha
+ * do horizonte (recorte no desenho). Com o campo de visão
  * vertical do MapLibre (~36,87°), o horizonte só entra na tela
  * com pitch > ~71,6° — por isso o pitch máximo subiu de 70°
  * (horizonte nunca visível) para 85° (teto do MapLibre; faixa
  * de céu ≈ 36% da altura). Abaixo disso o canvas fica limpo e
- * o loop parado: custo zero no jogo normal, e o céu NUNCA
- * cobre terreno — não revela área oculta nem vaza névoa/FOV
- * (é tela, não dado do mapa; a faixa pintada é onde o mapa
- * mostraria só o fundo além dos maxBounds).
+ * o loop parado: custo zero no jogo normal (um redesenho por
+ * troca de período/tempo), e o céu NUNCA cobre terreno — ele
+ * está atrás do mapa, então não revela área oculta nem vaza
+ * névoa/FOV (a máscara do mundo e a névoa desenham por cima).
  *
  * Períodos (o mesmo `state.lightPreset` de sempre — quem manda
  * é o mestre, sincroniza pelo broadcast/settings existentes;
@@ -37,8 +45,8 @@
  * rosa sem brigar com ele. Sol/lua/nuvens mantêm a identidade
  * do período.
  *
- * Chuva/tempestade (PR 56) por cima: o canvas da chuva tem
- * z-index maior. Com chuva o sol/lua desbotam (25%) e as
+ * Chuva/tempestade (PR 56) por cima de tudo: o canvas da
+ * chuva tem z-index maior que mapa e céu. Com chuva o sol/lua desbotam (25%) e as
  * nuvens escurecem; na tempestade o sol/lua somem, o céu
  * escurece e as nuvens ficam cinza-chumbo — o véu e os raios
  * continuam sendo do weather.js.
@@ -52,8 +60,8 @@
  * ≤ 90 estrelas (só à noite) por redesenho. Aba oculta: rAF
  * não dispara e o tick retorna cedo. Interior: céu escondido
  * (teto existe). Zoom afastado não muda o custo (é tela).
- * A foto do celular (PR 44) compõe este canvas depois do mapa
- * e antes dos tokens — foto fiel à tela, com céu.
+ * A foto do celular (PR 44) compõe este canvas ANTES do mapa
+ * e dos tokens — mesma ordem da tela, foto com céu atrás.
  */
 
 "use strict";
@@ -207,7 +215,11 @@ export function createSky({ state, runtime, hooks = {} }) {
     canvas = doc.createElement("canvas");
     canvas.className = "sky-canvas";
     canvas.setAttribute?.("aria-hidden", "true");
-    if (typeof host.appendChild === "function") host.appendChild(canvas);
+    // PR 60: primeiro filho do #map = atrás do canvas do
+    // MapLibre (que entra depois) e de qualquer marcador.
+    if (typeof host.insertBefore === "function" && host.firstChild)
+      host.insertBefore(canvas, host.firstChild);
+    else if (typeof host.appendChild === "function") host.appendChild(canvas);
     ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
     return canvas;
   }
@@ -244,7 +256,7 @@ export function createSky({ state, runtime, hooks = {} }) {
     const now = typeof t === "number" ? t : nowFn();
     const { pitch, bearing } = pitchBearing();
     const frac = insideInterior() ? 0 : horizonFraction(pitch);
-    if ((doc && doc.hidden) || frac <= 0) {
+    if ((doc && doc.hidden) || insideInterior()) {
       if (ctx && canvas && !cleared) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         cleared = true;
@@ -299,8 +311,13 @@ export function createSky({ state, runtime, hooks = {} }) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     cleared = false;
+    // PR 60: tela inteira atrás do mapa. Gradiente do topo até
+    // a linha do horizonte; abaixo dela, a cor do horizonte
+    // (tingida pelo chão) segue até o fim — é o fundo onde o
+    // mapa não desenha chão, sem linha de corte sobre objetos:
+    // quem cruza o horizonte é desenhado pelo mapa, por cima.
     const grad = ctx.createLinearGradient
-      ? ctx.createLinearGradient(0, 0, 0, skyH)
+      ? ctx.createLinearGradient(0, 0, 0, Math.max(1, skyH))
       : null;
     if (grad && typeof grad.addColorStop === "function") {
       grad.addColorStop(0, mixRgb(shown.top, shown.top, 0));
@@ -309,10 +326,21 @@ export function createSky({ state, runtime, hooks = {} }) {
     } else {
       ctx.fillStyle = mixRgb(shown.horizon, shown.horizon, 0);
     }
-    ctx.fillRect(0, 0, w, skyH);
+    ctx.fillRect(0, 0, w, Math.max(1, skyH));
+    ctx.fillStyle = mixRgb(shown.horizon, shown.horizon, 0);
+    if (skyH < h) ctx.fillRect(0, skyH, w, h - skyH);
     if (shown.darken > 0.01) {
       ctx.fillStyle = `rgba(10,14,26,${shown.darken.toFixed(3)})`;
-      ctx.fillRect(0, 0, w, skyH);
+      ctx.fillRect(0, 0, w, Math.max(1, skyH));
+    }
+    // Astros/nuvens/estrelas vivem só acima do horizonte.
+    if (skyH <= 0) return true;
+    if (typeof ctx.save === "function" && typeof ctx.beginPath === "function" &&
+        typeof ctx.rect === "function" && typeof ctx.clip === "function") {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, w, skyH);
+      ctx.clip();
     }
 
     // Estrelas discretas (só noite/entardecer tardio).
@@ -382,13 +410,17 @@ export function createSky({ state, runtime, hooks = {} }) {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    if (typeof ctx.restore === "function") ctx.restore();
     return true;
   }
 
   function frame(t) {
     if (!running) return;
     const visible = tickSky(typeof t === "number" ? t : nowFn());
-    if (!visible) {
+    const { pitch } = pitchBearing();
+    // Sem horizonte e sem transição, um desenho basta (fundo
+    // atrás do mapa): loop parado, custo zero no jogo normal.
+    if (!visible || (horizonFraction(pitch) <= 0 && !transitionFrom)) {
       running = false;
       return;
     }
@@ -402,8 +434,10 @@ export function createSky({ state, runtime, hooks = {} }) {
    * sync), pelo applyWeather e pelo move do mapa (pitch/giro).
    */
   function applySky() {
-    const { pitch } = pitchBearing();
-    const visible = !insideInterior() && horizonFraction(pitch) > 0;
+    // PR 60: o céu é o fundo — existe mesmo sem horizonte na
+    // tela (aparece onde o mapa não tem chão). Só o interior
+    // esconde (teto existe).
+    const visible = !insideInterior();
     const c = ensureCanvas();
     if (c && c.style) c.style.display = visible ? "" : "none";
     if (!visible) {
@@ -411,8 +445,7 @@ export function createSky({ state, runtime, hooks = {} }) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         cleared = true;
       }
-      // Sem horizonte, a transição não precisa animar: ao
-      // inclinar de novo o céu já nasce no período vigente.
+      // Interior: ao sair, o céu já nasce no período vigente.
       shown = null;
       targetKey = "";
       transitionFrom = null;

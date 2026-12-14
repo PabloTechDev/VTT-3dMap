@@ -107,6 +107,9 @@ export function createRuntime(region) {
     poleLit: new Uint8Array(total), // células iluminadas por postes (temporário)
     tokenMarkers: new Map(),
     pinMarkers: new Map(),
+    // PR 60: fichinhas (veículo/portal) registradas para a
+    // varredura "atrás da câmera" do tokens.js esconder junto.
+    badgeMarkers: new Map(),
     lastMarkerClickTime: 0,
     confirmCallback: null,
     tokenDraft: null, // { id|null, image }
