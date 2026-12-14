@@ -237,9 +237,9 @@ export function createDrawings({ state, geo, runtime = {}, poleRuntime = new Map
         cx,
         cy,
         n,
-        amp: sw === 1 ? 0.9 : sw === 3 ? 0.6 : sw === 4 ? 0.3 : sw === 5 ? 0.45 : 1.8, // 5 = galho (PR 54)
-        // PR 54: árvore declara a fase do centro dela (galhos e
-        // copa coerentes); palmeira/mato seguem a do anel.
+        amp: sw === 1 ? 0.9 : sw === 3 ? 0.6 : sw === 4 ? 0.3 : 1.8, // 2 = copa alta
+        // PR 54/57: árvore declara a fase do centro dela (copas
+        // coerentes); palmeira/mato seguem a do anel.
         phase: Number.isFinite(f.properties.phase)
           ? f.properties.phase
           : Math.abs(cx * 1e5 * 0.37 + cy * 1e5 * 0.71) % (Math.PI * 2),
