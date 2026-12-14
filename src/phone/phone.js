@@ -121,6 +121,21 @@
  * app mostra saldo R$ 0 e pede sala online (sem fingir
  * transferência local).
  *
+ * PR 65 — papel de parede próprio + adicionar pessoa ao grupo:
+ * em Ajustes, além de preto/grafite/branco, o jogador importa
+ * uma foto do aparelho real (mesmo seletor da galeria), vê a
+ * prévia e só então aplica; a imagem reduzida vive em
+ * `settings.wallpaperImage` do PRÓPRIO celular (phoneData dele
+ * online, localStorage local) — o mestre não a vê e nenhum
+ * outro dado do celular é tocado. No LilZap, qualquer membro
+ * adiciona um contato aceito da própria agenda a um grupo
+ * existente: como o gid codifica os membros, nasce um gid novo
+ * e os metadados carregam `prevGids`/`replaces` para quem já
+ * estava ver o histórico inteiro mesclado, enquanto quem entra
+ * não recebe os gids antigos (não vê conversa anterior à
+ * entrada). NPC continua fora de grupo (PR 37). Ver
+ * `docs/PR65.md` e o cabeçalho de `src/online/cloud.js`.
+ *
  * PR 44 — câmera fiel à tela: `captureScene` compõe o canvas do
  * mapa com os elementos HTML da cena nos retângulos reais da
  * tela (recorte em pé do PR 43 sem clip circular, sombra, base,
@@ -209,6 +224,21 @@ export const PHONE_WALLPAPERS = [
   { id: "grafite", name: "Grafite" },
   { id: "branco", name: "Branco" },
 ];
+/** PR 65 — papel de parede com foto do próprio aparelho. */
+export const PHONE_WALLPAPER_CUSTOM = "proprio";
+/**
+ * Teto da foto de papel de parede guardada (dataURL), no mesmo
+ * espírito do teto de 350 mil caracteres do token-imagem
+ * (PR 43): cabe no `phoneData` online e no localStorage local
+ * sem estourar junto da galeria. A importação reduz em degraus
+ * de maior lado até caber (ver `phoneImportWallpaper`).
+ */
+export const PHONE_WALLPAPER_IMG_MAX = 350000;
+export const PHONE_WALLPAPER_SIDES = [720, 600, 480, 384];
+const wallpaperImgOk = (img) =>
+  typeof img === "string" &&
+  img.length <= PHONE_WALLPAPER_IMG_MAX &&
+  /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img);
 
 /** Piso do brilho da tela: abaixo disso o celular fica ilegível. */
 export const PHONE_MIN_BRIGHTNESS = 0.4;
@@ -225,17 +255,31 @@ export const FEED_LOCAL_MAX = 300;
 const feedImgOk = (img) => typeof img === "string" && img.startsWith("data:image/") && img.length <= FEED_IMG_MAX;
 const feedTimeOk = (t) => typeof t === "number" && Number.isFinite(t) && t > 0;
 
-/** Ajustes saneados: brilho com piso, papel de parede conhecido. */
+/**
+ * Ajustes saneados: brilho com piso, papel de parede conhecido.
+ * PR 65: `wallpaper: "proprio"` só vale com `wallpaperImage`
+ * bem-formada e dentro do teto; imagem inválida/grande demais
+ * sai (e o papel volta ao preto) sem tocar no resto dos
+ * ajustes. Sem foto própria, o campo nem aparece — save antigo
+ * continua idêntico.
+ */
 export function sanitizePhoneSettings(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   const b = Number(r.brightness);
   // Chaves desconhecidas são preservadas: outro ajuste futuro
-  // não pode ser apagado pelo saneamento destes dois.
-  return {
+  // não pode ser apagado pelo saneamento destes.
+  const out = {
     ...r,
     brightness: Number.isFinite(b) ? Math.min(1, Math.max(PHONE_MIN_BRIGHTNESS, b)) : 1,
     wallpaper: PHONE_WALLPAPERS.some((w) => w.id === r.wallpaper) ? r.wallpaper : "preto",
   };
+  if (wallpaperImgOk(r.wallpaperImage)) {
+    out.wallpaperImage = r.wallpaperImage;
+    if (r.wallpaper === PHONE_WALLPAPER_CUSTOM) out.wallpaper = PHONE_WALLPAPER_CUSTOM;
+  } else {
+    delete out.wallpaperImage;
+  }
+  return out;
 }
 
 /**
@@ -507,6 +551,14 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     const c = getCloud();
     if (c && typeof c.sendGroupChat === "function") c.sendGroupChat(gid, text);
   };
+  // PR 65 — adicionar pessoa a grupo existente: o cloud monta
+  // o gid novo, escreve os convites e devolve os metadados
+  // (com `prevGids`/`replaces`) para este celular trocar a
+  // entrada antiga pela nova sem perder o histórico.
+  const cloudAddToGroup = async (gid, member) => {
+    const c = getCloud();
+    return c && typeof c.addToGroup === "function" ? c.addToGroup(gid, member) : null;
+  };
   const cloudCallStart = (uid, name) => {
     const c = getCloud();
     if (c && typeof c.callStart === "function") c.callStart(uid, name);
@@ -613,6 +665,9 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     // rerender não perder a seleção.
     groupChats: {},
     groupDraft: { name: "", selected: {} },
+    // PR 65: prévia do papel de parede importado (sessão apenas;
+    // só entra em `phone.data.settings` ao confirmar em Ajustes).
+    wallpaperPreview: null,
     requests: {},
     reqNames: {},
     // PR 45: rascunho/estado da tela do banco (sessão apenas;
@@ -739,13 +794,25 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       const members = (Array.isArray(g.members) ? g.members : [])
         .filter((m) => m && typeof m === "object" && typeof m.uid === "string" && m.uid && !seen.has(m.uid) && seen.add(m.uid))
         .map((m) => ({ ...m, uid: m.uid, number: typeof m.number === "string" ? m.number : "" }));
-      out[gid] = {
+      const meta = {
         ...g,
         name: typeof g.name === "string" && g.name.trim() ? g.name.slice(0, 60) : "Grupo",
         members,
         createdBy: typeof g.createdBy === "string" ? g.createdBy : "",
         t: Number.isFinite(Number(g.t)) ? Number(g.t) : 0,
       };
+      // PR 65: cadeia de gids anteriores (histórico de quem já
+      // era membro) saneada; lixo sai, grupo antigo sem os
+      // campos continua idêntico.
+      const prev = [...new Set(Array.isArray(g.prevGids) ? g.prevGids : [])]
+        .filter((x) => typeof x === "string" && /^g_[^\s]+$/.test(x) && x !== gid)
+        .slice(-20);
+      if (prev.length) meta.prevGids = prev;
+      else delete meta.prevGids;
+      if (typeof g.replaces === "string" && /^g_[^\s]+$/.test(g.replaces) && g.replaces !== gid)
+        meta.replaces = g.replaces;
+      else delete meta.replaces;
+      out[gid] = meta;
     }
     return out;
   }
@@ -816,6 +883,17 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     phone.data.settings = settings;
     scr.style.filter = `brightness(${settings.brightness})`;
     scr.dataset.wallpaper = settings.wallpaper;
+    // PR 65: a foto própria vai numa variável CSS; a regra da
+    // home (`[data-wallpaper="proprio"][data-view="home"]`) é
+    // quem a mostra — nas outras telas (câmera inclusa) nada
+    // muda. Sem foto, `none` limpa qualquer resíduo.
+    if (scr.style && typeof scr.style.setProperty === "function")
+      scr.style.setProperty(
+        "--ph-wall-img",
+        settings.wallpaper === PHONE_WALLPAPER_CUSTOM && settings.wallpaperImage
+          ? `url("${settings.wallpaperImage}")`
+          : "none",
+      );
   }
   function phoneSetBrightness(value) {
     const settings = sanitizePhoneSettings({ ...phone.data.settings, brightness: Number(value) });
@@ -824,12 +902,51 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     return settings.brightness;
   }
   function phoneSetWallpaper(id) {
+    // PR 65: "proprio" sem foto guardada não troca nada (o
+    // saneamento também barraria, voltando ao preto e
+    // apagando a escolha de cor atual sem o jogador pedir).
+    const current = sanitizePhoneSettings(phone.data.settings);
+    if (id === PHONE_WALLPAPER_CUSTOM && !current.wallpaperImage) return current.wallpaper;
     const settings = sanitizePhoneSettings({ ...phone.data.settings, wallpaper: id });
     phone.data.settings = settings;
     phoneApplySettings();
     phoneSave();
     if (phone.open) phoneRender();
     return settings.wallpaper;
+  }
+  /** PR 65 — confirma a prévia importada como papel de parede. */
+  function phoneApplyWallpaperPreview() {
+    if (!wallpaperImgOk(phone.wallpaperPreview)) return false;
+    phone.data.settings = sanitizePhoneSettings({
+      ...phone.data.settings,
+      wallpaper: PHONE_WALLPAPER_CUSTOM,
+      wallpaperImage: phone.wallpaperPreview,
+    });
+    phone.wallpaperPreview = null;
+    phoneApplySettings();
+    phoneSave();
+    if (phone.open) phoneRender();
+    return true;
+  }
+  /** PR 65 — descarta a prévia; o papel atual não muda. */
+  function phoneCancelWallpaperPreview() {
+    phone.wallpaperPreview = null;
+    if (phone.open) phoneRender();
+  }
+  /**
+   * PR 65 — remove a foto própria guardada. Se ela era o papel
+   * atual, volta ao preto; cores e o resto dos ajustes ficam.
+   */
+  function phoneRemoveWallpaperImage() {
+    const settings = { ...sanitizePhoneSettings(phone.data.settings) };
+    delete settings.wallpaperImage;
+    if (settings.wallpaper === PHONE_WALLPAPER_CUSTOM) settings.wallpaper = "preto";
+    phone.data.settings = sanitizePhoneSettings(settings);
+    phone.wallpaperPreview = null;
+    phoneApplySettings();
+    phoneSave();
+    if (phone.open) phoneRender();
+    return phone.data.settings.wallpaper;
   }
 
   function phoneToggle() {
@@ -981,9 +1098,28 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     const number = member && typeof member.number === "string" ? member.number : "";
     return { label: number ? fmtNumber(number) : "Participante", known: false, number };
   }
+  /**
+   * PR 65 — mensagens visíveis do grupo: as do gid atual mais
+   * as dos gids anteriores (`prevGids`) dos quais eu já era
+   * membro, mescladas por tempo. Quem acabou de entrar não tem
+   * `prevGids`, então não vê conversa anterior à entrada; quem
+   * já estava não perde nada quando o gid muda ao adicionar
+   * alguém. Nada é copiado/apagado no Firebase: cada gid
+   * continua com as suas mensagens.
+   */
+  function groupMessages(gid) {
+    const meta = groupMeta(gid);
+    const gids = [...((meta && meta.prevGids) || []), gid];
+    const out = [];
+    for (const g of gids) for (const m of phone.groupChats[g] || []) out.push(m);
+    return out
+      .map((m, i) => [m, i])
+      .sort((a, b) => ((a[0].t || 0) - (b[0].t || 0)) || a[1] - b[1])
+      .map(([m]) => m);
+  }
   function lastGroupMsg(gid) {
-    const a = phone.groupChats[gid];
-    return a && a.length ? a[a.length - 1] : null;
+    const a = groupMessages(gid);
+    return a.length ? a[a.length - 1] : null;
   }
   function groupListHTML() {
     const groups = Object.entries(phone.data.groups || {})
@@ -1022,18 +1158,19 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         }</div>
         <p class="ph-empty" id="ph-group-err"></p>
         <button type="submit" class="ph-btn">Criar grupo</button>
-        <p class="ph-empty">Quem entra é definido na criação do grupo.</p>
+        <p class="ph-empty">Depois dá para adicionar mais pessoas no grupo.</p>
       </form></div>`;
   }
   function renderGroupChat(v) {
     const gid = phone.arg;
     const meta = groupMeta(gid);
     if (!meta) return phoneGo("zap");
-    const msgs = phone.groupChats[gid] || [];
+    const msgs = groupMessages(gid);
     const keep = getEl("ph-msg-input") ? getEl("ph-msg-input").value : "";
     const membersLabel = (meta.members || []).map((m) => phoneGroupSender(gid, m.uid).label).join(", ");
     v.innerHTML = `<div class="ph-page ph-chat"><h4>${escapeHTML(meta.name)}</h4>
       <p class="ph-group-members">${escapeHTML(membersLabel)}</p>
+      <button type="button" class="ph-btn ph-group-add-btn" data-act="add-to-group">+ Adicionar pessoa</button>
       <div class="ph-msgs" id="ph-msgs">${msgs
         .map((m) => {
           const mine = m.from === cloudUid();
@@ -1052,6 +1189,34 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     getEl("ph-msg-input").value = keep;
     const box = getEl("ph-msgs");
     box.scrollTop = box.scrollHeight;
+  }
+
+  /**
+   * PR 65 — tela "Adicionar pessoa": só contatos aceitos da
+   * MINHA agenda, com conta (uid), fora do grupo e que não
+   * sejam NPC do mestre (PR 37). Tocar adiciona na hora.
+   */
+  function renderGroupAdd(v) {
+    const gid = phone.arg;
+    const meta = groupMeta(gid);
+    if (!meta) return phoneGo("zap");
+    const memberUids = new Set((meta.members || []).map((m) => m.uid));
+    const eligible = Object.entries(phone.data.contacts || {}).filter(
+      ([, c]) => c && c.uid && contactStatus(c) === "accepted" && !isNpcUid(c.uid) && !memberUids.has(c.uid),
+    );
+    v.innerHTML = `<div class="ph-page"><h4>Adicionar pessoa</h4>
+      <p class="ph-empty ph-group-hint">Quem você adicionar entra em “${escapeHTML(meta.name)}” a partir de agora, sem ver as mensagens anteriores.</p>
+      <div class="ph-group-picks">${
+        eligible.length
+          ? eligible
+              .map(
+                ([n, c]) => `<button type="button" class="ph-group-add-row" data-act="add-person" data-uid="${escapeHTML(c.uid)}" data-number="${escapeHTML(n)}"><span class="ph-av">${escapeHTML(initials(c.name))}</span><span class="ph-cinfo"><b>${escapeHTML(c.name)}</b><small>${escapeHTML(fmtNumber(n))}</small></span></button>`,
+              )
+              .join("")
+          : '<p class="ph-empty">Nenhum contato aceito fora do grupo. Adicione a pessoa aos seus contatos primeiro.</p>'
+      }</div>
+      <p class="ph-empty" id="ph-group-add-err"></p>
+    </div>`;
   }
 
   // ---------- PR 36: InstaGrão / Ajustes (telas) ----------
@@ -1127,11 +1292,26 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
   function renderSettings(v) {
     const settings = sanitizePhoneSettings(phone.data.settings);
     const pct = Math.round(settings.brightness * 100);
+    // PR 65: foto própria (guardada ou em prévia) ao lado das
+    // cores. A prévia NÃO aplica nada até confirmar.
+    const preview = wallpaperImgOk(phone.wallpaperPreview) ? phone.wallpaperPreview : null;
+    const customOpt = settings.wallpaperImage
+      ? `<button type="button" class="ph-wall-opt${settings.wallpaper === PHONE_WALLPAPER_CUSTOM ? " is-sel" : ""}" data-act="set-wallpaper" data-wallpaper="${PHONE_WALLPAPER_CUSTOM}" aria-pressed="${settings.wallpaper === PHONE_WALLPAPER_CUSTOM ? "true" : "false"}"><span class="ph-wall-swatch is-proprio"><img src="${settings.wallpaperImage}" alt="" /></span>Minha foto</button>`
+      : "";
+    const wallExtra = preview
+      ? `<div class="ph-wall-preview"><img src="${preview}" alt="Prévia do papel de parede" />
+          <div class="ph-row"><button type="button" class="ph-btn" data-act="wallpaper-cancel">Cancelar</button><button type="button" class="ph-btn ok" data-act="wallpaper-apply">Usar esta foto</button></div>
+        </div>`
+      : `<label class="ph-btn ph-import ph-wall-import">${settings.wallpaperImage ? "Trocar foto própria" : "Usar foto do meu aparelho"}<input id="ph-wallpaper-file" class="ph-import-input" type="file" accept="image/*" /></label>
+        ${settings.wallpaperImage ? '<button type="button" class="ph-btn danger ph-wall-remove" data-act="wallpaper-remove">Remover foto própria</button>' : ""}
+        <p class="ph-empty">A foto fica só no seu celular — ninguém mais vê.</p>`;
     v.innerHTML = `<div class="ph-page"><h4>Ajustes</h4>
       <p class="ph-set-label">Brilho da tela <span id="ph-brightness-val">${pct}%</span></p>
       <input id="ph-brightness" class="ph-slider" type="range" min="${Math.round(PHONE_MIN_BRIGHTNESS * 100)}" max="100" step="1" value="${pct}" aria-label="Brilho da tela" />
       <p class="ph-set-label">Papel de parede</p>
-      <div class="ph-wall-opts">${PHONE_WALLPAPERS.map((w) => `<button type="button" class="ph-wall-opt${settings.wallpaper === w.id ? " is-sel" : ""}" data-act="set-wallpaper" data-wallpaper="${w.id}" aria-pressed="${settings.wallpaper === w.id ? "true" : "false"}"><span class="ph-wall-swatch is-${w.id}"></span>${w.name}</button>`).join("")}</div>
+      <div class="ph-wall-opts">${PHONE_WALLPAPERS.map((w) => `<button type="button" class="ph-wall-opt${settings.wallpaper === w.id ? " is-sel" : ""}" data-act="set-wallpaper" data-wallpaper="${w.id}" aria-pressed="${settings.wallpaper === w.id ? "true" : "false"}"><span class="ph-wall-swatch is-${w.id}"></span>${w.name}</button>`).join("")}${customOpt}</div>
+      ${wallExtra}
+      <p class="ph-empty" id="ph-wall-err"></p>
       <p class="ph-set-label">Meu número</p>
       <p class="ph-set-value">${escapeHTML(fmtNumber(phoneNumber()) || "—")}</p>
       <p class="ph-set-label">Aparelho</p>
@@ -1457,6 +1637,8 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
       renderNewGroup(v);
     } else if (phone.view === "groupchat") {
       renderGroupChat(v);
+    } else if (phone.view === "groupadd") {
+      renderGroupAdd(v);
     } else if (phone.view === "call") {
       if (!call) return phoneGo("home");
       const secs = call.startedAt ? Math.floor((Date.now() - call.startedAt) / 1000) : 0;
@@ -2039,22 +2221,28 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
    * (online 6 / local 12, a mais antiga sai). Fotos da câmera e
    * importadas convivem na mesma lista; apagar continua igual.
    */
+  /** Lê um arquivo de imagem do aparelho (galeria e papel de parede). */
+  async function readImageFile(file) {
+    if (file.type && !String(file.type).startsWith("image/"))
+      throw new Error("Esse arquivo não é uma imagem.");
+    if (file.size && file.size > 20 * 1024 * 1024)
+      throw new Error("Essa imagem é grande demais (máx. 20 MB).");
+    const Reader = fileReaderCtor();
+    if (!Reader) throw new Error("Este navegador não conseguiu ler o arquivo.");
+    const raw = await new Promise((resolve, reject) => {
+      const reader = new Reader();
+      reader.onerror = () => reject(new Error("Falha ao ler o arquivo da foto."));
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.readAsDataURL(file);
+    });
+    if (!raw.startsWith("data:image/")) throw new Error("Esse arquivo não é uma imagem.");
+    return raw;
+  }
+
   async function phoneImportPhoto(file) {
     if (!file) return false;
     try {
-      if (file.type && !String(file.type).startsWith("image/"))
-        throw new Error("Esse arquivo não é uma imagem.");
-      if (file.size && file.size > 20 * 1024 * 1024)
-        throw new Error("Essa imagem é grande demais (máx. 20 MB).");
-      const Reader = fileReaderCtor();
-      if (!Reader) throw new Error("Este navegador não conseguiu ler o arquivo.");
-      const raw = await new Promise((resolve, reject) => {
-        const reader = new Reader();
-        reader.onerror = () => reject(new Error("Falha ao ler o arquivo da foto."));
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.readAsDataURL(file);
-      });
-      if (!raw.startsWith("data:image/")) throw new Error("Esse arquivo não é uma imagem.");
+      const raw = await readImageFile(file);
       const data = isOnline()
         ? await compressImageDataURL(raw, 520, 0.6)
         : await compressImageDataURL(raw, 960, 0.78);
@@ -2067,6 +2255,39 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     } catch (err) {
       warn("Não foi possível importar a foto:", err);
       notify(err && err.message ? err.message : "Não foi possível importar a foto.", "warn");
+      return false;
+    }
+  }
+
+  /**
+   * PR 65 — importa uma foto do aparelho real como papel de
+   * parede: reduz em degraus (720 → 384px, JPEG) até caber no
+   * teto guardado e deixa em PRÉVIA (`phone.wallpaperPreview`,
+   * só sessão) para confirmar em Ajustes. Não toca na galeria
+   * nem em nenhum outro dado do celular; erro mostra o motivo
+   * real e o papel atual fica como está.
+   */
+  async function phoneImportWallpaper(file) {
+    if (!file) return false;
+    try {
+      const raw = await readImageFile(file);
+      let data = "";
+      for (const side of PHONE_WALLPAPER_SIDES) {
+        data = await compressImageDataURL(raw, side, side >= 720 ? 0.72 : 0.68);
+        if (wallpaperImgOk(data)) break;
+        data = "";
+      }
+      if (!data)
+        throw new Error("Essa foto ficou grande demais mesmo reduzida. Tente outra imagem.");
+      phone.wallpaperPreview = data;
+      if (phone.open) phoneRender();
+      return true;
+    } catch (err) {
+      warn("Não foi possível importar o papel de parede:", err);
+      const msg = err && err.message ? err.message : "Não foi possível importar a foto.";
+      const errEl = getEl("ph-wall-err");
+      if (errEl) errEl.textContent = msg;
+      notify(msg, "warn");
       return false;
     }
   }
@@ -2238,6 +2459,51 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     } catch (e) {
       warn(e);
       return fail("Falha ao criar o grupo. Tente de novo.");
+    }
+  }
+  /**
+   * PR 65 — adiciona uma pessoa a um grupo existente. Qualquer
+   * membro pode adicionar (não só quem criou: numa mesa, quem
+   * está online resolve), mas só contato ACEITO da minha
+   * agenda, com conta, que ainda não esteja no grupo — NPC do
+   * mestre continua fora (PR 37) e número sem conta não entra.
+   * O cloud monta o gid novo e os convites; aqui a entrada
+   * antiga é trocada pela nova (o histórico antigo continua
+   * visível para mim via `prevGids`, sem apagar mensagem
+   * nenhuma) e a tela abre já no grupo novo.
+   */
+  async function phoneAddToGroup(gid, member) {
+    const err = getEl("ph-group-add-err");
+    const fail = (msg) => {
+      if (err) err.textContent = msg;
+      notify(msg, "warn");
+      return null;
+    };
+    const meta = groupMeta(gid);
+    if (!meta) return fail("Esse grupo não existe mais neste celular.");
+    if (!isOnline()) return fail("Grupos só funcionam online.");
+    const uid = member && typeof member.uid === "string" ? member.uid : "";
+    if (!uid || uid === cloudUid()) return fail("Escolha um contato da sua agenda.");
+    if (isNpcUid(uid)) return fail("NPC do mestre não entra em grupo.");
+    if ((meta.members || []).some((m) => m && m.uid === uid))
+      return fail("Essa pessoa já está no grupo.");
+    const entry = contactByUid(uid);
+    if (!entry || contactStatus(entry[1]) !== "accepted")
+      return fail("Essa pessoa precisa ser um contato aceito da sua agenda.");
+    try {
+      const updated = await cloudAddToGroup(gid, { uid, number: entry[0] });
+      if (!updated || !updated.gid) return fail("Não foi possível adicionar. Tente de novo.");
+      const { gid: newGid, ...newMeta } = updated;
+      if (!phone.data.groups || typeof phone.data.groups !== "object") phone.data.groups = {};
+      delete phone.data.groups[gid];
+      phone.data.groups[newGid] = newMeta;
+      phoneSave();
+      cloudListenGroup(newGid);
+      phoneGo("groupchat", newGid);
+      return newGid;
+    } catch (e) {
+      warn(e);
+      return fail("Falha ao adicionar. Tente de novo.");
     }
   }
   // Parte do estado do celular de `phoneAcceptRequest` /
@@ -2504,6 +2770,7 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         phoneGo("groupchat", phone.arg.returnGroup);
       else if (phone.view === "insta-new") phoneGo("insta");
       else if (phone.view === "about") phoneGo("set");
+      else if (phone.view === "groupadd") phoneGo("groupchat", phone.arg);
       else if (phone.view === "chat" || phone.view === "addcontact" || phone.view === "groupchat" || phone.view === "newgroup") phoneGo("zap");
       else phoneGo("home");
     });
@@ -2545,6 +2812,13 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         phone.groupDraft = { name: "", selected: {} };
         phoneGo("newgroup");
       } else if (a === "open-group") phoneGo("groupchat", act.dataset.group);
+      // PR 65 — adicionar pessoa ao grupo / papel de parede próprio.
+      else if (a === "add-to-group") phoneGo("groupadd", phone.arg);
+      else if (a === "add-person")
+        phoneAddToGroup(phone.arg, { uid: act.dataset.uid, number: act.dataset.number });
+      else if (a === "wallpaper-apply") phoneApplyWallpaperPreview();
+      else if (a === "wallpaper-cancel") phoneCancelWallpaperPreview();
+      else if (a === "wallpaper-remove") phoneRemoveWallpaperImage();
       else if (a === "save-unknown")
         phoneGo("addcontact", { number: act.dataset.number || "", returnGroup: phone.view === "groupchat" ? phone.arg : null });
       // PR 36 — InstaGrão / galeria / ajustes
@@ -2648,6 +2922,11 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
         const file = e.target.files && e.target.files[0];
         e.target.value = ""; // permite importar o mesmo arquivo de novo
         if (file) phoneImportPhoto(file);
+      } else if (e.target.id === "ph-wallpaper-file") {
+        // PR 65: foto própria do papel de parede (prévia antes).
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (file) phoneImportWallpaper(file);
       } else if (e.target.id === "ph-brightness") {
         phoneSetBrightness(Number(e.target.value) / 100);
         phoneSave();
@@ -2700,6 +2979,9 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     phoneAddContact,
     // PR 36 — grupos do LilZap.
     phoneCreateGroup,
+    // PR 65 — adicionar pessoa ao grupo + histórico mesclado.
+    phoneAddToGroup,
+    groupMessages,
     phoneGroupSender,
     lastGroupMsg,
     phoneAcceptRequest,
@@ -2716,6 +2998,11 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     phoneApplySettings,
     phoneSetBrightness,
     phoneSetWallpaper,
+    // PR 65 — papel de parede com foto do próprio aparelho.
+    phoneImportWallpaper,
+    phoneApplyWallpaperPreview,
+    phoneCancelWallpaperPreview,
+    phoneRemoveWallpaperImage,
     ringStart,
     ringStop,
     ringUnlock,

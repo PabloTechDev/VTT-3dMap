@@ -7,8 +7,18 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 64 — Faróis em gradiente, giro
-> vertical e neve.** O feixe dos faróis vira cone de gradiente
+> **Estado atual: PR 65 — Papel de parede próprio no
+> celular e adicionar pessoa ao grupo do LilZap.** Em Ajustes,
+> além de preto/grafite/branco, o jogador usa uma foto do
+> aparelho real como fundo da tela inicial (prévia antes de
+> aplicar, reduzida com teto seguro, só ele vê a dele, voltar
+> às cores e remover a foto continuam possíveis); e qualquer
+> membro adiciona um contato aceito da própria agenda a um
+> grupo existente — quem já estava mantém o histórico inteiro
+> mesclado, quem entra não vê conversa anterior, NPC continua
+> fora. Detalhes, regras e limites honestos em
+> `docs/PR65.md`. Nada para configurar no Firebase. Antes,
+> PR 64 — Faróis em gradiente, giro vertical e neve.** O feixe dos faróis vira cone de gradiente
 > suave igual à poça dos postes (sem os 2 cones/faixas,
 > fundindo com postes e outros faróis); estruturas e veículos
 > tombam para frente/lado (pitch/roll ±180°, alças ⤴/⤵ no
