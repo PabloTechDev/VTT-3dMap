@@ -77,6 +77,7 @@ import { getObject as getObjectFromState } from "./objects.js";
 import { isVehicle } from "./specs.js";
 import { createHistory } from "../core/history.js";
 import { assignTokenOwner } from "./player-move.js";
+import { cameraFromMap, isBehindCamera } from "../map/camera-visibility.js";
 import {
   TOKEN_IMAGE_LIMITS,
   alphaBBox,
@@ -598,6 +599,41 @@ export function createTokens({
         entry.el.style.zIndex = String(z);
       }
     });
+    updateBehindCamera(m);
+  }
+
+  /**
+   * PR 60 — marcador DOM atrás do plano da câmera SOME.
+   * Token/pin/fichinha atrás da câmera projetava espelhado e
+   * gigante na frente ao aproximar do chão e olhar para cima
+   * (print do Pablo: o "D" enorme cortado pelo céu). Aqui, no
+   * mesmo caminho do `move` que ordena a profundidade, cada
+   * marcador ganha/perde a classe `behind-camera`
+   * (display:none + sem clique) conforme a profundidade no
+   * eixo da câmera, com histerese para não piscar na borda.
+   * Nome/sombra/base vivem dentro do elemento do token, então
+   * somem junto. Só escreve no DOM quando o estado muda.
+   */
+  function updateBehindCamera(m) {
+    const cam = cameraFromMap(m || map());
+    if (!cam) return;
+    const apply = (entry, lngLat) => {
+      if (!entry || !entry.el || !entry.el.classList) return;
+      const behind = isBehindCamera(lngLat, cam, !!entry.behindCamera);
+      if (entry.behindCamera !== behind) {
+        entry.behindCamera = behind;
+        entry.el.classList.toggle("behind-camera", behind);
+      }
+    };
+    for (const token of state.tokens)
+      apply((runtime.tokenMarkers || new Map()).get(token.id), tokenPos(token));
+    for (const pin of state.pins)
+      apply((runtime.pinMarkers || new Map()).get(pin.id), pin.coords);
+    for (const entry of (runtime.badgeMarkers || new Map()).values()) {
+      const ll = entry.marker && typeof entry.marker.getLngLat === "function"
+        ? entry.marker.getLngLat() : null;
+      if (ll) apply(entry, [ll.lng, ll.lat]);
+    }
   }
 
   function updateTokenVisibility() {

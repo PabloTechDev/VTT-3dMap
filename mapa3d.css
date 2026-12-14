@@ -206,15 +206,27 @@ button {
 }
 /* PR 56 — chuva/tempestade: canvas de atmosfera sobre o mapa,
    abaixo dos tokens (z de profundidade) e sem interceptar clique. */
-/* PR 59 — céu: canvas de atmosfera na faixa do horizonte,
-   abaixo da chuva (z 3) e dos tokens, sem interceptar clique. */
+/* PR 60 — céu como FUNDO de verdade: atrás do canvas do mapa
+   (z 0; o canvas do MapLibre entra em z 1), então estrutura,
+   árvore e token que cruzam o horizonte desenham por cima do
+   céu, sem linha de corte. Chuva (z 3) e tokens seguem acima.
+   Sem interceptar clique. */
 .sky-canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 2;
+  z-index: 0;
   pointer-events: none;
+}
+#map .maplibregl-canvas {
+  z-index: 1;
+}
+/* PR 60 — marcador atrás do plano da câmera some (não projeta
+   espelhado/gigante na frente) e não recebe clique. */
+.behind-camera {
+  display: none !important;
+  pointer-events: none !important;
 }
 .weather-canvas {
   position: absolute;

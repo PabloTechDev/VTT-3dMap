@@ -255,7 +255,7 @@ test("fiação real: céu desenha no horizonte, transição suave, interior/ocul
   assert.equal(typeof app.hooks.applySky, "function", "hook ligado no main.js");
   assert.ok(app.sky, "sky no app montado");
   app.runtime.map.pitch = 55;
-  assert.equal(app.sky.applySky(), false, "sem horizonte, sem céu (custo zero)");
+  assert.equal(app.sky.applySky(), true, "PR 60: céu é fundo mesmo sem horizonte (loop parado)");
   app.runtime.map.pitch = 82;
   app.runtime.map.bearing = 150; // olhando para o sol do dia
   assert.equal(app.sky.applySky(), true);
@@ -339,9 +339,9 @@ test("sync: jogador recebe período + tempo e vê o mesmo céu; não controla", 
 test("céu não vaza névoa: faixa só acima do horizonte, canvas sem clique", () => {
   const css = readFileSync(new URL("../mapa3d.css", import.meta.url), "utf8");
   assert.match(css, /\.sky-canvas \{[^}]*pointer-events: none/s);
-  assert.match(css, /\.sky-canvas \{[^}]*z-index: 2/s, "abaixo da chuva (z 3) e dos tokens");
+  assert.match(css, /\.sky-canvas \{[^}]*z-index: 0/s, "PR 60: céu atrás do mapa (z 0)");
   // a faixa pintada é fração do horizonte — nunca a tela toda
   assert.ok(horizonFraction(85) < 0.4);
   const sky = createSky({ state: { lightPreset: "night", weather: "off" }, runtime: { map: null }, hooks: {} });
-  assert.equal(sky.applySky(), false, "sem mapa/pitch, nada pinta");
+  assert.equal(sky.applySky(), true, "PR 60: fundo existe sem pitch (interior é quem esconde)");
 });

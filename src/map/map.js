@@ -743,11 +743,12 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       for (const layer of layers) {
         const id = layer.id;
         if (layer.type === "background") {
-          // PR 46: o fundo de dia é o "chão" da paleta (noite/
-          // entardecer continuam do `applyMapLight`, que lê o
-          // mesmo conjunto — ver wind.js).
-          if (state.lightPreset === "day")
-            m.setPaintProperty(id, "background-color", colors.ground);
+          // PR 60: fundo do estilo TRANSPARENTE — quem pinta o
+          // fundo é o céu atrás do canvas (sky.js), para o
+          // horizonte não cortar estruturas/tokens. A cor segue
+          // gravada como referência/fallback, sem opacidade.
+          m.setPaintProperty(id, "background-color", colors.ground);
+          m.setPaintProperty(id, "background-opacity", 0);
         } else if (layer.type === "fill" && !/building|mask|frame/i.test(id) && id !== "ground-patches") {
           const rule = GROUND_KEYS.find(([re]) => re.test(id));
           if (rule) m.setPaintProperty(id, "fill-color", groundFillColor(colors, rule[1], id));
