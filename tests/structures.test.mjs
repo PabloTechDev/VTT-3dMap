@@ -457,7 +457,7 @@ test("specs: isVehicle e constantes inalterados", () => {
   assert.equal(isVehicle({ type: "rect" }), false);
   assert.equal(isVehicle({ type: "nave" }), false);
   assert.equal(isVehicle(null), false);
-  assert.equal(MAX_OBJECTS, 800);
+  assert.equal(MAX_OBJECTS, 3000); // PR 58
   assert.equal(MIN_HALF, 0.75);
   assert.equal(POLE_TRIGGER_M, 100);
   assert.equal(POLE_LIGHT_FACTOR, 3.3);

@@ -59,7 +59,7 @@ export * from "../camera/index.js";
 export * from "../phone/index.js";
 export * from "../online/index.js";
 export * from "../portal/index.js";
-// `MAX_OBJECTS` existe nos dois lugares com o MESMO valor (800):
+// `MAX_OBJECTS` existe nos dois lugares com o MESMO valor (3.000):
 // em `config/constants.js` (PR 1, só referência) e em
 // `entities/specs.js` (PR 3, o valor real, onde o original o usava).
 // O export explícito abaixo resolve a ambiguidade do `export *`

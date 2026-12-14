@@ -217,19 +217,19 @@ test("teto: countObjects soma pais + filhos; enforceObjectBudget corta filhos pr
   const parent = sanitizeObject({ ...house, children: [table, chair] }, 0);
   assert.equal(countObjects([parent]), 3);
   assert.equal(flattenDrawings([parent]).length, 3);
-  // 799 pais + 1 pai com 5 filhos = 805 → corta os 5 filhos, os 800 pais ficam
-  const many = Array.from({ length: 799 }, (_, i) => ({ ...house, id: `obj-${i}` }));
+  // (MAX-1) pais + 1 pai com 5 filhos → corta os 5 filhos, os pais ficam
+  const many = Array.from({ length: MAX_OBJECTS - 1 }, (_, i) => ({ ...house, id: `obj-${i}` }));
   many.push({ ...house, id: "obj-pai", children: [table, chair, table, chair, table] });
   const trimmed = enforceObjectBudget(many, MAX_OBJECTS);
-  assert.equal(trimmed.length, 800);
-  assert.equal(countObjects(trimmed), 800);
-  assert.ok(!("children" in trimmed[799]), "filhos cortados, pai intacto");
-  // 1 pai com 810 filhos → filhos cortados para 799 (total 800)
-  const kids = Array.from({ length: 810 }, (_, i) => ({ ...table, id: `kid-${i}` }));
+  assert.equal(trimmed.length, MAX_OBJECTS);
+  assert.equal(countObjects(trimmed), MAX_OBJECTS);
+  assert.ok(!("children" in trimmed[MAX_OBJECTS - 1]), "filhos cortados, pai intacto");
+  // 1 pai com filhos demais → filhos cortados para MAX-1
+  const kids = Array.from({ length: MAX_OBJECTS + 10 }, (_, i) => ({ ...table, id: `kid-${i}` }));
   const solo = [{ ...house, children: kids }];
   enforceObjectBudget(solo, MAX_OBJECTS);
-  assert.equal(countObjects(solo), 800);
-  assert.equal(solo[0].children.length, 799);
+  assert.equal(countObjects(solo), MAX_OBJECTS);
+  assert.equal(solo[0].children.length, MAX_OBJECTS - 1);
 });
 
 test("addChildToParent/removeChildFromState: adiciona, recusa sem pai/veículo/teto, remove e limpa o campo", () => {
@@ -292,15 +292,15 @@ test("save: save antigo sem children importa normal (interior vazio, sem o campo
   assert.deepEqual(ctx.interiors.visibleDrawings().map((d) => d.id), ["obj-casa"]);
 });
 
-test("save: teto de 800 vale contando os filhos na importação", () => {
+test("save: teto vale contando os filhos na importação (PR 58: 3.000)", () => {
   const { state, store } = wiredStore();
   const kids = Array.from({ length: 50 }, (_, i) => ({ ...table, id: `kid-${i}` }));
-  const many = Array.from({ length: 780 }, (_, i) => ({ ...house, id: `obj-${i}` }));
+  const many = Array.from({ length: MAX_OBJECTS - 20 }, (_, i) => ({ ...house, id: `obj-${i}` }));
   many.push({ ...house, id: "obj-pai", children: kids });
   store.applyPayload(payloadWith(many));
   assert.equal(countObjects(state.drawings), MAX_OBJECTS);
-  assert.equal(state.drawings.length, 781);
-  assert.equal(state.drawings[780].children.length, 19); // 781 pais + 19 filhos = 800
+  assert.equal(state.drawings.length, MAX_OBJECTS - 19);
+  assert.equal(state.drawings[MAX_OBJECTS - 20].children.length, 19);
 });
 
 test("save: diadema-povoamento.json importa limpo (146, sem filhos)", { skip: !existsSync(join(root, "..", "diadema-povoamento.json")) ? "arquivo de povoamento fora da árvore de testes" : false }, () => {

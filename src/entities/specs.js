@@ -35,13 +35,13 @@
  *   definição. VEHICLE_SPEC vem dos campos de veículo da
  *   definição (`h` é o `height`).
  *
- * MAX_OBJECTS = 800 agora é REAL, não só referência: a partir
+ * MAX_OBJECTS (PR 58: 3.000; era 800) é REAL, não só referência: a partir
  * do PR 3, `createStore()` do PR 1 pode recebê-lo como
  * `deps.maxObjects` (ver `docs/PR3.md` e o teste de integração
  * em `tests/entities.test.mjs`). Antes ele vivia em
  * `src/config/constants.js` só como valor documentado; aqui ele
  * mora junto com as estruturas, que é onde o original o usava.
- * Os dois exports têm o mesmo valor (800) — não há segunda
+ * Os dois exports têm o mesmo valor (3.000) — não há segunda
  * fonte de verdade divergente, só o mesmo número nos dois
  * lugares, como no original (que o definia uma única vez).
  *
@@ -128,7 +128,10 @@ export const BUILD_STATUS = {
   ...Object.fromEntries(ALL.map((d) => [d.id, d.hint])),
 };
 export const MIN_HALF = 0.75; // metros
-export const MAX_OBJECTS = 800;
+// PR 58: 800 → 3.000 (Pablo vai preencher o mapa quase inteiro).
+// Conta pais + filhos de interior, como sempre. Medição e
+// limites em docs/PR58.md.
+export const MAX_OBJECTS = 3000;
 export const POLE_TRIGGER_M = 100; // jogador a até 100 m enxerga o que o poste ilumina
 export const POLE_LIGHT_FACTOR = 3.3; // raio iluminado = altura × 3,3 (poste de 9 m → ~30 m)
 export const HL_ON = "#fff7c2"; // farol aceso
