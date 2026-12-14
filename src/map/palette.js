@@ -175,23 +175,45 @@ export function mixHex(a, b, f) {
 }
 
 /**
- * PR 62 — cor do FUNDO do mapa (camada `background`, onde o
- * estilo base não desenha chão) por período: EXATAMENTE como
- * era antes do céu (PRs 59/60). De dia é o "ground" da paleta
- * vigente; entardecer/noite são fundos escuros fixos e o resto
- * do escurecimento é só o filtro básico do canvas
- * (`.map-dusk`/`.map-night` em mapa3d.css) — o período NÃO
- * troca a paleta do chão. Fonte única: `stylizeGround`
- * (map.js, troca de paleta) e `applyMapLight` (wind.js, troca
- * de período) leem daqui, para um caminho nunca pintar o fundo
- * claro por cima do período escuro (nem o contrário). O fundo
- * é sempre OPACO — fundo transparente foi o PR 60 (céu atrás
- * do canvas tingindo o chão: dia azul-água, tarde laranja-areia),
- * removido no PR 61 a pedido do Pablo.
+ * PR 62/63 — cor do FUNDO do mapa (camada `background`, onde o
+ * estilo base não desenha chão) por período. De dia é o
+ * "ground" da paleta vigente; à noite é o fundo escuro fixo
+ * pré-céu; o entardecer (PR 63, pedido do Pablo) é o
+ * MEIO-TERMO entre os dois: mistura 50% do ground do dia da
+ * paleta vigente com o fundo da noite, compensando o
+ * `brightness(0.72)` do filtro `.map-dusk` (mapa3d.css) para o
+ * resultado VISÍVEL ficar no meio do caminho — sem compensar,
+ * fundo + filtro escureciam dobrado e a tarde ficava preta
+ * igual à noite (o fundo fixo `#241c31` pré-céu, ainda por
+ * cima do filtro). Como deriva da paleta, vale para qualquer
+ * uma (viva, Morioh, personalizada): tarde é sempre o meio
+ * daquela paleta, sem laranja-areia do céu removido. Fonte
+ * única: `stylizeGround` (map.js, troca de paleta) e
+ * `applyMapLight` (wind.js, troca de período) leem daqui, para
+ * um caminho nunca pintar o fundo claro por cima do período
+ * escuro (nem o contrário). O fundo é sempre OPACO — fundo
+ * transparente foi o PR 60 (céu atrás do canvas tingindo o
+ * chão: dia azul-água, tarde laranja-areia), removido no
+ * PR 61 a pedido do Pablo.
  */
-export const PERIOD_GROUND_BG = { dusk: "#241c31", night: "#080714" };
+export const PERIOD_GROUND_BG = { night: "#080714" };
+/** Mistura dia→noite do entardecer (0 = dia, 1 = noite). */
+export const DUSK_GROUND_MIX = 0.5;
+/** Brightness do filtro `.map-dusk` que o fundo compensa. */
+export const DUSK_CANVAS_BRIGHTNESS = 0.72;
+function scaleHex(hex, f) {
+  const c = [1, 3, 5].map((i) =>
+    Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f)),
+  );
+  return `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
 export function groundBackgroundColor(lightPreset, colors) {
+  const ground = (colors && colors.ground) || DEFAULT_MAP_COLORS.ground;
   if (lightPreset === "night") return PERIOD_GROUND_BG.night;
-  if (lightPreset === "dusk") return PERIOD_GROUND_BG.dusk;
-  return (colors && colors.ground) || DEFAULT_MAP_COLORS.ground;
+  if (lightPreset === "dusk")
+    return scaleHex(
+      mixHex(ground, PERIOD_GROUND_BG.night, DUSK_GROUND_MIX),
+      1 / DUSK_CANVAS_BRIGHTNESS,
+    );
+  return ground;
 }
