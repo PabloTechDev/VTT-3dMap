@@ -38,7 +38,7 @@
 
 import { $, } from "../core/utils.js";
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
-import { DEFAULT_MAP_COLORS, resolveMapColors } from "./palette.js";
+import { DEFAULT_MAP_COLORS, resolveMapColors, groundBackgroundColor } from "./palette.js";
 import { MAP_LAYER_ORDER } from "./map.js";
 
 /**
@@ -220,15 +220,13 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
             state.showMapLabels ? "visible" : "none",
           );
         if (layer.type === "background") {
-          // Fundo normal por período (PR 61: céu removido).
+          // PR 62: fundo opaco na cor do período, como antes
+          // do céu — fonte única em palette.js, a mesma que o
+          // `stylizeGround` usa ao trocar de paleta.
           m.setPaintProperty(
             layer.id,
             "background-color",
-            state.lightPreset === "night"
-              ? "#080714"
-              : state.lightPreset === "dusk"
-                ? "#241c31"
-                : resolveMapColors(state).ground,
+            groundBackgroundColor(state.lightPreset, resolveMapColors(state)),
           );
           m.setPaintProperty(layer.id, "background-opacity", 1);
         }

@@ -58,7 +58,7 @@ import { explorationFogOpacity } from "./vision-fog.js";
 import { interiorFloorFeature, interiorHiddenLayers } from "../entities/interiors.js";
 import { mulberry32 } from "../core/rng.js";
 import { fcOf } from "../entities/objects.js";
-import { resolveMapColors, mixHex } from "./palette.js";
+import { resolveMapColors, mixHex, groundBackgroundColor } from "./palette.js";
 import { ensureGlowImages, glowIconSizeExpression, glowOpacityExpression, GLOW_IMAGE_POLE } from "./light-glow.js";
 
 /** Ordem das CHAMADAS de `addLayer` em `initMap()` (seção 10). */
@@ -741,9 +741,11 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       for (const layer of layers) {
         const id = layer.id;
         if (layer.type === "background") {
-          // Fundo normal do mapa (PR 61: céu removido — sem
-          // fundo transparente atrás do canvas).
-          m.setPaintProperty(id, "background-color", colors.ground);
+          // PR 62: fundo OPACO e na cor do período vigente
+          // (fonte única em palette.js) — trocar de paleta no
+          // entardecer/noite não pinta o fundo claro do dia por
+          // cima, e nada de fundo transparente (céu removido).
+          m.setPaintProperty(id, "background-color", groundBackgroundColor(state.lightPreset, colors));
           m.setPaintProperty(id, "background-opacity", 1);
         } else if (layer.type === "fill" && !/building|mask|frame/i.test(id) && id !== "ground-patches") {
           const rule = GROUND_KEYS.find(([re]) => re.test(id));
