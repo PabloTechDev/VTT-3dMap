@@ -238,14 +238,14 @@ test("novas: definições válidas, registradas, e nada antigo mudou de lugar", 
     "monumento-impossivel", "escultura-absurda", "trator", "rolo-compressor", "caminhao",
     "caixa-de-correio", "padaria",
   ]); // PR 30: 22 tipos novos
-  assert.equal(list().length, 51); // PR 31: + portal interdimensional
-  assert.equal(OBJ_TYPES.length, 51);
+  assert.equal(list().length, 72); // PR 59: + 21 estruturas
+  assert.equal(OBJ_TYPES.length, 72); // PR 59
 });
 
 test("novas: aparecem na UI de construção sem tocar em build.js (modos, rótulos, dicas)", () => {
   assert.deepEqual(SHAPE_MODES.slice(-6), ["loja", "sobrado", "casa-terrea", "galpao-industrial", "posto-de-gasolina", "igreja"]); // PR 30: 4 shapes novos depois
-  assert.deepEqual(POINT_MODES.slice(-26, -23), ["quiosque", "ponto-de-onibus", "caixa-dagua"]); // PR 29: 4 point novos depois; PR 30: 18 point novos depois; PR 31: portal depois
-  assert.deepEqual(PROP_TYPES.slice(-29, -24), NEW_IDS); // PR 29: 4 props novos depois; PR 30: 19 props novos depois; PR 31: portal depois
+  assert.deepEqual(POINT_MODES.slice(-47, -44), ["quiosque", "ponto-de-onibus", "caixa-dagua"]); // PR 29: 4 point novos depois; PR 30: 18 point novos depois; PR 31: portal depois
+  assert.deepEqual(PROP_TYPES.slice(-47, -42), NEW_IDS); // PR 29: 4 props novos depois; PR 30: 19 props novos depois; PR 31: portal depois
   const expected = {
     loja: ["Loja", "#c98f4e", 5, "Loja: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera."],
     sobrado: ["Sobrado", "#a89a7e", 7, "Sobrado: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera."],

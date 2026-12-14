@@ -552,16 +552,56 @@ export function createBuild({
       // PR 30: padaria de bairro de ~5 × 5 m (point, não shape
       // como a loja — colocada por clique)
       o.hx = o.hy = 2.5;
+    } else if (type === "prateleira") {
+      o.hx = 1.5; o.hy = 0.5; // PR 59
+    } else if (type === "balcao-atendimento") {
+      o.hx = 1.8; o.hy = 0.6; // PR 59
+    } else if (type === "mesa-com-cadeiras") {
+      o.hx = 1.6; o.hy = 1.6; // PR 59
+    } else if (type === "cama") {
+      o.hx = 1.1; o.hy = 1.9; // PR 59
+    } else if (type === "sofa") {
+      o.hx = 1.7; o.hy = 0.8; // PR 59
+    } else if (type === "geladeira") {
+      o.hx = 0.8; o.hy = 0.8; // PR 59
+    } else if (type === "fogao") {
+      o.hx = 0.9; o.hy = 0.8; // PR 59
+    } else if (type === "estante-livros") {
+      o.hx = 1.5; o.hy = 0.5; // PR 59
+    } else if (type === "caixas-empilhadas") {
+      o.hx = 1.2; o.hy = 1.2; // PR 59
+    } else if (type === "barril") {
+      o.hx = 0.7; o.hy = 0.7; // PR 59
+    } else if (type === "troncos-fogueira") {
+      o.hx = 2.2; o.hy = 2.2; // PR 59
+    } else if (type === "container") {
+      o.hx = 3.0; o.hy = 1.3; // PR 59
+    } else if (type === "antena-parabolica") {
+      o.hx = 1.4; o.hy = 1.4; // PR 59
+    } else if (type === "muro-tijolos-portao") {
+      o.hx = 3.2; o.hy = 0.5; // PR 59
+    } else if (type === "sacos-lixo") {
+      o.hx = 1.4; o.hy = 1.1; // PR 59
+    } else if (type === "barricada-sacos-areia") {
+      o.hx = 2.6; o.hy = 0.9; // PR 59
+    } else if (type === "tenda-campanha") {
+      o.hx = 3.2; o.hy = 2.4; // PR 59
+    } else if (type === "caixa-municao") {
+      o.hx = 1.0; o.hy = 0.7; // PR 59
     } else if (type === "portal-interdimensional") {
       // PR 31: anel de ~9 m de diâmetro (raio 4,5 m)
       o.hx = o.hy = 4.5;
     } else {
       o.hx = o.hy = { tree: 8, palm: 4.5, grassL: 3, grassM: 3, grassH: 3 }[type] || 4;
       o.seed = Math.floor(randomFn() * 4294967295);
-      // PR 54: ao plantar, sorteia a variante (pode repetir) e
-      // GRAVA no objeto — reload/sync mostram a mesma árvore.
-      if (type === "tree") o.variant = pickTreeVariant(randomFn());
     }
+    // PR 59 (bônus): o sorteio da variante da árvore fica FORA
+    // da cadeia de tamanhos, explícito e inalcançável-por-acidente
+    // nunca mais — plantar sorteia de verdade (5 variantes do
+    // PR 57) e GRAVA no objeto; reload/sync mostram a mesma
+    // árvore. Árvores existentes/cenário base não mudam: quem já
+    // tem variant (ou deriva no sanitize) não passa por aqui.
+    if (type === "tree") o.variant = pickTreeVariant(randomFn());
     // PR 31: o portal nasce com os campos de cor/intensidade
     // materializados (defaults derivados de `color`) — o objeto
     // criado aqui não passa pelo `sanitizeObject`.

@@ -88,8 +88,8 @@ function appWithPortal(nTokens = 3) {
 // Registro
 // ---------------------------------------------------------------------------
 
-test("portal: registro tem 51 tipos e o portal é utilidade/point, 9 m, roxo/azul", () => {
-  assert.equal(list().length, 51);
+test("portal: registro tem 72 tipos (PR 59) e o portal é utilidade/point, 9 m, roxo/azul", () => {
+  assert.equal(list().length, 72); // PR 59
   assert.deepEqual(get("portal-interdimensional"), portalInterdimensional);
   assert.equal(portalInterdimensional.category, "utilidade");
   assert.equal(portalInterdimensional.geometry, "point");

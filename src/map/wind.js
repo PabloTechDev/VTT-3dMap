@@ -237,6 +237,10 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
       mapEl.classList.toggle("map-dusk", state.lightPreset === "dusk");
     }
     updateGlowOpacity();
+    // PR 59: o céu acompanha o período/paleta — este é o ponto
+    // único por onde passam troca de período (events), sync do
+    // jogador, restauração da nuvem e load do mapa.
+    if (typeof hooks.applySky === "function") hooks.applySky();
   }
 
   function buildWindModel(trees) {

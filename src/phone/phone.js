@@ -1554,6 +1554,18 @@ export function createPhone({ state, runtime = {}, env = null, hooks = {}, stora
     out.height = Math.max(1, Math.round(cv.height * k));
     const g = out.getContext("2d");
     g.drawImage(cv, 0, 0, out.width, out.height);
+    // PR 59: o céu (faixa do horizonte) entra na foto fiel à
+    // tela, depois do mapa e antes dos tokens — mesma ordem da
+    // tela (sky z2 < chuva z3 < tokens; a chuva continua fora).
+    try {
+      const host = (typeof map.getContainer === "function" && map.getContainer()) ||
+        (doc && typeof doc.getElementById === "function" && doc.getElementById("map"));
+      const skyCv = host && typeof host.querySelector === "function"
+        ? host.querySelector(".sky-canvas") : null;
+      if (skyCv && skyCv.width > 0 && skyCv.height > 0 &&
+          !(skyCv.style && skyCv.style.display === "none"))
+        g.drawImage(skyCv, 0, 0, out.width, out.height);
+    } catch (_) {}
     const cr = cv.getBoundingClientRect();
     if (!cr.width || !cr.height) return out.toDataURL("image/jpeg", quality);
     const sx = out.width / cr.width, sy = out.height / cr.height;

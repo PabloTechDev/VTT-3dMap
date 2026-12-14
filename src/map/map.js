@@ -185,7 +185,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       bearing: region.initialView.bearing,
       minZoom: 13.4,
       maxZoom: 22,
-      maxPitch: 70,
+      maxPitch: 85, // PR 59: teto do MapLibre — horizonte/céu visíveis (era 70, horizonte nunca entrava)
       maxBounds: padded,
       antialias: true,
       // no mestre limita a resolução a 1,5x (telas retina com 2x-3x pesam muito); na aba dos jogadores mantém a nítida
@@ -231,6 +231,8 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       // (`move` cobre arrastar, girar, inclinar e zoom).
       if (deps.tokens && typeof deps.tokens.updateTokenDepthOrder === "function")
         deps.tokens.updateTokenDepthOrder();
+      // PR 59: a faixa de céu depende de pitch/bearing.
+      if (deps.sky && typeof deps.sky.applySky === "function") deps.sky.applySky();
     });
     m.on("move", () => {
       if (state.camControl && !playersMode && deps.camera && typeof deps.camera.onControlledMove === "function")

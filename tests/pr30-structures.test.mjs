@@ -95,8 +95,8 @@ test("pr30: definições válidas, registradas como 29ª–50ª, e nada antigo m
     r.register(def);
     assert.deepEqual(get(id), def, id);
   }
-  assert.equal(list().length, 51); // PR 31: + portal interdimensional
-  assert.equal(OBJ_TYPES.length, 51);
+  assert.equal(list().length, 72); // PR 59: + 21 estruturas
+  assert.equal(OBJ_TYPES.length, 72); // PR 59
   assert.deepEqual(list().map((d) => d.id).slice(0, 28), [
     "rect", "circle", "triangle", "pole", "rock", "tree", "building", "car",
     "bus", "metro", "bike", "wall", "hut", "campfire", "palm", "grassL", "grassM", "grassH", "tent",
@@ -105,8 +105,8 @@ test("pr30: definições válidas, registradas como 29ª–50ª, e nada antigo m
   ]);
   assert.deepEqual(list().map((d) => d.id).slice(28, 50), NEW_IDS);
   assert.deepEqual(SHAPE_MODES.slice(-4), NEW_SHAPES);
-  assert.deepEqual(POINT_MODES.slice(-19, -1), NEW_POINTS);
-  assert.deepEqual(PROP_TYPES.slice(-20, -1), NEW_PROPS);
+  assert.deepEqual(POINT_MODES.slice(-40, -22), NEW_POINTS);
+  assert.deepEqual(PROP_TYPES.slice(-38, -19), NEW_PROPS);
   const expected = {
     "casa-terrea": ["Casa térrea", "#b5654a", 4, "Casa térrea: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera."],
     "galpao-industrial": ["Galpão industrial", "#5a6a7a", 9, "Galpão industrial: segure o botão esquerdo e arraste a base · Espaço + arrastar move a câmera."],
@@ -395,7 +395,7 @@ test("pr30: botões no mapa3d.html (ícone no sprite + data-draw + rótulo, dent
   }
   // Ordem dos botões = ordem de registro (após a janela, 28ª; o portal da PR 31 vem depois).
   const order = [...grid.matchAll(/data-draw="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(order.slice(-23, -1), NEW_IDS);
+  assert.deepEqual(order.slice(-44, -22), NEW_IDS);
 });
 
 // ---------------------------------------------------------------------------
