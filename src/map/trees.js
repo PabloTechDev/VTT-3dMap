@@ -24,19 +24,22 @@
  *      irregularidade) consome SÓ o `v`, nunca o `rand` principal.
  *
  * `treeParts(p, v, sx, sy)`, por árvore, NESTA ordem:
- *   1. `s = v()` → variante PR 54 (redonda < 0.5, alta < 0.75,
- *      senão larga; `p.variant` válido sobrescreve o sorteio,
- *      mas o `v()` é consumido do mesmo jeito).
+ *   1. `s = v()` → variante PR 57 (5 silhuetas, ver
+ *      `pickTreeVariant`; `p.variant` válido — inclusive os
+ *      nomes antigos do PR 54, remapeados — sobrescreve o
+ *      sorteio, mas o `v()` é consumido do mesmo jeito).
  *   2. `lowerH` e `upperH` — 1 `v()` cada.
  *   3. `tone` — 1 `v()`.
  *   4. `rot` — 1 `v()`; `ox`, `oy` — 1 `v()` cada.
- *   5. Os três `ring()` (trunk, lower, upper): 8 vértices cada, e
+ *   5. Os três `ring()` (trunk, lower, upper): 8/7/7 vértices, e
  *      cada vértice consome 2 `v()` (jitter de ângulo e de raio).
- *   6. PR 54: só DEPOIS dos anéis principais vêm os `v()` dos
- *      galhos e dos volumes extras da copa — o tronco (anel,
- *      posição) sai idêntico ao de antes; nenhuma árvore do
- *      cenário base se move (prova: hash dos centros dos
- *      troncos em tests/map.test.mjs).
+ *      O anel do tronco principal NÃO muda de raio nem de centro
+ *      em nenhuma variante (só a altura do tronco muda).
+ *   6. PR 57: só DEPOIS dos anéis principais vêm os `v()` dos
+ *      troncos inclinados e das copinhas — o tronco principal
+ *      (anel, posição) sai idêntico ao de antes; nenhuma árvore
+ *      do cenário base se move (prova: hash dos centros dos
+ *      troncos principais em tests/map.test.mjs).
  *
  * Por isso as constantes de zona/cores vivem no topo deste módulo
  * (eram locais de `generateTrees()` no original) e `isExcluded()`
@@ -117,27 +120,72 @@ export const UPPER_GREENS = ["#16a34a", "#22c55e", "#2e8b57", "#26a65b", "#34d39
 export const TRUNK_BROWNS = ["#5c3a21", "#6b4226", "#4e311c"];
 
 /**
- * PR 54 — as 3 variantes da árvore comum (o tipo `tree` do
- * registro; palmeira/mato continuam tipos próprios). A variante
- * é só silhueta: cor continua vindo de `lowerColor`/`upperColor`
- * (cenário base) ou da cor editável do objeto (colocada).
- * - "redonda": clássica — tronco médio, galhos em leque, copa
- *   redonda em camadas com volumes laterais e topo.
- * - "alta": esguia tipo ipê — tronco mais alto, copa estreita
- *   e alta, galhos longos subindo.
- * - "larga": tipo figueira — tronco curto, galhos espalhados,
- *   copa larga e achatada.
+ * PR 57 — as 5 variantes da árvore comum (o tipo `tree` do
+ * registro; palmeira/mato continuam tipos próprios). Refaz o
+ * PR 54: os galhos de face quadrada (retângulo extrudado em pé)
+ * saíram; no lugar, 1–3 troncos cilíndricos — o principal e
+ * tronquinhos inclinados saindo dele, cada um terminando numa
+ * copinha arredondada. A variante é só silhueta: cor continua
+ * vindo de `lowerColor`/`upperColor` (cenário base) ou da cor
+ * editável do objeto (colocada).
+ * - "ramificada": o desenho do Pablo — tronco central estica
+ *   com a copa principal em camadas, um tronquinho inclinado
+ *   para um lado com copinha, outro para a frente/outro lado
+ *   com outra copinha (alturas assimétricas). 9 peças.
+ * - "frondosa": a grande que ficou legal, refinada — 2
+ *   troncos inclinados opostos, copa larga e achatada
+ *   com 2 copinhas laterais. 8 peças.
+ * - "esguia": tipo ipê — tronco alto, 1 tronquinho inclinado,
+ *   copa estreita e alta com topo e copinha. 7 peças.
+ * - "torta": inclinada forte para um lado — 1
+ *   tronquinho bem inclinado, copa principal deslocada para o
+ *   mesmo lado, com topo e copinha. 7 peças.
+ * - "jovem": árvore jovem — 1 tronco só, copa redonda pequena
+ *   em camadas com topo. 4 peças.
  */
-export const TREE_VARIANTS = ["redonda", "alta", "larga"];
+export const TREE_VARIANTS = ["ramificada", "frondosa", "esguia", "torta", "jovem"];
 
-/** Sorteio da variante: redonda 50%, alta 25%, larga 25% (ambiente natural). */
+/**
+ * Sorteio da variante ao plantar (pode repetir): ramificada
+ * 30%, frondosa 26%, esguia 16%, torta 14%, jovem 14% —
+ * ambiente natural, sem tipo raro demais nem dominante.
+ */
 export function pickTreeVariant(roll) {
   const r = Number(roll);
-  if (!Number.isFinite(r)) return "redonda";
-  return r < 0.5 ? "redonda" : r < 0.75 ? "alta" : "larga";
+  if (!Number.isFinite(r)) return "ramificada";
+  return r < 0.3
+    ? "ramificada"
+    : r < 0.56
+      ? "frondosa"
+      : r < 0.72
+        ? "esguia"
+        : r < 0.86
+          ? "torta"
+          : "jovem";
 }
 
 export const isTreeVariant = (v) => TREE_VARIANTS.includes(v);
+
+/**
+ * PR 57 — remapeamento das variantes do PR 54 (o campo gravado
+ * é string): árvore já plantada/salva com nome antigo vira a
+ * silhueta nova mais próxima, deterministicamente, sem mudar
+ * de lugar/tamanho/cor. `redonda` (clássica equilibrada) →
+ * `ramificada`; `alta` (ipê) → `esguia`; `larga` (figueira) →
+ * `frondosa`. O `sanitizeObject` materializa o nome novo, então
+ * o próximo save já carrega a variante do PR 57.
+ */
+export const LEGACY_TREE_VARIANTS = {
+  redonda: "ramificada",
+  alta: "esguia",
+  larga: "frondosa",
+};
+
+/** Variante nova válida, ou o remapeamento da antiga, ou null. */
+export function normalizeTreeVariant(v) {
+  if (isTreeVariant(v)) return v;
+  return LEGACY_TREE_VARIANTS[v] || null;
+}
 
 /**
  * Variante determinística de uma árvore antiga (save sem o
@@ -158,7 +206,7 @@ export function deriveTreeVariant({ id = "", cx = 0, cy = 0 } = {}) {
 
 /**
  * Fase do balanço do vento de uma árvore inteira (tronco não
- * balança; galhos/copa compartilham a fase do centro da árvore
+ * balança; as copas compartilham a fase do centro da árvore
  * para balançarem coerentes — PR 54). Mesma fórmula histórica
  * do centro do anel, agora aplicada ao centro da árvore.
  */
@@ -253,45 +301,83 @@ export function isExcluded(lng, lat) {
 }
 
 /**
- * Árvore low-poly com tronco, galhos saindo do tronco e copa
- * com volume em camadas (PR 54). Retorna peças em metros:
+ * Árvore low-poly de troncos cilíndricos e copa em camadas
+ * (PR 57, refazendo o PR 54). Retorna peças em metros:
  * `{ role, pts, base, height, color, sway }` — role é
- * "trunk" | "branch" | "lower" | "upper" e `sway` é o código
- * de balanço do vento (0 tronco parado, 5 galho, 1 copa baixa,
- * 2 copa alta; ver `src/entities/drawings.js`).
+ * "trunk" (principal) | "lean" (tronquinho inclinado) |
+ * "lower" | "upper" (copas) e `sway` é o código de balanço
+ * do vento (0 tronco firme, 1 copa baixa, 2 copa alta; ver
+ * `src/entities/drawings.js`).
  *
- * As 3 variantes (ver TREE_VARIANTS) têm silhuetas distintas
- * com teto de 9 peças/árvore (performance mobile — centenas de
- * árvores no cenário base): redonda 9, alta 8, larga 8.
+ * SEM galho de face quadrada: o motor extruda o polígono na
+ * vertical, então um "galho" retangular vira parede em pé
+ * (o defeito do PR 54). O tronquinho inclinado é um cilindro
+ * de verdade aproximado em 2 segmentos: anéis redondos (7
+ * vértices) cujos centros se deslocam progressivamente com a
+ * altura e cujo raio afina — a silhueta inclina, nenhuma face
+ * reta larga aparece. Cada tronquinho termina numa copinha
+ * arredondada (anel de 6 vértices) que cobre a ponta.
+ *
+ * As 5 variantes (ver TREE_VARIANTS) têm teto de 9 peças/
+ * árvore (o teto do PR 54; média bem menor — performance
+ * mobile com centenas de árvores no cenário base):
+ * ramificada 9, frondosa 8, esguia 7, torta 7, jovem 4.
+ * Os troncos inclinados são firmes (sway 0): no cenário base
+ * vão para a fonte estática dos troncos e nas árvores
+ * colocadas para a fonte estática de props — o vento só
+ * reescreve as copas, menos payload que no PR 54.
  *
  * ATENÇÃO — a ordem dos `v()` é a regra de ouro (ver cabeçalho):
  * variante → lowerH → upperH → tone → rot → ox → oy → 3× ring()
- * principais → galhos/volumes extras. O anel do tronco sai
- * idêntico ao pré-PR54 (mesma posição no cenário base).
+ * principais → troncos inclinados/copinhas. O raio e o centro
+ * do anel do tronco principal não mudam em nenhuma variante.
  */
 export function treeParts(p, v, sx = 1, sy = 1) {
   const s = v();
-  const variant = isTreeVariant(p.variant) ? p.variant : pickTreeVariant(s);
+  const variant = normalizeTreeVariant(p.variant) || pickTreeVariant(s);
   let { trunkH, lowerH, upperH, trunkR, lowerR, upperR } = p;
   let lowC = p.lowerColor,
     upC = p.upperColor;
-  if (variant === "alta") {
+  // Deslocamento da copa principal (só a "torta" inclina a copa
+  // inteira para o lado do tronquinho). Direção derivada de
+  // `rot` mais abaixo, sem consumir `v()` a mais.
+  let canopyShift = 0;
+  if (variant === "frondosa") {
+    // Grande e larga, copa achatada (a legal do PR 54, refinada).
+    trunkH *= 1.1;
+    lowerR *= 1.16;
+    upperR = lowerR * 0.8;
+    lowerH *= 0.97;
+    upperH = lowerH + (upperH - lowerH) * 0.6;
+    lowC = shade(lowC, 0.94);
+  } else if (variant === "esguia") {
     // Esguia tipo ipê: tronco alto, copa estreita e alta.
-    trunkH *= 1.35;
+    trunkH *= 1.5;
     lowerR *= 0.74;
     upperR = lowerR * 0.62;
     lowerH *= 1.08;
     upperH *= 1.14;
     lowC = shade(lowC, 0.95);
     upC = shade(upC, 1.05);
-  } else if (variant === "larga") {
-    // Tipo figueira: tronco curto, copa larga e achatada.
-    trunkH *= 0.82;
-    lowerR *= 1.18;
-    upperR = lowerR * 0.82;
-    lowerH *= 0.96;
-    upperH = lowerH + (upperH - lowerH) * 0.55;
-    lowC = shade(lowC, 0.92);
+  } else if (variant === "torta") {
+    // Inclinada forte: copa puxada para um lado.
+    trunkH *= 1.05;
+    lowerR *= 0.95;
+    upperR = lowerR * 0.68;
+    canopyShift = 0.18;
+  } else if (variant === "jovem") {
+    // Jovem: copa pequena e redonda sobre tronco proporcional-
+    // mente mais alto; sem tronquinho inclinado.
+    trunkH *= 1.3;
+    lowerR *= 0.68;
+    upperR = lowerR * 0.66;
+    lowerH *= 0.92;
+    upC = shade(upC, 1.06);
+  }
+  if (variant === "ramificada") {
+    // O desenho do Pablo: o central estica (tronco mais alto,
+    // forquilha visível sob a copa), um inclinado para cada lado.
+    trunkH *= 1.2;
   }
   lowerH = Math.max(lowerH * (0.97 + v() * 0.06), trunkH + 3);
   upperH = Math.max(upperH * (0.97 + v() * 0.06), lowerH + 2.5);
@@ -310,71 +396,104 @@ export function treeParts(p, v, sx = 1, sy = 1) {
     }
     return pts;
   };
+  const shiftX = Math.cos(rot + 0.4) * lowerR * canopyShift,
+    shiftY = Math.sin(rot + 0.4) * lowerR * canopyShift;
   const trunkPts = ring(trunkR, rot, 0, 0, 0.05);
-  const lowerPts = ring(lowerR, rot + 0.2, 0, 0, 0.09, 7);
-  const upperPts = ring(upperR, rot + 0.45, ox, oy, 0.09, 7);
+  const lowerPts = ring(lowerR, rot + 0.2, shiftX, shiftY, 0.09, 7);
+  const upperPts = ring(upperR, rot + 0.45, ox + shiftX * 1.3, oy + shiftY * 1.3, 0.09, 7);
 
-  // --- PR 54: galhos + volumes extras (v() só daqui em diante) ---
-  const branchColor = shade(p.trunkColor, 0.9);
-  const branchCount = 3;
-  const branchLen = variant === "alta" ? 0.95 : variant === "larga" ? 0.92 : 0.78;
-  const branchTop =
-    variant === "alta" ? upperH * 0.82 : variant === "larga" ? lowerH * 0.98 : lowerH * 0.92;
-  const branches = [];
-  for (let i = 0; i < branchCount; i++) {
-    const ang = rot + (i * Math.PI * 2) / branchCount + (v() - 0.5) * 0.5;
-    const r1 = lowerR * branchLen * (0.85 + v() * 0.3);
-    const r0 = trunkR * 0.3;
-    const w = Math.max(0.35, trunkR * 0.42) / 2;
+  // --- PR 57: troncos inclinados + copinhas (v() só daqui) ---
+  const leanColor = shade(p.trunkColor, 0.92);
+  const leanTipColor = shade(p.trunkColor, 0.98);
+  /**
+   * Um tronquinho inclinado com copinha na ponta.
+   * `ang`: direção da inclinação; `dist`: distância do centro
+   * da copinha ao eixo (fração de lowerR); `copR`: raio da
+   * copinha (fração de lowerR); `copBase`/`copTop`: alturas da
+   * copinha; `rScale`: grossura do tronquinho.
+   * Os 2 segmentos têm centros a 32% e 64% do caminho até a
+   * copinha e raios que afinam — cada segmento intersecta o
+   * anterior (passo horizontal menor que a soma dos raios nas
+   * proporções do jogo), então a silhueta é um cilindro
+   * inclinado contínuo, sem parede reta.
+   */
+  const leanTrunk = (ang, dist, copR, copBase, copTop, rScale = 1, toneF = 1) => {
     const ca = Math.cos(ang),
       sa = Math.sin(ang);
-    const px = -sa * w,
-      py = ca * w;
-    const base = trunkH * (0.72 + v() * 0.15);
-    branches.push({
-      role: "branch",
-      pts: [
-        [(ca * r0 + px) * sx, (sa * r0 + py) * sy],
-        [(ca * r1 + px * 0.6) * sx, (sa * r1 + py * 0.6) * sy],
-        [(ca * r1 - px * 0.6) * sx, (sa * r1 - py * 0.6) * sy],
-        [(ca * r0 - px) * sx, (sa * r0 - py) * sy],
-      ],
+    const d = lowerR * dist;
+    const forkH = trunkH * 0.45;
+    const seg = (frac, r, base, height, color) => ({
+      role: "lean",
+      pts: ring(r, rot + ang, ca * d * frac, sa * d * frac, 0.05, 7),
       base,
-      height: Math.max(branchTop, base + 0.5),
-      color: branchColor,
-      sway: 5,
+      height,
+      color,
+      sway: 0,
     });
+    // Raio com piso proporcional ao alcance: mesmo numa copa
+    // enorme sobre tronco fino, o passo horizontal entre
+    // segmentos continua menor que a soma dos raios — os
+    // segmentos sempre se intersectam, nunca flutuam.
+    const r1 = Math.max(trunkR * 0.52 * rScale, d * 0.21);
+    const r2 = Math.max(trunkR * 0.4 * rScale, d * 0.17);
+    return [
+      // Alturas com sobreposição vertical garantida entre os
+      // segmentos (e o de cima sempre termina mais alto).
+      seg(0.32, r1, forkH, trunkH + (copTop - trunkH) * 0.45, leanColor),
+      seg(0.64, r2, forkH + (copBase - forkH) * 0.5, copBase + (copTop - copBase) * 0.55, leanTipColor),
+      {
+        role: "lower",
+        pts: ring(lowerR * copR, rot + ang + 0.5, ca * d, sa * d, 0.1, 6),
+        base: copBase,
+        height: copTop,
+        color: shade(lowC, toneF),
+        sway: copTop > lowerH ? 2 : 1,
+      },
+    ];
+  };
+  const jitAng = () => (v() - 0.5) * 0.45;
+  // Alcance das copinhas: centro + raio passa da borda da copa
+  // principal (dist + copR > 1) e a base fica na altura da base
+  // da copa ou um pouco abaixo — a copinha aparece como nuvem
+  // lateral pendurada, nunca enterrada dentro da copa principal.
+  let leans = [];
+  if (variant === "ramificada") {
+    // Um para um lado (copinha mais alta), outro para a
+    // frente/outro lado (copinha mais baixa): assimétrico.
+    leans = [
+      ...leanTrunk(rot + 0.7 + jitAng(), 0.66, 0.42, trunkH + (lowerH - trunkH) * 0.02, lowerH * 0.96, 1, 0.92),
+      ...leanTrunk(rot + 0.7 + 2.2 + jitAng(), 0.62, 0.4, trunkH - (lowerH - trunkH) * 0.06, lowerH * 0.86, 0.92, 1.06),
+    ];
+  } else if (variant === "frondosa") {
+    // Dois opostos, copinhas grandes e baixas: copa em nuvens.
+    leans = [
+      ...leanTrunk(rot + 0.6 + jitAng(), 0.62, 0.44, trunkH - (lowerH - trunkH) * 0.04, lowerH, 1.05, 0.9),
+      ...leanTrunk(rot + 0.6 + Math.PI + jitAng(), 0.62, 0.44, trunkH + (lowerH - trunkH) * 0.02, lowerH * 0.94, 1.05, 1.06),
+    ];
+  } else if (variant === "esguia") {
+    leans = leanTrunk(rot + 0.9 + jitAng(), 0.7, 0.45, trunkH + (lowerH - trunkH) * 0.25, lowerH * 1.05, 0.9, 0.94);
+  } else if (variant === "torta") {
+    // Inclinação forte na mesma direção do deslocamento da copa.
+    leans = leanTrunk(rot + 0.4 + jitAng() * 0.5, 0.72, 0.44, trunkH, lowerH * 0.95, 1.15, 0.92);
   }
-  // Volumes laterais da copa baixa: quebram o cone único e dão
-  // a leitura de copa "em nuvens" de cada variante.
-  const sideCount = variant === "alta" ? 1 : 2;
-  const sides = [];
-  for (let i = 0; i < sideCount; i++) {
-    const ang = rot + 0.9 + i * 2.4 + (v() - 0.5) * 0.6;
-    const dist = lowerR * 0.58;
-    const r = lowerR * (0.42 + v() * 0.1);
-    sides.push({
-      role: "lower",
-      pts: ring(r, rot + i, Math.cos(ang) * dist, Math.sin(ang) * dist, 0.1, 6),
-      base: trunkH + (lowerH - trunkH) * 0.25,
-      height: lowerH * (0.96 + v() * 0.08),
-      color: shade(lowC, i % 2 ? 1.06 : 0.9),
-      sway: 1,
-    });
-  }
+  // "jovem": nenhum tronquinho — 1 tronco só.
+
   const parts = [
     { role: "trunk", pts: trunkPts, base: 0, height: trunkH, color: p.trunkColor, sway: 0 },
-    ...branches,
+    ...leans.filter((q) => q.role === "lean"),
     { role: "lower", pts: lowerPts, base: trunkH, height: lowerH, color: lowC, sway: 1 },
-    ...sides,
-    { role: "upper", pts: upperPts, base: lowerH - 1.2, height: upperH, color: upC, sway: 2 },
+    ...leans.filter((q) => q.role === "lower"),
   ];
-  if (variant !== "larga") {
-    // Topo deslocado: a copa redonda/alta termina em volume,
-    // não em tampa plana. A larga fica achatada de propósito.
+  if (variant !== "frondosa") {
+    // Copa alta em camada; a frondosa fica achatada de propósito
+    // (o volume vem das copinhas laterais).
+    parts.push({ role: "upper", pts: upperPts, base: lowerH - 1.2, height: upperH, color: upC, sway: 2 });
+  }
+  if (variant === "esguia" || variant === "torta" || variant === "jovem") {
+    // Topo deslocado: termina em volume, não em tampa plana.
     parts.push({
       role: "upper",
-      pts: ring(upperR * 0.55, rot + 0.8, ox * 1.6, oy * 1.6, 0.1, 6),
+      pts: ring(upperR * 0.55, rot + 0.8, ox * 1.6 + shiftX * 1.5, oy * 1.6 + shiftY * 1.5, 0.1, 6),
       base: upperH - (upperH - lowerH) * 0.45,
       height: upperH,
       color: shade(upC, 1.1),
@@ -382,7 +501,10 @@ export function treeParts(p, v, sx = 1, sy = 1) {
     });
   }
   if (p.fitH) {
-    const k = p.fitH / upperH;
+    // Escala para a altura editável pelo topo REAL da variante
+    // (a frondosa achatada termina na copa baixa/copinhas).
+    const topH = Math.max(...parts.map((q) => q.height));
+    const k = p.fitH / topH;
     parts.forEach((q) => {
       q.base *= k;
       q.height *= k;
@@ -426,10 +548,12 @@ export function generateTrees(opts = {}) {
     lat < bounds.north - 0.0003;
 
   const pushTree = (lng, lat, p, v) => {
-    // PR 54: fase única por árvore (galhos/copa coerentes) e
-    // galhos na fonte da copa baixa com amplitude menor — sem
-    // fonte/camada nova, o tick de vento escreve as mesmas 2
-    // fontes de sempre (portão de zoom do PR 42 intacto).
+    // PR 54/57: fase única por árvore (copas coerentes). PR 57:
+    // troncos inclinados são firmes e vão para a fonte estática
+    // dos troncos (base > 0 distingue do tronco principal, que
+    // nasce no chão) — sem fonte/camada nova, o tick de vento
+    // escreve as mesmas 2 fontes de copa, com menos payload
+    // que no PR 54 (portão de zoom do PR 42 intacto).
     const phase = Math.round(treeSwayPhase(lng, lat) * 1e3) / 1e3;
     // PR 54 (performance): coordenadas a 7 casas (~1 cm) e
     // alturas a 1 casa — o GeoJSON reescrito pelo vento a cada
@@ -444,8 +568,7 @@ export function generateTrees(opts = {}) {
       ]);
       ring.push(ring[0]);
       const properties = { base: r2(part.base), height: r2(part.height), color: part.color, phase };
-      if (part.role === "branch") properties.amp = 0.45;
-      (part.role === "trunk" ? trunks : part.role === "upper" ? upper : lower).push({
+      (part.role === "trunk" || part.role === "lean" ? trunks : part.role === "upper" ? upper : lower).push({
         type: "Feature",
         properties,
         geometry: { type: "Polygon", coordinates: [ring] },
@@ -518,7 +641,7 @@ export function generateTrees(opts = {}) {
       {
         trunkH: 7, lowerH: 22, upperH: 33, trunkR: 3.2, lowerR: 15, upperR: 8.5,
         trunkColor: "#4e311c", lowerColor: "#14532d", upperColor: "#22c55e",
-        variant: "redonda", // marco clássico, copa cheia (PR 54)
+        variant: "frondosa", // marco grande, copa cheia (PR 57)
         fitH: 33, // mantém a altura original dos marcos
       },
       mulberry32(LANDMARK_SEED_BASE + i * LANDMARK_SEED_STEP),

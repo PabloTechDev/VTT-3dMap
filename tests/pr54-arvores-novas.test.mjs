@@ -1,15 +1,18 @@
 /**
  * Xandre — tests/pr54-arvores-novas.test.mjs
- * PR 54 (árvores novas: 3 variantes com galhos e copa em camadas).
+ * PR 54 (árvores novas), atualizado no PR 57 (5 variantes de
+ * troncos cilíndricos inclinados, sem galho de face quadrada).
  *
- * Cobre: silhuetas distintas com galhos/copa em volume, sorteio
- * gravado no objeto, reload/sync estáveis, árvore antiga sem
- * `variant` determinística sem se mover, cenário base de 588 sem
- * se mover (hash dos centros — também em tests/map.test.mjs),
- * vento coerente (galho < copa, mesma fase) com o portão de zoom
- * do PR 42, teto de peças/performance e fiação real (colocar
+ * Mantém a cobertura dos comportamentos que o PR 54 introduziu
+ * e o PR 57 preservou: sorteio gravado no objeto, reload/sync
+ * estáveis, árvore antiga sem `variant` determinística sem se
+ * mover, cenário base de 588 sem se mover (hash dos centros —
+ * também em tests/map.test.mjs), vento com o portão de zoom do
+ * PR 42, teto de peças/performance e fiação real (colocar
  * árvore pelo build da mesa montada; intervalo do vento no
  * main.js chamado sem argumento, como o navegador chama).
+ * A geometria nova em si é coberta em
+ * tests/pr57-arvores-troncos-inclinados.test.mjs.
  */
 
 "use strict";
@@ -44,46 +47,59 @@ const maxR = (parts) =>
   Math.max(...parts.flatMap((q) => q.pts.map(([x, y]) => Math.hypot(x, y))));
 const topOf = (parts) => Math.max(...parts.map((q) => q.height));
 
-test("variantes: 3 silhuetas distintas, todas com galhos e copa em camadas", () => {
-  const [redonda, alta, larga] = TREE_VARIANTS.map((v) => partsOf(v));
-  for (const parts of [redonda, alta, larga]) {
-    assert.ok(parts.length >= 8 && parts.length <= 9, `peças: ${parts.length}`);
+test("variantes: 5 silhuetas distintas, sem galho quadrado, copa em camadas", () => {
+  const byVariant = Object.fromEntries(TREE_VARIANTS.map((v) => [v, partsOf(v)]));
+  assert.equal(TREE_VARIANTS.length, 5);
+  for (const [variant, parts] of Object.entries(byVariant)) {
+    assert.ok(parts.length >= 4 && parts.length <= 9, `${variant} peças: ${parts.length}`);
     assert.equal(parts[0].role, "trunk");
-    assert.equal(parts.filter((q) => q.role === "branch").length, 3, "galhos saindo do tronco");
-    assert.ok(parts.filter((q) => q.role === "lower").length >= 2, "copa baixa em volume");
-    assert.ok(parts.some((q) => q.role === "upper"), "copa alta");
-    // galho nasce no tronco e termina dentro da copa
-    for (const b of parts.filter((q) => q.role === "branch")) {
-      assert.ok(b.base < parts[0].height, "galho sai do tronco");
-      assert.ok(b.height > b.base + 0.5);
-      assert.equal(b.sway, 5);
-    }
-    assert.equal(parts[0].sway, 0, "tronco parado");
+    assert.equal(parts[0].sway, 0, "tronco principal parado");
+    assert.ok(!parts.some((q) => q.role === "branch"), `${variant}: sem galho do PR 54`);
+    assert.ok(parts.every((q) => q.pts.length >= 6), `${variant}: só anéis arredondados`);
+    assert.ok(parts.some((q) => q.role === "lower"), `${variant}: copa baixa`);
+    // troncos inclinados firmes, quando existem
+    for (const q of parts.filter((q) => q.role === "lean")) assert.equal(q.sway, 0);
   }
+  const { ramificada, frondosa, esguia, torta, jovem } = byVariant;
+  // Nº de troncos: jovem 1, esguia/torta 2, ramificada/frondosa 3
+  // (segmentos inclinados = 2 por tronquinho).
+  const leans = (parts) => parts.filter((q) => q.role === "lean").length;
+  assert.equal(leans(jovem), 0);
+  assert.equal(leans(esguia), 2);
+  assert.equal(leans(torta), 2);
+  assert.equal(leans(ramificada), 4);
+  assert.equal(leans(frondosa), 4);
   // Silhuetas realmente diferentes (mesma seed/medidas-base):
-  assert.ok(alta[0].height > redonda[0].height, "alta: tronco mais alto");
-  assert.ok(larga[0].height < redonda[0].height, "larga: tronco mais curto");
-  assert.ok(maxR(alta) < maxR(redonda), "alta: copa mais estreita");
-  assert.ok(maxR(larga) > maxR(redonda), "larga: copa mais larga");
-  assert.ok(topOf(alta) > topOf(redonda), "alta: mais alta");
-  assert.ok(topOf(larga) < topOf(redonda), "larga: topo achatado");
-  assert.notDeepEqual(redonda, alta);
-  assert.notDeepEqual(redonda, larga);
+  assert.ok(esguia[0].height > ramificada[0].height, "esguia: tronco mais alto");
+  assert.ok(frondosa[0].height < ramificada[0].height, "frondosa: tronco mais curto");
+  assert.ok(maxR(esguia) < maxR(ramificada), "esguia: copa mais estreita");
+  assert.ok(maxR(frondosa) > maxR(ramificada), "frondosa: copa mais larga");
+  assert.ok(topOf(esguia) > topOf(ramificada), "esguia: mais alta");
+  assert.ok(topOf(frondosa) < topOf(ramificada), "frondosa: topo achatado");
+  assert.ok(maxR(jovem) < maxR(ramificada), "jovem: copa menor");
+  const sigs = new Set(Object.values(byVariant).map((parts) => JSON.stringify(parts)));
+  assert.equal(sigs.size, 5, "5 geometrias distintas");
+  assert.ok(torta.length === 7 && jovem.length === 4);
 });
 
-test("sorteio: distribuição natural 50/25/25 e fronteiras", () => {
-  assert.equal(pickTreeVariant(0), "redonda");
-  assert.equal(pickTreeVariant(0.49), "redonda");
-  assert.equal(pickTreeVariant(0.5), "alta");
-  assert.equal(pickTreeVariant(0.74), "alta");
-  assert.equal(pickTreeVariant(0.75), "larga");
-  assert.equal(pickTreeVariant(0.99), "larga");
-  assert.equal(pickTreeVariant(NaN), "redonda");
-  const counts = { redonda: 0, alta: 0, larga: 0 };
-  const rnd = mulberry32(54);
-  for (let i = 0; i < 4000; i++) counts[pickTreeVariant(rnd())]++;
-  assert.ok(counts.redonda > counts.alta && counts.redonda > counts.larga);
-  assert.ok(counts.alta > 700 && counts.larga > 700, JSON.stringify(counts));
+test("sorteio: distribuição 30/26/16/14/14 e fronteiras", () => {
+  assert.equal(pickTreeVariant(0), "ramificada");
+  assert.equal(pickTreeVariant(0.29), "ramificada");
+  assert.equal(pickTreeVariant(0.3), "frondosa");
+  assert.equal(pickTreeVariant(0.55), "frondosa");
+  assert.equal(pickTreeVariant(0.56), "esguia");
+  assert.equal(pickTreeVariant(0.71), "esguia");
+  assert.equal(pickTreeVariant(0.72), "torta");
+  assert.equal(pickTreeVariant(0.85), "torta");
+  assert.equal(pickTreeVariant(0.86), "jovem");
+  assert.equal(pickTreeVariant(0.99), "jovem");
+  assert.equal(pickTreeVariant(NaN), "ramificada");
+  const counts = Object.fromEntries(TREE_VARIANTS.map((v) => [v, 0]));
+  const rnd = mulberry32(57);
+  for (let i = 0; i < 10000; i++) counts[pickTreeVariant(rnd())]++;
+  for (const v of TREE_VARIANTS)
+    assert.ok(counts[v] > 1000, `${v} sorteada de verdade: ${JSON.stringify(counts)}`);
+  assert.ok(counts.ramificada > counts.jovem && counts.frondosa > counts.torta);
 });
 
 test("colocar árvore grava a variante; palmeira não ganha o campo", () => {
@@ -132,7 +148,7 @@ test("árvore antiga sem variant: determinística por id+posição, sem se mover
   assert.equal(sanitizeObject({ ...old, variant: "conifer" }, 0).variant, a.variant);
 });
 
-test("cor editável acompanha a copa nas 3 variantes; tronco segue marrom", () => {
+test("cor editável acompanha a copa nas 5 variantes; tronco segue marrom", () => {
   for (const variant of TREE_VARIANTS) {
     const d = sanitizeObject(
       { id: "x", type: "tree", cx: -46.62, cy: -23.65, hx: 8, hy: 8, height: 18, color: "#7b5cff", seed: 5, variant },
@@ -140,45 +156,46 @@ test("cor editável acompanha a copa nas 3 variantes; tronco segue marrom", () =
     );
     const parts = objectParts(d);
     const canopy = parts.filter((q) => q.role === "lower" || q.role === "upper");
-    assert.ok(canopy.length >= 3);
+    assert.ok(canopy.length >= 3, `${variant}: copa em camadas`);
     for (const q of canopy) assert.notEqual(q.color, "#14532d");
     assert.equal(parts[0].color, "#5c3a21");
-    // altura final respeita a altura editável (fitH)
+    // altura final respeita a altura editável (fitH pelo topo real)
     assert.ok(Math.abs(topOf(parts) - 18) < 0.01, `${variant} topo ${topOf(parts)}`);
   }
 });
 
-test("vento: galho balança menos que a copa, mesma fase; tronco fora do modelo", () => {
+test("vento: só as copas balançam; troncos inclinados na fonte estática", () => {
   const trees = generateTrees();
-  assert.equal(trees.trunks.features.length, 588);
-  const branches = trees.lower.features.filter((f) => f.properties.amp === 0.45);
-  assert.equal(branches.length, 588 * 3, "3 galhos por árvore na fonte da copa baixa");
+  const mainTrunks = trees.trunks.features.filter((f) => f.properties.base === 0);
+  assert.equal(mainTrunks.length, 588, "1 tronco principal por árvore");
+  const leanSegs = trees.trunks.features.filter((f) => f.properties.base > 0);
+  assert.ok(leanSegs.length > 0, "segmentos inclinados na fonte de troncos (estática)");
+  // Nenhuma peça de galho na fonte da copa baixa (PR 54 tinha
+  // 588×3 com amp 0.45): o vento não reescreve tronco nenhum.
+  assert.equal(trees.lower.features.filter((f) => f.properties.amp !== undefined).length, 0);
   for (const f of [...trees.lower.features, ...trees.upper.features])
     assert.ok(Number.isFinite(f.properties.phase));
   const model = buildWindModelData(trees);
   const before = JSON.stringify(model.lower.fc);
   applyWindToModel(model, 2.5, false);
-  assert.notEqual(JSON.stringify(model.lower.fc), before, "vento move as copas/galhos");
+  assert.notEqual(JSON.stringify(model.lower.fc), before, "vento move as copas");
   applyWindToModel(model, 0, true);
   assert.equal(JSON.stringify(model.lower.fc), before, "still devolve à posição original");
-  // amplitude do galho < copa baixa < copa alta (mesma fase)
-  const ampOf = (layer, pred) => model[layer].items.find((it, i) => pred(model[layer].fc.features[i]));
-  assert.equal(ampOf("lower", (f) => f.properties.amp === 0.45).amp, 0.45);
-  assert.equal(ampOf("lower", (f) => f.properties.amp === undefined).amp, null); // camada: 0.9
 });
 
-test("vento colocado: sway 5/1/2 e fase única da árvore nas features", () => {
+test("vento colocado: sway 0/1/2 (sem o 5 do galho) e fase única da árvore", () => {
   const d = sanitizeObject(
-    { id: "v", type: "tree", cx: -46.62, cy: -23.65, hx: 8, hy: 8, height: 18, color: "#1e6b3a", seed: 3, variant: "redonda" },
+    { id: "v", type: "tree", cx: -46.62, cy: -23.65, hx: 8, hy: 8, height: 18, color: "#1e6b3a", seed: 3, variant: "ramificada" },
     0,
   );
   const feats = objectFeatures(d);
   const sways = feats.map((f) => f.properties.sway);
-  assert.ok(sways.includes(5) && sways.includes(1) && sways.includes(2) && sways.includes(0));
+  assert.ok(sways.includes(0) && sways.includes(1) && sways.includes(2));
+  assert.ok(!sways.includes(5), "código de galho removido");
   const phases = new Set(feats.map((f) => f.properties.phase));
   assert.equal(phases.size, 1, "fase única por árvore");
   // assinatura do cache muda com a variante (sem geometria velha)
-  assert.notEqual(objSig(d), objSig({ ...d, variant: "larga" }));
+  assert.notEqual(objSig(d), objSig({ ...d, variant: "frondosa" }));
 });
 
 test("portão de zoom do PR 42 preservado com a geometria nova", () => {
@@ -189,7 +206,6 @@ test("portão de zoom do PR 42 preservado com a geometria nova", () => {
   state.wind = 50;
   state.showTrees = true;
   let sets = 0;
-  const sources = {};
   let zoom = 16;
   const wind = createWind({
     state,
@@ -220,11 +236,11 @@ test("performance: teto de peças e payload do vento do cenário base", () => {
   const total =
     trees.trunks.features.length + trees.lower.features.length + trees.upper.features.length;
   assert.ok(total <= 588 * 9, `total ${total}`);
-  assert.ok(total / 588 <= 9, `média ${total / 588}/árvore`);
+  assert.ok(total / 588 <= 8, `média ${total / 588}/árvore (PR 54: 8,5)`);
   const payload = JSON.stringify(trees.lower).length + JSON.stringify(trees.upper).length;
-  // Pré-PR54: 612.115 bytes (2 peças/árvore). Teto com folga para
-  // a copa em camadas, sem deixar o tick crescer sem limite.
-  assert.ok(payload < 1_500_000, `payload do vento: ${payload} bytes`);
+  // PR 54: 1.367.083 bytes (galhos na fonte do vento). PR 57:
+  // só copas — teto com folga bem abaixo do PR 54.
+  assert.ok(payload < 900_000, `payload do vento: ${payload} bytes`);
 });
 
 test("fiação: intervalo do vento ligado no main.js (sem hook novo)", () => {
