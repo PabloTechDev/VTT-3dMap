@@ -122,7 +122,9 @@ test("applyMapLight: dia/entardecer/noite — setLight, fundo e classes", () => 
   assert.ok(doc.getElementById("map")._classes.has("map-night"));
   state.lightPreset = "dusk";
   wind.applyMapLight();
-  assert.equal(map.paint.background["background-color"], "#241c31");
+  // PR 63: tarde é o meio-termo derivado da paleta, não o
+  // fundo escuro fixo que ficava preto igual à noite.
+  assert.equal(map.paint.background["background-color"], "#ae9973");
   assert.ok(doc.getElementById("map")._classes.has("map-dusk"));
   assert.ok(!doc.getElementById("map")._classes.has("map-night"));
   state.lightPreset = "day";

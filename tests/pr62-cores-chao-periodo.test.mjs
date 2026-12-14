@@ -42,19 +42,19 @@ function makeApp() {
   return { app, doc };
 }
 
-test("valores pré-céu: dia = ground da paleta, tarde/noite fundos fixos", () => {
+test("valores pré-céu: dia = ground da paleta, noite fundo fixo (tarde = meio-termo, PR 63)", () => {
   assert.equal(groundBackgroundColor("day", DEFAULT_MAP_COLORS), "#f2d492");
-  assert.equal(groundBackgroundColor("dusk", DEFAULT_MAP_COLORS), "#241c31");
+  assert.equal(groundBackgroundColor("dusk", DEFAULT_MAP_COLORS), "#ae9973");
   assert.equal(groundBackgroundColor("night", DEFAULT_MAP_COLORS), "#080714");
-  assert.deepEqual(PERIOD_GROUND_BG, { dusk: "#241c31", night: "#080714" });
+  assert.deepEqual(PERIOD_GROUND_BG, { night: "#080714" });
   const morioh = MAP_PALETTES.find((p) => p.id === "morioh").colors;
   assert.equal(groundBackgroundColor("day", morioh), morioh.ground, "Morioh de dia intacta");
-  assert.equal(groundBackgroundColor("dusk", morioh), "#241c31", "período não troca a paleta");
+  assert.equal(groundBackgroundColor("dusk", morioh), "#b7a3b6", "tarde deriva da paleta vigente");
 });
 
 test("app montado: alternar período pinta fundo opaco pré-céu, sem céu", () => {
   const { app } = makeApp();
-  for (const [preset, cor] of [["day", "#f2d492"], ["dusk", "#241c31"], ["night", "#080714"]]) {
+  for (const [preset, cor] of [["day", "#f2d492"], ["dusk", "#ae9973"], ["night", "#080714"]]) {
     app.state.lightPreset = preset;
     app.wind.applyMapLight();
     assert.equal(app.runtime.map.paint.background["background-color"], cor, preset);
@@ -67,7 +67,7 @@ test("trocar de paleta no entardecer/noite não pinta o fundo claro do dia", () 
   const { app } = makeApp();
   const morioh = MAP_PALETTES.find((p) => p.id === "morioh").colors;
   app.state.mapColors = { ...morioh };
-  for (const [preset, cor] of [["dusk", "#241c31"], ["night", "#080714"], ["day", morioh.ground]]) {
+  for (const [preset, cor] of [["dusk", "#b7a3b6"], ["night", "#080714"], ["day", morioh.ground]]) {
     app.state.lightPreset = preset;
     app.mapApp.applyMapPalette();
     assert.equal(app.runtime.map.paint.background["background-color"], cor, preset);

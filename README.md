@@ -7,15 +7,21 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 62 — Cores do chão por período de volta
-> ao pré-céu.** O fundo transparente do PR 60 fazia o horizonte
-> do céu vazar onde não há chão (dia azul-água, tarde
-> laranja-areia); agora fonte única em `palette.js` com os
-> valores de antes (dia = ground da paleta, entardecer
-> `#241c31`, noite `#080714`, fundo opaco) e só o filtro básico
-> de iluminação. Empilha sobre o PR 61 — mergear 61 e depois
-> 62. Detalhes em `docs/PR62.md`. Nada para configurar no
-> Firebase. Antes, PR 61 — Céu removido, volta ao normal.**
+> **Estado atual: PR 63 — Entardecer meio-termo na cor do
+> chão.** A tarde ficava preta igual à noite (fundo escuro
+> fixo ainda por cima do filtro do canvas); agora o fundo do
+> entardecer deriva da paleta vigente — mistura 50% do ground
+> do dia com o fundo da noite, compensando o
+> `brightness(0.72)` para o visível ficar no meio do caminho
+> (padrão `#ae9973`, Morioh `#b7a3b6`). Dia e noite
+> inalterados, fundo opaco, sem céu. Detalhes em
+> `docs/PR63.md`. Nada para configurar no Firebase. Antes,
+> PR 62 — Cores do chão por período de volta ao pré-céu.** O
+> fundo transparente do PR 60 fazia o horizonte do céu vazar
+> onde não há chão (dia azul-água, tarde laranja-areia);
+> fonte única em `palette.js`, fundo opaco e só o filtro
+> básico de iluminação. Detalhes em `docs/PR62.md`. Antes,
+> PR 61 — Céu removido, volta ao normal.**
 > A pedido do Pablo (2026-12-14), o céu dos PRs 59/60 saiu:
 > sem sol/lua/nuvens, sem botão "Olhar o céu", pitch máximo de
 > volta a 70° e fundo do mapa opaco como antes. Ficam as 21
