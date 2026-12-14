@@ -1,8 +1,9 @@
 /**
  * Xandre — tests/pr59-estruturas-ceu-camera.test.mjs
  * PR 59: lote de 21 estruturas (interiores, exteriores, militar,
- * moto), sorteio de variante da árvore explícito ao plantar,
- * céu por período na faixa do horizonte e pitch até 85°.
+ * moto) e sorteio de variante da árvore explícito ao plantar.
+ * (O céu/pitch 85 do PR 59 foi removido no PR 61 a pedido do
+ * Pablo — testes do céu saíram junto; estruturas ficam.)
  * Fiação verificada no app montado (createApp), callbacks
  * chamados como o navegador chama (rAF com timestamp).
  */
@@ -20,9 +21,6 @@ import "../src/entities/structures/index.js";
 import { OBJ_TYPES, VEHICLE_SPEC, isVehicle } from "../src/entities/specs.js";
 import { sanitizeObject, objectParts, objectFeatures, vehicleBeams } from "../src/entities/objects.js";
 import { buildMatchesSearch, groupExisting } from "../src/ui/build.js";
-import {
-  MAX_PITCH, horizonFraction, skySceneFor, astroScreenPos, createSky,
-} from "../src/map/sky.js";
 import { makeCtx, token, FakeDocument, FakeWindow, FakeMap, FakeMapLibre, FakeMarker, FakeEl } from "./fakes.mjs";
 
 const NEW = [
@@ -222,104 +220,28 @@ test("árvore: plantar sorteia de verdade e grava (sequência determinística co
   }
 });
 
-test("céu puro: horizonte por pitch, cena por período, chuva/tempestade, paleta", () => {
-  assert.equal(MAX_PITCH, 85);
-  assert.equal(horizonFraction(55), 0);
-  assert.equal(horizonFraction(70), 0, "pitch antigo nunca mostrava horizonte");
-  assert.ok(horizonFraction(80) > 0.2 && horizonFraction(80) < 0.26);
-  assert.ok(horizonFraction(85) > 0.34 && horizonFraction(85) < 0.38);
-  const day = skySceneFor({ lightPreset: "day", weather: "off" });
-  assert.equal(day.sun, 1); assert.equal(day.moon, 0); assert.ok(day.cloudCount >= 5);
-  const dusk = skySceneFor({ lightPreset: "dusk", weather: "off" });
-  assert.equal(dusk.horizon.startsWith("#"), true);
-  assert.ok(dusk.sunHeight < day.sunHeight, "sol baixo no entardecer");
-  assert.ok(dusk.cloudCount >= 5, "nuvens mantidas no entardecer");
-  const night = skySceneFor({ lightPreset: "night", weather: "off" });
-  assert.equal(night.sun, 0); assert.equal(night.moon, 1); assert.equal(night.stars, 1);
-  const rain = skySceneFor({ lightPreset: "day", weather: "rain" });
-  assert.ok(rain.sun > 0 && rain.sun < 0.3, "chuva desbota o sol");
-  const storm = skySceneFor({ lightPreset: "day", weather: "storm" });
-  assert.equal(storm.sun, 0); assert.equal(storm.moon, 0); assert.ok(storm.darken > rain.darken);
-  // paleta tinge só o horizonte, de leve
-  const morioh = skySceneFor({ lightPreset: "day", weather: "off", mapPalette: "morioh",
-    mapColors: { ground: "#ffe3f1", grass: "#3ee6c4", forest: "#7b5cff", water: "#ff5ca8", road: "#fff3b0", avenue: "#ff8a00", urban: "#ffc7e3", building: "#b388ff" } });
-  assert.notEqual(morioh.horizon, day.horizon);
-  assert.equal(morioh.top, day.top, "topo do céu não briga com a paleta");
-  // astro some atrás do observador
-  assert.ok(astroScreenPos(150, 150, 0.6).alpha > 0.9);
-  assert.equal(astroScreenPos(150, 330, 0.6).alpha, 0);
-});
-
-test("fiação real: céu desenha no horizonte, transição suave, interior/oculto param", () => {
-  const { app, rafQueue } = makeApp();
-  assert.equal(typeof app.hooks.applySky, "function", "hook ligado no main.js");
-  assert.ok(app.sky, "sky no app montado");
-  app.runtime.map.pitch = 55;
-  assert.equal(app.sky.applySky(), true, "PR 60: céu é fundo mesmo sem horizonte (loop parado)");
-  app.runtime.map.pitch = 82;
-  app.runtime.map.bearing = 150; // olhando para o sol do dia
-  assert.equal(app.sky.applySky(), true);
-  assert.ok(rafQueue.length >= 1, "loop agendado pelo rAF do app");
-  rafQueue.shift()(200016); // rAF como o navegador chama
-  const canvas = app.sky._debug.canvas;
-  assert.ok(canvas, "canvas do céu criado");
-  assert.equal(canvas.className, "sky-canvas");
-  const ctx = canvas.getContext("2d");
-  assert.ok(ctx.ops.some((o) => o.op === "fillRect"), "faixa de céu pintada");
-  const dayTop = [...app.sky._debug.shown.top];
-  // troca para noite pelo caminho real (applyMapLight chama applySky)
-  app.state.lightPreset = "night";
-  app.wind.applyMapLight();
-  app.sky.tickSky(200700); // começa a transição
-  app.sky.tickSky(201300); // meio da transição (~1,2 s)
-  const mid = app.sky._debug.shown.top;
-  assert.ok(mid[2] < dayTop[2] && mid[2] > 10, `transição suave, não corte: ${dayTop} -> ${mid}`);
-  app.sky.tickSky(202500);
-  assert.ok(app.sky._debug.shown.moon > 0.9, "lua cheia no fim da transição");
-  assert.ok(app.sky._debug.shown.sun < 0.1);
-  // throttle: redesenho no máximo a cada 100 ms
-  const draws = app.sky._debug.draws;
-  app.sky.tickSky(202550);
-  assert.equal(app.sky._debug.draws, draws, "throttle de 100 ms");
-  // interior esconde
-  const parent = sanitizeObject({ id: "galpao", type: "galpao-industrial", cx: -46.62, cy: -23.6575, hx: 15, hy: 12, rot: 0, height: 8, color: "#666666" });
-  app.state.drawings.push(parent);
-  app.interiors.enterInterior(parent.id);
-  assert.equal(app.sky.applySky(), false, "dentro do interior não há céu");
-  app.interiors.exitInterior();
-  assert.equal(app.sky.applySky(), true);
-});
-
-test("pitch novo: mapa/slider/store em 85, botão Olhar o céu, clique/seleção intactos", () => {
+test("pitch normal: mapa/slider/store em 70, sem botão de céu, seleção intacta", () => {
   const mapJs = readFileSync(new URL("../src/map/map.js", import.meta.url), "utf8");
-  assert.match(mapJs, /maxPitch: 85/);
-  assert.match(mapJs, /deps\.sky\.applySky/);
+  assert.match(mapJs, /maxPitch: 70/);
   const html = readFileSync(new URL("../mapa3d.html", import.meta.url), "utf8");
-  assert.match(html, /id="rng-pitch"[^>]*max="85"/);
-  assert.ok(html.includes('id="btn-cam-sky"'));
-  const { app, doc } = makeApp();
-  // store aceita pitch 85 na câmera sincronizada (não corta em 70)
+  assert.match(html, /id="rng-pitch"[^>]*max="70"/);
+  assert.ok(!html.includes('id="btn-cam-sky"'), "sem botão Olhar o céu (PR 61)");
+  const { app } = makeApp();
+  // save antigo com pitch 85 (era do céu) corta no teto normal
   const payload = app.store.buildSavePayload();
   payload.settings.playerCam = { center: [-46.62, -23.6575], zoom: 17, pitch: 85, bearing: 10 };
   const player = makeApp({ players: true });
   player.app.sync.applyRemoteState({ t: "state", payload: JSON.parse(JSON.stringify(payload)), camMode: "free" });
-  assert.equal(player.app.state.playerCam.pitch, 85, "jogador recebe pitch 85");
-  // seleção continua funcionando com pitch alto (pick pelo gizmo)
+  assert.equal(player.app.state.playerCam.pitch, 70, "pitch antigo corta em 70, sem quebrar");
   app.build.placePointObject("container", { lng: -46.62, lat: -23.6575 });
   const cont = app.state.drawings.find((d) => d.type === "container");
-  app.runtime.map.pitch = 85;
+  app.runtime.map.pitch = 70;
   const picked = app.gizmo.pickObject({ x: 500, y: 350 }, { lng: cont.cx, lat: cont.cy });
   assert.ok(picked === cont || app.state.selectedObjectId === cont.id || picked?.id === cont.id,
-    `clique em pitch 85 seleciona: ${picked && picked.id}`);
-  // botão Olhar o céu inclina para 82
-  const btn = doc.getElementById("btn-cam-sky");
-  if (btn && typeof btn.click === "function") {
-    btn.click();
-    assert.ok(app.runtime.map.easeToCalls.some((c) => c.pitch === 82), "botão inclina para o céu");
-  }
+    `clique no pitch máximo seleciona: ${picked && picked.id}`);
 });
 
-test("sync: jogador recebe período + tempo e vê o mesmo céu; não controla", () => {
+test("sync: jogador recebe período + tempo (chuva); não controla", () => {
   const gm = makeApp();
   gm.app.state.lightPreset = "dusk";
   gm.doc.weatherButtons[2].click(); // tempestade
@@ -329,19 +251,4 @@ test("sync: jogador recebe período + tempo e vê o mesmo céu; não controla", 
   player.app.sync.applyRemoteState({ t: "state", payload, camMode: "free" });
   assert.equal(player.app.state.lightPreset, "dusk");
   assert.equal(player.app.state.weather, "storm");
-  player.app.runtime.map.pitch = 82;
-  assert.equal(player.app.sky.applySky(), true);
-  player.app.sky.tickSky(300000);
-  assert.equal(player.app.sky._debug.shown.sun, 0, "tempestade esconde o sol também no jogador");
-  assert.ok(player.app.sky._debug.shown.darken > 0.2);
-});
-
-test("céu não vaza névoa: faixa só acima do horizonte, canvas sem clique", () => {
-  const css = readFileSync(new URL("../mapa3d.css", import.meta.url), "utf8");
-  assert.match(css, /\.sky-canvas \{[^}]*pointer-events: none/s);
-  assert.match(css, /\.sky-canvas \{[^}]*z-index: 0/s, "PR 60: céu atrás do mapa (z 0)");
-  // a faixa pintada é fração do horizonte — nunca a tela toda
-  assert.ok(horizonFraction(85) < 0.4);
-  const sky = createSky({ state: { lightPreset: "night", weather: "off" }, runtime: { map: null }, hooks: {} });
-  assert.equal(sky.applySky(), true, "PR 60: fundo existe sem pitch (interior é quem esconde)");
 });

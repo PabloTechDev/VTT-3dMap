@@ -7,24 +7,30 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 60 — Céu como fundo de verdade.**
-> O céu foi para trás do canvas do mapa (background do estilo
-> transparente): estrutura/árvore/token que cruza o horizonte
-> desenha por cima do céu, sem linha de corte; marcador DOM
-> atrás da câmera some em vez de projetar gigante na frente.
-> Detalhes e roteiro em `docs/PR60.md`. Nada para configurar no
-> Firebase. Antes, PR 59 — Lote de estruturas + céu/câmera.
+> **Estado atual: PR 62 — Cores do chão por período de volta
+> ao pré-céu.** O fundo transparente do PR 60 fazia o horizonte
+> do céu vazar onde não há chão (dia azul-água, tarde
+> laranja-areia); agora fonte única em `palette.js` com os
+> valores de antes (dia = ground da paleta, entardecer
+> `#241c31`, noite `#080714`, fundo opaco) e só o filtro básico
+> de iluminação. Empilha sobre o PR 61 — mergear 61 e depois
+> 62. Detalhes em `docs/PR62.md`. Nada para configurar no
+> Firebase. Antes, PR 61 — Céu removido, volta ao normal.**
+> A pedido do Pablo (2026-12-14), o céu dos PRs 59/60 saiu:
+> sem sol/lua/nuvens, sem botão "Olhar o céu", pitch máximo de
+> volta a 70° e fundo do mapa opaco como antes. Ficam as 21
+> estruturas do PR 59, a chuva do PR 56 e o marcador atrás da
+> câmera sumindo (PR 60). Detalhes em `docs/PR61.md`. Nada para
+> configurar no Firebase. Antes, PR 59 — Lote de estruturas.
 > 21 estruturas novas (51 → 72 tipos): interiores de mercadinho/
 > casa (prateleira, balcão, mesa com cadeiras, cama, sofá,
 > geladeira, fogão, estante, caixas, barril), exteriores
 > (troncos de fogueira, container, antena parabólica, muro com
 > portão, sacos de lixo), militar (caminhão de comboio cap 12,
 > jipe cap 5, barricada, tenda de campanha, caixa de munição)
-> e **moto dirigível com garupa** (cap 2). Céu por período na
-> faixa do horizonte (sol/nuvens de dia, laranja no
-> entardecer, lua/estrelas à noite, transição suave, chuva por
-> cima) e pitch máximo 70° → **85°** (botão "Olhar o céu") —
-> detalhes e roteiro em `docs/PR59.md`. Nada para configurar no
+> e **moto dirigível com garupa** (cap 2) — detalhes e
+> roteiro em `docs/PR59.md` (a parte de céu/câmera dele foi
+> removida no PR 61). Nada para configurar no
 > Firebase. Antes, PR 58 — Limite de estruturas 800 → 3.000.
 > Para preencher o mapa quase inteiro: teto global de 3.000
 > (pais + filhos de interior, mesma semântica), com o refresh

@@ -147,7 +147,6 @@ import { createInitiative } from "./ui/initiative.js";
 import { createMinimap } from "./ui/minimap.js";
 import { createWind } from "./map/wind.js";
 import { createWeather } from "./map/weather.js";
-import { createSky } from "./map/sky.js";
 import { createHover } from "./ui/hover.js";
 import { createChrome } from "./ui/status.js";
 import { createToasts } from "./ui/toasts.js";
@@ -714,17 +713,7 @@ export function createApp(ctx = {}) {
     hooks: { ...hooks, requestAnimationFrame: rafFn, devicePixelRatio: win ? win.devicePixelRatio : 1 },
   });
   boxes.weather = weather;
-  // PR 59: céu por período (canvas de tela, faixa do horizonte).
-  // applyWeather também reaplica o céu: chuva desbota o astro e
-  // tempestade o esconde. applyMapLight (wind) chama
-  // hooks.applySky a cada troca de período/paleta/sync.
-  const sky = createSky({
-    state, runtime,
-    hooks: { ...hooks, requestAnimationFrame: rafFn, devicePixelRatio: win ? win.devicePixelRatio : 1 },
-  });
-  boxes.sky = sky;
-  hooks.applySky = () => sky.applySky();
-  hooks.applyWeather = () => { const m = weather.applyWeather(); sky.applySky(); return m; };
+  hooks.applyWeather = () => weather.applyWeather();
 
   const hover = createHover({ state, geo, runtime, fog, tokens, vehicles, portal, build, gizmo, pins, store, hooks });
   boxes.hover = hover;
@@ -804,7 +793,6 @@ export function createApp(ctx = {}) {
     setIntervalFn(portal.tickPortal, 100);
     mapApp.initMap();
     weather.applyWeather(); // PR 56: tempo salvo/sincronizado já cai na abertura
-    sky.applySky(); // PR 59: céu do período vigente na abertura
     movement.bindPlayerControls(); // PR 40 — WASD/setas/joystick/arrastar do próprio token
     hooks.initPhone(); // 12c — celular real desde o PR 8
     if (env.playersOnline) hooks.cloudPlayerBoot(); // 12e — cloud real desde o PR 10
@@ -865,7 +853,6 @@ export function createApp(ctx = {}) {
     fog.updateExploredBadge();
     mapApp.initMap();
     weather.applyWeather(); // PR 56
-    sky.applySky(); // PR 59
   }
 
   const app = {
@@ -897,7 +884,6 @@ export function createApp(ctx = {}) {
     minimap,
     wind,
     weather,
-    sky,
     hover,
     chrome,
     toasts,

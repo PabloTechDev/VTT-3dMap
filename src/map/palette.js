@@ -173,3 +173,25 @@ export function mixHex(a, b, f) {
   const c = pa.map((v, i) => Math.round(v + (pb[i] - v) * f));
   return `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
+
+/**
+ * PR 62 — cor do FUNDO do mapa (camada `background`, onde o
+ * estilo base não desenha chão) por período: EXATAMENTE como
+ * era antes do céu (PRs 59/60). De dia é o "ground" da paleta
+ * vigente; entardecer/noite são fundos escuros fixos e o resto
+ * do escurecimento é só o filtro básico do canvas
+ * (`.map-dusk`/`.map-night` em mapa3d.css) — o período NÃO
+ * troca a paleta do chão. Fonte única: `stylizeGround`
+ * (map.js, troca de paleta) e `applyMapLight` (wind.js, troca
+ * de período) leem daqui, para um caminho nunca pintar o fundo
+ * claro por cima do período escuro (nem o contrário). O fundo
+ * é sempre OPACO — fundo transparente foi o PR 60 (céu atrás
+ * do canvas tingindo o chão: dia azul-água, tarde laranja-areia),
+ * removido no PR 61 a pedido do Pablo.
+ */
+export const PERIOD_GROUND_BG = { dusk: "#241c31", night: "#080714" };
+export function groundBackgroundColor(lightPreset, colors) {
+  if (lightPreset === "night") return PERIOD_GROUND_BG.night;
+  if (lightPreset === "dusk") return PERIOD_GROUND_BG.dusk;
+  return (colors && colors.ground) || DEFAULT_MAP_COLORS.ground;
+}

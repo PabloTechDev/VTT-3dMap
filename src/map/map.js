@@ -58,7 +58,7 @@ import { explorationFogOpacity } from "./vision-fog.js";
 import { interiorFloorFeature, interiorHiddenLayers } from "../entities/interiors.js";
 import { mulberry32 } from "../core/rng.js";
 import { fcOf } from "../entities/objects.js";
-import { resolveMapColors, mixHex } from "./palette.js";
+import { resolveMapColors, mixHex, groundBackgroundColor } from "./palette.js";
 import { ensureGlowImages, glowIconSizeExpression, glowOpacityExpression, GLOW_IMAGE_POLE } from "./light-glow.js";
 
 /** Ordem das CHAMADAS de `addLayer` em `initMap()` (seção 10). */
@@ -185,7 +185,7 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       bearing: region.initialView.bearing,
       minZoom: 13.4,
       maxZoom: 22,
-      maxPitch: 85, // PR 59: teto do MapLibre — horizonte/céu visíveis (era 70, horizonte nunca entrava)
+      maxPitch: 70, // teto normal (PR 61 removeu o céu e o pitch 85 do PR 59)
       maxBounds: padded,
       antialias: true,
       // no mestre limita a resolução a 1,5x (telas retina com 2x-3x pesam muito); na aba dos jogadores mantém a nítida
@@ -231,8 +231,6 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       // (`move` cobre arrastar, girar, inclinar e zoom).
       if (deps.tokens && typeof deps.tokens.updateTokenDepthOrder === "function")
         deps.tokens.updateTokenDepthOrder();
-      // PR 59: a faixa de céu depende de pitch/bearing.
-      if (deps.sky && typeof deps.sky.applySky === "function") deps.sky.applySky();
     });
     m.on("move", () => {
       if (state.camControl && !playersMode && deps.camera && typeof deps.camera.onControlledMove === "function")
@@ -743,12 +741,12 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
       for (const layer of layers) {
         const id = layer.id;
         if (layer.type === "background") {
-          // PR 60: fundo do estilo TRANSPARENTE — quem pinta o
-          // fundo é o céu atrás do canvas (sky.js), para o
-          // horizonte não cortar estruturas/tokens. A cor segue
-          // gravada como referência/fallback, sem opacidade.
-          m.setPaintProperty(id, "background-color", colors.ground);
-          m.setPaintProperty(id, "background-opacity", 0);
+          // PR 62: fundo OPACO e na cor do período vigente
+          // (fonte única em palette.js) — trocar de paleta no
+          // entardecer/noite não pinta o fundo claro do dia por
+          // cima, e nada de fundo transparente (céu removido).
+          m.setPaintProperty(id, "background-color", groundBackgroundColor(state.lightPreset, colors));
+          m.setPaintProperty(id, "background-opacity", 1);
         } else if (layer.type === "fill" && !/building|mask|frame/i.test(id) && id !== "ground-patches") {
           const rule = GROUND_KEYS.find(([re]) => re.test(id));
           if (rule) m.setPaintProperty(id, "fill-color", groundFillColor(colors, rule[1], id));
