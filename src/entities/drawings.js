@@ -117,7 +117,7 @@ export function createDrawings({ state, geo, runtime = {}, poleRuntime = new Map
     const c = featCache.get(d.id);
     if (c && c.sig === sig) return c.feats;
     const feats = objectFeatures(d, poleRuntime);
-    featCache.set(d.id, { sig, feats });
+    featCache.set(d.id, { sig, feats, swayClones: new Map() });
     return feats;
   }
   const cloneSway = (f) => ({
@@ -125,6 +125,40 @@ export function createDrawings({ state, geo, runtime = {}, poleRuntime = new Map
     properties: f.properties,
     geometry: { type: "Polygon", coordinates: [f.geometry.coordinates[0].map((q) => [q[0], q[1]])] },
   });
+  // PR 58 (teto de 3.000): o clone da copa que o vento muta é
+  // CACHEADO junto das feições do objeto — antes, cada refresh
+  // clonava todas as copas (2.160 clones no cenário de 3.000) e
+  // reenviava todas as fontes ao MapLibre, que reindexa tudo.
+  // Com refs estáveis, `refreshDrawingsNow` só reenvia a fonte
+  // cujas feições mudaram de verdade. O anel original fica no
+  // WeakMap para resetar o clone quando o conjunto muda (o
+  // vento já mexeu nas coordenadas dele).
+  const swayOriginalRing = new WeakMap();
+  function cachedSwayClone(d, f) {
+    const entry = featCache.get(d.id);
+    if (!entry) return cloneSway(f);
+    let clone = entry.swayClones.get(f);
+    if (!clone) {
+      clone = cloneSway(f);
+      swayOriginalRing.set(clone, f.geometry.coordinates[0]);
+      entry.swayClones.set(f, clone);
+    }
+    return clone;
+  }
+  const sameRefs = (a, b) =>
+    !!a && !!b && a.length === b.length && a.every((f, i) => f === b[i]);
+  // Últimas feições enviadas por fonte (refs, não cópias).
+  const lastSent = { shapes: null, props: null, ghost: null, sway: null };
+  function sendSource(name, key, feats) {
+    const src = mapSource(name);
+    const prev = lastSent[key];
+    // Fonte recriada (outro objeto) recebe de novo, mesmo com as
+    // mesmas feições — senão a camada nasceria vazia.
+    if (prev && prev.src === src && sameRefs(prev.feats, feats)) return false;
+    lastSent[key] = { src, feats };
+    if (src) src.setData(fcOf(feats));
+    return true;
+  }
   // PR 27: clona uma feição com o `tier` sobrescrito — a geometria
   // é compartilhada (não é mutada); só `properties` é copiado.
   const cloneGhost = (f, tier) => ({
@@ -189,26 +223,38 @@ export function createDrawings({ state, geo, runtime = {}, poleRuntime = new Map
       }
       if (d.alpha > 0 && d.type !== "pole") ghost.push(...feats);
       else if (PROP_TYPES.includes(d.type))
-        for (const f of feats) (f.properties.sway ? sway : props).push(f.properties.sway ? cloneSway(f) : f);
+        for (const f of feats) (f.properties.sway ? sway : props).push(f.properties.sway ? cachedSwayClone(d, f) : f);
       else shapes.push(...feats);
     }
     const a = mapSource("drawings-source");
     if (preview) {
       // pré-visualização durante o arrasto: só a camada das formas muda
       if (a) a.setData(fcOf([...shapes, ...objectFeatures(preview, poleRuntime)]));
+      lastSent.shapes = null; // o próximo refresh completo reenvia
       return;
     }
     refreshCars();
-    if (a) a.setData(fcOf(shapes));
-    const b = mapSource("props-source");
-    if (b) b.setData(fcOf(props));
-    const g = mapSource("ghost-source");
-    if (g) g.setData(fcOf(ghost));
-    buildPropsWind(sway);
-    if (state.wind && propsWind.length) propsWindStep(nowFn() / 1000, false);
-    propsFC = fcOf(sway); // fonte própria das copas/folhas/mato: o vento só reenvia isto
-    const s = mapSource("sway-source");
-    if (s) s.setData(propsFC);
+    // PR 58: fonte com as mesmas feições (refs) não é reenviada
+    // — editar um sobrado não reindexa props/fantasmas/copas no
+    // MapLibre. Quem mudou, muda de ref (cache por assinatura).
+    sendSource("drawings-source", "shapes", shapes);
+    sendSource("props-source", "props", props);
+    sendSource("ghost-source", "ghost", ghost);
+    if (!sameRefs(lastSent.sway && lastSent.sway.feats, sway) || (lastSent.sway && lastSent.sway.src !== mapSource("sway-source"))) {
+      // Conjunto de copas mudou: reseta os anéis que o vento já
+      // mexeu, reconstrói o vento e envia. Conjunto igual: o
+      // tick do vento (swayProps) é quem reenvia, no ritmo dele.
+      for (const clone of sway) {
+        const ring = swayOriginalRing.get(clone);
+        if (ring) clone.geometry.coordinates[0] = ring.map((q) => [q[0], q[1]]);
+      }
+      buildPropsWind(sway);
+      if (state.wind && propsWind.length) propsWindStep(nowFn() / 1000, false);
+      propsFC = fcOf(sway); // fonte própria das copas/folhas/mato: o vento só reenvia isto
+      const s = mapSource("sway-source");
+      lastSent.sway = { src: s, feats: sway };
+      if (s) s.setData(propsFC);
+    }
     refreshPoleVisuals();
   }
 

@@ -11,7 +11,7 @@
  * - WEST / SOUTH / GRID_COLS / GRID_ROWS: seção 1. São os valores da
  *   região de Diadema, mas vivem aqui como fonte única; `regions/diadema.js`
  *   os reusa para compor a região (não há segunda cópia dos números).
- * - MAX_OBJECTS = 800: valor ORIGINAL da seção 5a (fora do PR 1).
+ * - MAX_OBJECTS = 3.000 (PR 58; original da seção 5a: 800).
  *   Ele está registrado aqui só como referência documentada. O store
  *   (src/core/store.js) NÃO o usa silenciosamente: `applyPayload()` só
  *   aplica o limite quando `deps.maxObjects` é injetado (ver PR1.md).
@@ -80,7 +80,7 @@ export const SAVE_VERSION = 3;
 
 // Limite de estruturas — valor original da seção 5a (fora do PR 1).
 // Ver o aviso no cabeçalho: o store não usa este valor por padrão.
-export const MAX_OBJECTS = 800;
+export const MAX_OBJECTS = 3000;
 
 // Profundidade máxima de `children` nos interiores (PR 21):
 // pai = 0, filho = 1, neto = 2. Além disso, `sanitizeObject`

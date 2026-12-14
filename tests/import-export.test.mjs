@@ -12,7 +12,7 @@
  * 1. Nível do store: com as deps ligadas (como o `main.js` faz agora),
  *    exportar → importar preserva prédios, casas, árvores, pedras,
  *    postes e veículos; tipos inválidos são descartados; o teto de
- *    800 objetos vale; sem as deps, importar com desenhos falha
+ *    teto de objetos vale; sem as deps, importar com desenhos falha
  *    (documenta o comportamento antigo que era o bug).
  * 2. Nível da fiação: teste estático de que `src/main.js` passa as
  *    deps para `createStore` — é esse o ponto que ficou faltando no
@@ -149,7 +149,7 @@ test("importação: tipo inválido é descartado, o resto importa", () => {
   assert.equal(state.drawings[0].id, "obj-predio");
 });
 
-test("importação: teto de 800 objetos vale na importação", () => {
+test("importação: teto de objetos vale na importação (PR 58: 3.000)", () => {
   const { state, store } = wiredStore();
   const many = Array.from({ length: MAX_OBJECTS + 50 }, (_, i) => ({
     ...house, id: `obj-${i}`, cx: -46.62 + (i % 100) * 0.0001, cy: -23.66,

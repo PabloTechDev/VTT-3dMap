@@ -40,7 +40,7 @@
  *   salvas para restaurar na saída) é RUNTIME: vive em
  *   `runtime.activeInterior`, NUNCA vai para o save. O save só
  *   carrega os `children` — entrar/sair não suja o save.
- * - Teto: o `MAX_OBJECTS` (800) é GLOBAL e conta pais + filhos
+ * - Teto: o `MAX_OBJECTS` (3.000) é GLOBAL e conta pais + filhos
  *   (ver `countObjects` / `enforceObjectBudget`). Um filho a mais
  *   que o teto não entra; na importação, o excesso de filhos é
  *   cortado (os mais fundos/últimos primeiro) e os pais ficam.
@@ -142,21 +142,25 @@ export function countObjects(drawings) {
  */
 export function enforceObjectBudget(drawings, maxObjects = MAX_OBJECTS) {
   const max = Number.isFinite(Number(maxObjects)) ? Number(maxObjects) : MAX_OBJECTS;
-  const trimOne = (list) => {
-    for (let i = list.length - 1; i >= 0; i--) {
+  // PR 58: uma passada só. Antes cortava um filho por vez
+  // recontando/revarrendo a árvore — O(n²) (222 ms medidos para
+  // cortar 2.000 de 5.000 num import grande; ver docs/PR58.md).
+  // A ordem de corte é a mesma: filhos mais fundos/últimos
+  // primeiro, subárvore do último pai antes dos anteriores.
+  let excess = countObjects(drawings) - max;
+  const cutChildren = (list) => {
+    for (let i = list.length - 1; i >= 0 && excess > 0; i--) {
       const d = list[i];
-      if (Array.isArray(d.children) && d.children.length) {
-        if (trimOne(d.children)) return true;
+      if (!Array.isArray(d.children) || !d.children.length) continue;
+      cutChildren(d.children);
+      while (excess > 0 && d.children.length) {
         d.children.pop();
-        if (!d.children.length) delete d.children;
-        return true;
+        excess -= 1;
       }
+      if (!d.children.length) delete d.children;
     }
-    return false;
   };
-  while (countObjects(drawings) > max && trimOne(drawings)) {
-    // corta um filho por vez, do mais fundo/último para o primeiro
-  }
+  if (excess > 0) cutChildren(drawings);
   if (drawings.length > max) drawings.splice(max);
   return drawings;
 }

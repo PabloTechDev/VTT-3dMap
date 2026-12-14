@@ -7,8 +7,15 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 57 — Árvores refeitas (5 tipos, troncos
-> inclinados).** Os galhos de face quadrada do PR 54 saíram:
+> **Estado atual: PR 58 — Limite de estruturas 800 → 3.000.**
+> Para preencher o mapa quase inteiro: teto global de 3.000
+> (pais + filhos de interior, mesma semântica), com o refresh
+> sem reenvio redundante de fontes ao MapLibre, corte de
+> importação em uma passada e histórico serializando uma vez
+> por lado — medição e limites em `docs/PR58.md`. Payload de
+> 3.000 estruturas ≈ 533 KB, folgado para localStorage/nuvem.
+> Nada para configurar no Firebase. Antes, PR 57 — Árvores
+> refeitas (5 tipos, troncos inclinados). Os galhos de face quadrada do PR 54 saíram:
 > agora são 1–3 troncos cilíndricos por árvore, os
 > tronquinhos inclinados terminando em copinha arredondada —
 > ramificada, frondosa, esguia, torta e jovem, sorteadas ao
@@ -284,8 +291,8 @@ docs/
 node --test tests/*.test.mjs
 ```
 
-1127 testes (1124 pass + 3 skipped pré-existentes; base PR 1–56
-medida com 1121 + 6 novos da PR 57), sem dependências, sem build.
+1133 testes (1130 pass + 3 skipped pré-existentes; base PR 1–57
+medida com 1127 + 6 novos da PR 58), sem dependências, sem build.
 Requer Node 18+ (ES Modules e `node:test`).
 
 Os testes do PR 26 e do PR 28 montam o app real via `createApp`

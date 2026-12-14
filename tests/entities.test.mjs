@@ -112,7 +112,7 @@ test("specs: VEHICLE_SPEC, OBJ_COLOR, OBJ_DEF_H e constantes idênticos ao origi
   assert.equal(OBJ_COLOR.grassH, "#2f8a3a");
   assert.equal(OBJ_DEF_H.building, 24);
   assert.equal(OBJ_DEF_H.campfire, 0.5);
-  assert.equal(MAX_OBJECTS, 800);
+  assert.equal(MAX_OBJECTS, 3000); // PR 58
   assert.equal(MIN_HALF, 0.75);
   assert.equal(POLE_TRIGGER_M, 100);
   assert.equal(POLE_LIGHT_FACTOR, 3.3);

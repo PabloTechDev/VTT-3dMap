@@ -61,7 +61,7 @@
  *   conhecem); hoje eles desfazem qualquer ação, não só
  *   movimentos. O limite continua 20 ações, somando os dois
  *   tipos — um snapshot guarda o `state.drawings` inteiro
- *   (até 800 objetos), então 20 entradas são o teto de memória
+ *   (até 3.000 objetos), então 20 entradas são o teto de memória
  *   aceito por este PR (ver `docs/PR24.md`, "Riscos").
  */
 
@@ -155,10 +155,17 @@ export function drawingIds(drawings) {
  * mudança.
  */
 export function pushDrawingsHistory(state, before, hooks = {}) {
-  const beforeSnap = cloneDrawings(before);
-  const afterSnap = cloneDrawings(state.drawings);
-  if (JSON.stringify(beforeSnap) === JSON.stringify(afterSnap)) return false;
-  pushHistory(state, { kind: "drawings", before: beforeSnap, after: afterSnap }, hooks);
+  // PR 58: serializa uma vez só por lado (antes eram 2 clones +
+  // 2 stringify de comparação — com 3.000 estruturas, ~1 MB de
+  // JSON por edição). O snapshot é o parse do mesmo texto.
+  const beforeJson = JSON.stringify(before || []);
+  const afterJson = JSON.stringify(state.drawings || []);
+  if (beforeJson === afterJson) return false;
+  pushHistory(
+    state,
+    { kind: "drawings", before: JSON.parse(beforeJson), after: JSON.parse(afterJson) },
+    hooks,
+  );
   return true;
 }
 
