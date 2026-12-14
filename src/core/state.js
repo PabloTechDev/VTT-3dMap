@@ -59,7 +59,7 @@ export function createState(region, opts = {}) {
     wind: false,
     shadows: false,
     lightPreset: "day",
-    weather: "off", // PR 56: tempo do mapa (off|rain|storm), em settings
+    weather: "off", // PR 56/64: tempo do mapa (off|rain|storm|snow), em settings
     // PR 46: cores do terreno — preset vigente ("normal" vivo,
     // bizarras ou "custom") + conjunto editável. Vai em
     // `settings` do save e sincroniza para os jogadores.

@@ -59,7 +59,7 @@ import { interiorFloorFeature, interiorHiddenLayers } from "../entities/interior
 import { mulberry32 } from "../core/rng.js";
 import { fcOf } from "../entities/objects.js";
 import { resolveMapColors, mixHex, groundBackgroundColor } from "./palette.js";
-import { ensureGlowImages, glowIconSizeExpression, glowOpacityExpression, GLOW_IMAGE_POLE } from "./light-glow.js";
+import { ensureGlowImages, glowIconSizeExpression, glowOpacityExpression, GLOW_IMAGE_POLE, GLOW_IMAGE_BEAM } from "./light-glow.js";
 
 /** Ordem das CHAMADAS de `addLayer` em `initMap()` (seção 10). */
 export const MAP_LAYER_ORDER = [
@@ -381,14 +381,34 @@ export function createMapApp({ state, geo, region, runtime = {}, env = {}, hooks
         },
         "drawings-3d",
       );
-      // feixe dos faróis (só visual, no chão)
+      // PR 64 — feixe dos faróis em gradiente (só visual, no
+      // chão): mesma técnica aprovada dos postes (PR 48-52) —
+      // camada symbol deitada no chão com textura de cone
+      // suave que termina em zero, no lugar dos 2 cones de
+      // `fill` com bordas/faixas. Uma feição por veículo,
+      // `icon-rotate` aponta o cone para a frente, tamanho
+      // ancorado no mundo pela mesma expressão (interpolate
+      // externo com zoom, PR 49; coalesce em tudo, PR 51).
+      // Continua abaixo de drawings-3d e da fog-layer: não
+      // vaza pela névoa/FOV. Como symbol do app, está isenta
+      // do toggle de nomes (MAP_LAYER_ORDER, PR 51) e a
+      // visibilidade é reafirmada em `updateGlowOpacity`.
       m.addSource("beams-source", { type: "geojson", data: EMPTY_FC });
       m.addLayer(
         {
           id: "beam-glow",
-          type: "fill",
+          type: "symbol",
           source: "beams-source",
-          paint: { "fill-color": "#fff1b8", "fill-opacity": ["*", ["coalesce", ["get", "o"], 0], 1] },
+          layout: {
+            "icon-image": ["coalesce", ["get", "icon"], GLOW_IMAGE_BEAM],
+            "icon-size": glowIconSizeExpression(region.initialView.center[1]),
+            "icon-rotate": ["coalesce", ["get", "rot"], 0],
+            "icon-pitch-alignment": "map",
+            "icon-rotation-alignment": "map",
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+          paint: { "icon-opacity": glowOpacityExpression(state.lightPreset) },
         },
         "drawings-3d",
       );

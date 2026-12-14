@@ -216,7 +216,7 @@ test("vehicleParts: carro 11 peças, ônibus 13, metrô 30, bicicleta 9; faróis
   assert.ok(off.some((p) => p.color === TL_OFF));
   assert.ok(on.some((p) => p.color === TL_ON));
   assert.equal(vehicleBeams(carObj({ lights: false })), null);
-  assert.equal(vehicleBeams(carObj({ lights: true })).length, 2);
+  assert.equal(vehicleBeams(carObj({ lights: true })).length, 1); // PR 64: 1 feição de gradiente, sem os 2 cones
 });
 
 test("wall/hut/campfire/palm/grass: contagens e determinismo", () => {

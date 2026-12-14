@@ -60,7 +60,7 @@
 import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON } from "../config/constants.js";
 import { PROP_TYPES, isVehicle, INTERIOR_PARENT_GHOST_TIER } from "./specs.js";
 import { fcOf, objectFeatures } from "./objects.js";
-import { flattenDrawings } from "./interiors.js";
+import { flattenDrawings, findParentOf } from "./interiors.js";
 
 export function createFeatCache() {
   return new Map();
@@ -85,6 +85,7 @@ export function objSig(d, poleRuntime = new Map()) {
     // o portal com a cor velha.
     d.portalColor2 || "", d.portalBoltColor || "", d.portalParticleColor || "",
     d.variant || "", // PR 54: variante da árvore muda a geometria
+    d.pitch || 0, d.roll || 0, // PR 64: giro vertical muda a geometria
   ].join("|");
 }
 
@@ -112,13 +113,31 @@ export function createDrawings({ state, geo, runtime = {}, poleRuntime = new Map
     return map && typeof map.getSource === "function" ? map.getSource(name) : null;
   }
 
-  function cachedFeatures(d) {
-    const sig = objSig(d, poleRuntime);
+  function cachedFeatures(d, parents = null) {
+    // PR 64: filho de interior acompanha o tombo do pai na
+    // renderização — a cadeia de pais entra na assinatura,
+    // senão tombar o pai não invalidaria o cache do filho.
+    const chain = parents || parentChainOf(d);
+    const sig = objSig(d, poleRuntime) +
+      (chain.length ? "|" + chain.map((p) => `${p.id}:${p.pitch || 0}:${p.roll || 0}:${p.zOffset || 0}`).join(",") : "");
     const c = featCache.get(d.id);
     if (c && c.sig === sig) return c.feats;
-    const feats = objectFeatures(d, poleRuntime);
+    const feats = objectFeatures(d, poleRuntime, { parents: chain });
     featCache.set(d.id, { sig, feats, swayClones: new Map() });
     return feats;
+  }
+  /** Cadeia de pais (imediato primeiro) — só dentro de interior a vista renderiza filhos. */
+  function parentChainOf(d) {
+    if (typeof hooks.interiorParent !== "function" || !hooks.interiorParent()) return [];
+    const chain = [];
+    let cur = d;
+    for (let i = 0; i < 4; i++) {
+      const parent = findParentOf(state, cur.id);
+      if (!parent) break;
+      chain.push(parent);
+      cur = parent;
+    }
+    return chain;
   }
   const cloneSway = (f) => ({
     type: "Feature",

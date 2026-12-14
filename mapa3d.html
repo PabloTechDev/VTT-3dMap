@@ -753,6 +753,9 @@
                 <button class="btn btn-sm" id="btn-existing-scale" type="button">Aplicar tamanho</button>
                 <label class="op-f">Altura <input id="existing-height" type="number" min="0.5" max="300" step="0.5" /> m</label>
                 <button class="btn btn-sm" id="btn-existing-height" type="button">Aplicar altura</button>
+                <label class="op-f">Tombar frente <input id="existing-pitch" type="number" min="-180" max="180" step="5" value="0" />°</label>
+                <label class="op-f">Tombar lado <input id="existing-roll" type="number" min="-180" max="180" step="5" value="0" />°</label>
+                <button class="btn btn-sm" id="btn-existing-tilt" type="button">Aplicar tombo</button>
               </div>
               <div class="row">
                 <button class="btn btn-sm" id="btn-existing-pole-on" type="button">Acender postes selecionados</button>
@@ -793,8 +796,8 @@
           <label class="check"><span>Mostrar nomes de ruas e lugares</span><input id="chk-map-labels" type="checkbox" checked /></label>
           <div class="row"><button class="btn light-preset" data-light="day" type="button">Dia</button><button class="btn light-preset" data-light="dusk" type="button">Entardecer</button><button class="btn light-preset" data-light="night" type="button">Noite</button></div>
           <p class="hint" style="margin-bottom:4px">Tempo</p>
-          <div class="row"><button class="btn weather-btn" data-weather="off" type="button" aria-pressed="true">Sem chuva</button><button class="btn weather-btn" data-weather="rain" type="button" aria-pressed="false">Chuva</button><button class="btn weather-btn" data-weather="storm" type="button" aria-pressed="false">Tempestade</button></div>
-          <p class="hint">A chuva só existe onde a câmera está olhando e some ao afastar o mapa, para não pesar. Sincroniza para os jogadores; dentro de interior não chove.</p>
+          <div class="row"><button class="btn weather-btn" data-weather="off" type="button" aria-pressed="true">Sem chuva</button><button class="btn weather-btn" data-weather="rain" type="button" aria-pressed="false">Chuva</button><button class="btn weather-btn" data-weather="storm" type="button" aria-pressed="false">Tempestade</button><button class="btn weather-btn" data-weather="snow" type="button" aria-pressed="false">Neve</button></div>
+          <p class="hint">Chuva e neve só existem onde a câmera está olhando e somem ao afastar o mapa, para não pesar. Sincroniza para os jogadores; dentro de interior não chove nem neva.</p>
           <details class="build-sub" id="map-colors-opts">
             <summary>Cores do mapa</summary>
             <div class="build-sub-body">
@@ -1015,6 +1018,8 @@
     <label class="op-f">Altura <input id="obj-height" type="number" min="0.5" max="300" step="0.5" /> m</label>
     <label class="op-f">Elevação <input id="obj-z" type="number" min="-300" max="300" step="0.5" /> m</label>
     <label class="op-f">Giro <input id="obj-rot" type="number" min="-360" max="360" step="5" /> °</label>
+    <label class="op-f" title="Giro vertical: tombar para frente/trás (alça ⤴, Shift = 15°)">Tombar frente <input id="obj-pitch" type="number" min="-180" max="180" step="5" /> °</label>
+    <label class="op-f" title="Giro vertical: tombar para o lado (alça ⤵, Shift = 15°)">Tombar lado <input id="obj-roll" type="number" min="-180" max="180" step="5" /> °</label>
     <label class="op-f" id="obj-thick-wrap" hidden>Espessura <input id="obj-thick" type="number" min="0.3" max="8" step="0.2" /> m</label>
     <label class="op-f" id="obj-lights-wrap" hidden><input id="obj-lights" type="checkbox" /> Faróis</label>
     <label class="op-f" id="obj-scale-wrap" hidden>Tamanho <input id="obj-scale" type="range" min="0.4" max="3" step="0.05" value="1" /> <output id="obj-scale-out">100%</output></label>

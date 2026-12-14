@@ -123,12 +123,12 @@ test("z: gizmo tem alça elevate (retângulo e veículo); altura continua separa
   gizmo.selectObject("a");
   assert.deepEqual(
     gizmo._debug.gizmo.map((g) => g.kind),
-    ["edge", "edge", "edge", "edge", "height", "elevate"],
+    ["edge", "edge", "edge", "edge", "height", "elevate", "pitch", "roll"],
   );
   const car = { id: "c", type: "car", cx: -46.61, cy: -23.6575, hx: 2.3, hy: 1, rot: 0, height: 1.8, color: "#b83a4b" };
   state.drawings.push(car);
   gizmo.selectObject("c");
-  assert.deepEqual(gizmo._debug.gizmo.map((g) => g.kind), ["elevate"], "veículo: só elevação (altura é forçada pelo spec)");
+  assert.deepEqual(gizmo._debug.gizmo.map((g) => g.kind), ["elevate", "pitch", "roll"], "veículo: elevação + tombar (altura é forçada pelo spec)");
 });
 
 test("z: arrastar a alça elevate muda zOffset sem mudar height; soltar empilha no histórico", () => {
@@ -169,7 +169,7 @@ test("z: positionGizmo coloca a alça elevate acima do topo ELEVADO (não do top
   state.drawings.push(d);
   gizmo.selectObject("a");
   const t = (kind) => gizmo._debug.gizmo.find((g) => g.kind === kind).el.firstChild.style.transform;
-  const off = (s) => -parseFloat(s.match(/translateY\((-?[\d.]+)px\)/)[1]);
+  const off = (s) => -parseFloat(s.match(/translate\(-?[\d.]+px, (-?[\d.]+)px\)/)[1]); // PR 64: translate(x, y)
   assert.ok(off(t("elevate")) > off(t("height")), "elevate flutua acima da alça de altura");
 });
 

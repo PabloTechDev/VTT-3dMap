@@ -1161,6 +1161,26 @@ export function createBuild({
     return { changed: targets.length };
   }
 
+  /**
+   * PR 64 — tombar em massa (pitch/roll em graus, ±180) nas
+   * selecionadas de Construções existentes: uma operação, um
+   * Ctrl+Z, pelo mesmo `afterBulk`. Vale para veículos também
+   * (capotar a frota inteira é cena válida).
+   */
+  function bulkTilt(pitchDeg, rollDeg) {
+    const targets = existingSelection();
+    if (!targets.length) return { changed: 0 };
+    const toRad = (deg) => Math.round(((clamp(Number(deg) || 0, -180, 180) * Math.PI) / 180) * 1e6) / 1e6;
+    const pitch = toRad(pitchDeg), roll = toRad(rollDeg);
+    const before = cloneDrawings(state.drawings);
+    for (const { d } of targets) {
+      if (pitch) d.pitch = pitch; else delete d.pitch;
+      if (roll) d.roll = roll; else delete d.roll;
+    }
+    afterBulk(before, `Tombo aplicado a ${targets.length}.`);
+    return { changed: targets.length };
+  }
+
   /** Por que um item não pode ser substituído (null = pode). */
   function replaceBlockReason(d, destType) {
     const api = interiorsApi();
@@ -1439,6 +1459,7 @@ export function createBuild({
     onClick("btn-existing-color", () => bulkColor(getEl("existing-color") ? getEl("existing-color").value : ""));
     onClick("btn-existing-scale", () => bulkScale((Number(getEl("existing-scale")?.value) || 100) / 100));
     onClick("btn-existing-height", () => bulkHeight(getEl("existing-height")?.value));
+    onClick("btn-existing-tilt", () => bulkTilt(getEl("existing-pitch")?.value, getEl("existing-roll")?.value));
     onClick("btn-existing-pole-on", () => bulkPoleLit(true));
     onClick("btn-existing-pole-off", () => bulkPoleLit(false));
     onClick("btn-existing-replace", () => armReplace());
@@ -1478,6 +1499,26 @@ export function createBuild({
       else if (typeof hooks.afterObjectChange === "function") hooks.afterObjectChange(d);
       persistState();
     }));
+    // PR 64 — giro vertical pelo painel (graus, ±180): vale
+    // para toda a seleção, com UM passo de histórico (Ctrl+Z
+    // destomba de uma vez). Zero apaga o campo.
+    for (const [id, field] of [["obj-pitch", "pitch"], ["obj-roll", "roll"]]) {
+      on(id, "change", () => {
+        const ds = selectedObjects();
+        if (!ds.length) return;
+        const before = cloneDrawings(state.drawings);
+        const deg = clamp(Number(getEl(id).value) || 0, -180, 180);
+        const rad = Math.round(((deg * Math.PI) / 180) * 1e6) / 1e6;
+        for (const d of ds) {
+          if (rad) d[field] = rad;
+          else delete d[field];
+        }
+        if (gizmo && typeof gizmo.afterObjectsChange === "function") gizmo.afterObjectsChange(ds);
+        else refreshDrawings();
+        recordDrawings(before);
+        persistState();
+      });
+    }
     on("obj-rot", "change", withObj((d) => {
       const r = ((Number(getEl("obj-rot").value) || 0) * Math.PI) / 180;
       d.rot = Math.atan2(Math.sin(r), Math.cos(r));
@@ -1711,6 +1752,7 @@ export function createBuild({
     bulkColor,
     bulkScale,
     bulkHeight,
+    bulkTilt,
     bulkPoleLit,
     armReplace,
     cancelReplace,

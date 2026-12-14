@@ -228,7 +228,7 @@ test("campanha antiga completa: luz acesa à noite (postes, fogueira, farol)", (
     assert.ok(map.hasImage(f.properties.icon), "textura da feição registrada");
   }
   const beams = map.getSource("beams-source").data;
-  assert.equal(beams.features.length, 4, "2 carros antigos com farol = 2 cones cada");
+  assert.equal(beams.features.length, 2, "PR 64: 2 carros antigos com farol = 1 gradiente cada");
   for (const f of beams.features) assert.ok(Number.isFinite(f.properties.o));
   // Opacidade noturna da camada > 0 para a feição real do poste antigo.
   const def = map.layerDefs["pole-glow"];
@@ -278,7 +278,7 @@ test("sanitize: null é ausência, não zero (height/cx/scale de save antigo)", 
   assert.equal(vehicleScale({ scale: null }), 1);
   const car = sanitizeObject({ type: "car", cx: -46.62, cy: -23.65, scale: null, lights: true }, 0);
   assert.equal(car.scale, 1, "carro antigo não encolhe para 0,4×");
-  assert.ok(vehicleBeams(car)?.length === 2, "farol do carro antigo continua gerando feixe");
+  assert.ok(vehicleBeams(car)?.length === 1, "farol do carro antigo continua gerando feixe (PR 64: gradiente único)");
 });
 
 test("glowFeature: raio/coordenadas tortos viram feição avaliável", () => {

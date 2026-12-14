@@ -56,6 +56,7 @@ import { METERS_PER_DEG_LAT, METERS_PER_DEG_LON, INTERIOR_MAX_DEPTH } from "../c
 import { mulberry32 } from "../core/rng.js";
 import { shade, treeParts, circlePolygon, normalizeTreeVariant, deriveTreeVariant, treeSwayPhase } from "../map/trees.js";
 import { EMPTY_FC } from "../map/geojson.js";
+import { GLOW_IMAGE_BEAM, GLOW_BASE_OPACITY_BEAM } from "../map/light-glow.js";
 import {
   OBJ_TYPES, VEHICLE_SPEC, isVehicle, vehicleScale, OBJ_COLOR, OBJ_DEF_H,
   GHOST_TIERS, MIN_HALF, MAX_OBJECTS, POLE_LIGHT_FACTOR, HL_ON, HL_OFF, TL_ON, TL_OFF,
@@ -110,6 +111,49 @@ export const poleIsOn = (d, poleRuntime = new Map()) =>
   (!d.faulty || !poleRuntime.has(d.id) || poleRuntime.get(d.id).on !== false);
 
 export const rotDeg = (d) => (d.rot * 180) / Math.PI;
+
+/**
+ * PR 64 — giro vertical (pitch/roll). Limite ±180°: tombar até
+ * deitar (90°) e até virar de cabeça para baixo (180°) cobre
+ * qualquer pose; passar disso é a mesma pose de novo. Valor
+ * ausente/inválido (save antigo, import torto) = 0, sem tombo.
+ */
+export const TILT_MAX_RAD = Math.PI;
+export function normalizeTilt(v) {
+  const n = Number(v);
+  if (v === null || v === undefined || v === "" || typeof v === "boolean" || !Number.isFinite(n))
+    return 0;
+  const c = clamp(n, -TILT_MAX_RAD, TILT_MAX_RAD);
+  return clamp(Math.round(c * 1e6) / 1e6, -TILT_MAX_RAD, TILT_MAX_RAD);
+}
+export const tiltOf = (d) => ({
+  pitch: normalizeTilt(d && d.pitch),
+  roll: normalizeTilt(d && d.roll),
+});
+export const hasTilt = (d) => {
+  const t = tiltOf(d);
+  return t.pitch !== 0 || t.roll !== 0;
+};
+
+/**
+ * Gira um ponto local (u, v, z em metros) pelo pitch/roll em
+ * torno do pivô (0, 0, pivotZ) — o centro do volume, como o
+ * gizmo do Roblox: tombar não teleporta a estrutura, ela gira
+ * no lugar (deitar um prédio de 12 m o deita em torno do meio
+ * dele; use Elevação para encostar no chão se quiser).
+ * Pitch positivo = topo tomba para a frente (+x local);
+ * roll positivo = topo tomba para o lado (+y local).
+ */
+export function rotateTiltPoint(u, v, z, pitch, roll, pivotZ = 0) {
+  const dz = z - pivotZ;
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const u1 = u * cp + dz * sp;
+  const z1 = -u * sp + dz * cp;
+  const cr = Math.cos(roll), sr = Math.sin(roll);
+  const v1 = v * cr + z1 * sr;
+  const z2 = -v * sr + z1 * cr;
+  return [u1, v1, z2 + pivotZ];
+}
 export const fcOf = (features) => ({ type: "FeatureCollection", features });
 
 /** Valida/normaliza uma estrutura. Também converte o formato antigo (a/b).
@@ -188,6 +232,16 @@ export function sanitizeObject(d, idx, opts = {}) {
     // sem o campo migram sozinhos. Não muda a altura, só desloca
     // o volume inteiro (ver `objectFeatures`).
     zOffset: clamp(num(d.zOffset, 0), -300, 300),
+    // PR 64 — giro vertical: `pitch` (tombar frente/trás, em
+    // torno do eixo local Y) e `roll` (tombar para o lado, em
+    // torno do eixo local X), em radianos como `rot`, clamp
+    // ±180° (virar de cabeça para baixo é permitido, como no
+    // Roblox; além disso repetiria a mesma pose). Padrão 0 =
+    // comportamento de sempre; o campo só é materializado
+    // quando diferente de zero, então save antigo abre e
+    // regrava sem ganhar campo novo. Ver `objectFeatures`.
+    ...(normalizeTilt(d.pitch) ? { pitch: normalizeTilt(d.pitch) } : null),
+    ...(normalizeTilt(d.roll) ? { roll: normalizeTilt(d.roll) } : null),
     color: /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : OBJ_COLOR[d.type],
   };
   if (d.type === "pole") {
@@ -764,25 +818,46 @@ export function vehicleParts(d, poleRuntime = new Map()) {
   }));
 }
 
-/** Feixe de luz no chão (só visual) à frente do veículo com os faróis acesos. */
+/**
+ * PR 64 — feixe de luz no chão à frente do veículo com os
+ * faróis acesos: UMA feição de gradiente (textura de cone
+ * suave de `map/light-glow.js`, camada symbol deitada no
+ * chão, igual à poça dos postes), no lugar dos 2 cones de
+ * `fill` sobrepostos cujas bordas duras viravam faixas e se
+ * cruzavam com a luz do poste vizinho. O ponto fica no centro
+ * do alcance (`r` = metade do alcance em metros, a textura
+ * quadrada cobre o cone inteiro), `rot` é o `icon-rotate` em
+ * graus (horário; a textura aponta para +x/leste, então
+ * rot = -graus do `rot` do veículo) e `o` a opacidade-base —
+ * a intensidade por período entra na camada, como nos postes.
+ * Acompanha direção, escala do veículo (alcance proporcional)
+ * e vale para todo veículo com `beam` no spec. Veículo
+ * tombado (pitch/roll) mantém o feixe no chão à frente, como
+ * o glow do poste elevado (PR 29): é luz no chão, não volume.
+ */
 export function vehicleBeams(d, poleRuntime = new Map()) {
   if (!vehicleLit(d, poleRuntime)) return null;
   const spec = VEHICLE_SPEC[d.type];
   if (!spec || !Number.isFinite(Number(spec.beam))) return null;
-  const L = Number.isFinite(Number(d.hx)) ? Number(d.hx) : spec.hx;
-  const W = Number.isFinite(Number(d.hy)) ? Number(d.hy) : spec.hy;
-  const B = Number(spec.beam);
-  const cone = (len, sp, o) => ({
-    type: "Feature",
-    properties: { o },
-    geometry: {
-      type: "Polygon",
-      coordinates: [
-        placeRing(d, [[L - 0.2, -W * 0.55], [L + len, -W * 0.55 - len * sp], [L + len, W * 0.55 + len * sp], [L - 0.2, W * 0.55]]),
-      ],
+  const s = vehicleScale(d);
+  const L = (Number.isFinite(Number(d.hx)) ? Number(d.hx) : spec.hx * s);
+  const B = Number(spec.beam) * s;
+  // PR 51: null não é 0 — veículo torto sem centro não gera feixe.
+  const isNum = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  if (!(B > 0) || !isNum(d.cx) || !isNum(d.cy)) return null;
+  const [cx, cy] = localToLngLat(d, L - 0.2 * s + B / 2, 0);
+  return [
+    {
+      type: "Feature",
+      properties: {
+        r: B / 2,
+        o: GLOW_BASE_OPACITY_BEAM,
+        rot: -((Number(d.rot) || 0) * 180) / Math.PI,
+        icon: GLOW_IMAGE_BEAM,
+      },
+      geometry: { type: "Point", coordinates: [cx, cy] },
     },
-  });
-  return [cone(B, 0.34, 0.14), cone(B * 0.62, 0.16, 0.16)];
+  ];
 }
 
 /** Muro/cerca: caminho livre; cada trecho vira um retângulo fino (pontas quadradas), tudo no mesmo objeto. */
@@ -2015,36 +2090,169 @@ export function tentParts(d) {
   return parts;
 }
 
-export function objectFeatures(d, poleRuntime = new Map()) {
+/**
+ * PR 64 — quantas lâminas horizontais uma peça tombada vira.
+ * A extrusão do MapLibre é sempre vertical (pegada + base +
+ * altura): não existe prisma inclinado na spec. A inclinação
+ * real sai fatiando cada peça em lâminas horizontais finas,
+ * cada uma com a pegada deslocada pela rotação naquela altura
+ * e base/altura cobrindo os cantos girados da lâmina — o
+ * volume tomba de verdade (silhueta, pegada e altura batem
+ * com a rotação), com degraus de no máximo ~0,5 m de
+ * deslocamento lateral entre lâminas. Teto de 28 por peça:
+ * só objeto tombado paga, e o custo é por objeto editado, não
+ * por frame (cache por assinatura, como sempre).
+ */
+export function tiltSliceCount(thickness, pitch, roll) {
+  const t = Math.max(0, Number(thickness) || 0);
+  const sin = Math.max(Math.abs(Math.sin(pitch || 0)), Math.abs(Math.sin(roll || 0)));
+  if (!t || !sin) return 1;
+  return clamp(Math.ceil(Math.max(t / 1.5, (t * sin) / 0.5)), 1, 28);
+}
+
+export function objectFeatures(d, poleRuntime = new Map(), opts = {}) {
   const preview = d.id === "preview";
   // PR 29 — eixo Z: o volume inteiro desloca junto (base e
   // altura somam `zOffset`); o preview continua no chão.
   const z = Number.isFinite(Number(d.zOffset)) ? Number(d.zOffset) : 0;
   const fin = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-  return objectParts(d, poleRuntime).map((p, i) => ({
-    type: "Feature",
-    properties: {
-      id: d.id,
-      // PR 51: base/height sempre números finitos — peça de
-      // objeto antigo/incompleto não derruba a camada 3D com
-      // null/NaN na expressão fill-extrusion.
-      base: preview ? 0 : fin(p.base) + z,
-      height: preview ? 1 : fin(p.height) + z,
-      color: typeof p.color === "string" && p.color ? p.color : "#8a8f98",
-      // copas das árvores construídas balançam com a ventania
-      // (1 = copa baixa, 2 = copa alta; 3 = palmeira; 4 = mato;
-      // troncos, inclusive os inclinados do PR 57, são firmes).
-      // A fase é a da árvore inteira, para as copas balançarem
-      // coerentes.
-      sway: preview ? 0 : p.sway || 0,
-      ...(d.type === "tree" ? { phase: treeSwayPhase(d.cx, d.cy) } : null),
-      tier: d.alpha || 0,
-    },
-    geometry: { type: "Polygon", coordinates: [placeRing(d, p.pts)] },
-  }));
+  // PR 64 — giro vertical: `opts.parents` é a cadeia de pais
+  // do interior (pai imediato primeiro). Filho acompanha o
+  // tombo do pai por composição de transformações na
+  // renderização — os dados do filho não são reescritos, então
+  // destombar o pai devolve o interior exatamente como era.
+  const parents = !preview && opts && Array.isArray(opts.parents) ? opts.parents.filter(Boolean) : [];
+  const own = tiltOf(d);
+  const tilted = !preview && (own.pitch || own.roll || parents.some((p) => hasTilt(p)));
+  const propsOf = (p) => ({
+    id: d.id,
+    // PR 51: base/height sempre números finitos — peça de
+    // objeto antigo/incompleto não derruba a camada 3D com
+    // null/NaN na expressão fill-extrusion.
+    color: typeof p.color === "string" && p.color ? p.color : "#8a8f98",
+    // copas das árvores construídas balançam com a ventania
+    // (1 = copa baixa, 2 = copa alta; 3 = palmeira; 4 = mato;
+    // troncos, inclusive os inclinados do PR 57, são firmes).
+    // A fase é a da árvore inteira, para as copas balançarem
+    // coerentes.
+    sway: preview ? 0 : p.sway || 0,
+    ...(d.type === "tree" ? { phase: treeSwayPhase(d.cx, d.cy) } : null),
+    tier: d.alpha || 0,
+  });
+  if (!tilted) {
+    return objectParts(d, poleRuntime).map((p) => ({
+      type: "Feature",
+      properties: {
+        ...propsOf(p),
+        base: preview ? 0 : fin(p.base) + z,
+        height: preview ? 1 : fin(p.height) + z,
+      },
+      geometry: { type: "Polygon", coordinates: [placeRing(d, p.pts)] },
+    }));
+  }
+  // Transforma um ponto local da peça (u, v, altura) para
+  // lng/lat + altura final, aplicando o tombo próprio e o de
+  // cada pai (do imediato ao avô), com pivô no centro do
+  // volume de cada um (altura/2) e o `zOffset` de cada um.
+  const transform = (u, v, zz) => {
+    let [x, y, h] = rotateTiltPoint(u, v, zz, own.pitch, own.roll, fin(d.height) / 2);
+    h += z;
+    let cur = d;
+    for (const parent of parents) {
+      // ponto no referencial local do pai: deslocamento do
+      // centro do filho + giro relativo (yaw) entre os dois
+      const dxm = (cur.cx - parent.cx) * METERS_PER_DEG_LON;
+      const dym = (cur.cy - parent.cy) * METERS_PER_DEG_LAT;
+      const cp = Math.cos(parent.rot || 0), sp = Math.sin(parent.rot || 0);
+      const ox = dxm * cp + dym * sp;
+      const oy = -dxm * sp + dym * cp;
+      const rel = (cur.rot || 0) - (parent.rot || 0);
+      const cr = Math.cos(rel), sr = Math.sin(rel);
+      const px = ox + x * cr - y * sr;
+      const py = oy + x * sr + y * cr;
+      const t = tiltOf(parent);
+      [x, y, h] = rotateTiltPoint(px, py, h, t.pitch, t.roll, fin(parent.height) / 2);
+      h += Number.isFinite(Number(parent.zOffset)) ? Number(parent.zOffset) : 0;
+      cur = parent;
+    }
+    const [lng, lat] = localToLngLat(cur, x, y);
+    return [lng, lat, h];
+  };
+  const maxPitch = Math.max(Math.abs(own.pitch), ...parents.map((p) => Math.abs(tiltOf(p).pitch)));
+  const maxRoll = Math.max(Math.abs(own.roll), ...parents.map((p) => Math.abs(tiltOf(p).roll)));
+  const out = [];
+  for (const p of objectParts(d, poleRuntime)) {
+    const base = fin(p.base), top = Math.max(base, fin(p.height));
+    const n = tiltSliceCount(top - base, maxPitch, maxRoll);
+    for (let k = 0; k < n; k++) {
+      const z0 = base + ((top - base) * k) / n;
+      const z1 = base + ((top - base) * (k + 1)) / n;
+      const zm = (z0 + z1) / 2;
+      const ring = p.pts.map(([u, v]) => {
+        const [lng, lat] = transform(u, v, zm);
+        return [lng, lat];
+      });
+      ring.push(ring[0]);
+      // base/altura da lâmina cobrem os cantos girados dela
+      // (pegada × os dois z da lâmina): é o que faz a extrusão
+      // vertical representar o volume inclinado sem buraco.
+      let lo = Infinity, hi = -Infinity;
+      for (const [u, v] of p.pts)
+        for (const zz of [z0, z1]) {
+          const h = transform(u, v, zz)[2];
+          if (h < lo) lo = h;
+          if (h > hi) hi = h;
+        }
+      out.push({
+        type: "Feature",
+        properties: { ...propsOf(p), base: lo, height: Math.max(hi, lo + 0.01) },
+        geometry: { type: "Polygon", coordinates: [ring] },
+      });
+    }
+  }
+  return out;
+}
+
+/** Casco convexo 2D (monotone chain) — contorno projetado do volume tombado. */
+export function convexHull(pts) {
+  const sorted = [...new Map(pts.map(([x, y]) => [`${x}|${y}`, [x, y]])).values()]
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (sorted.length < 3) return sorted;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [], upper = [];
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  lower.pop(); upper.pop();
+  return lower.concat(upper);
 }
 
 export function outlinePts(d) {
+  // PR 64: objeto tombado — o contorno de seleção/hover é a
+  // projeção no chão do volume girado (pegada no chão e no
+  // topo, casco convexo), não a pegada original: selecionar
+  // um prédio deitado mostra a silhueta deitada.
+  if (hasTilt(d) && d.type !== "wall") {
+    const { pitch, roll } = tiltOf(d);
+    const pivot = (Number.isFinite(Number(d.height)) ? Number(d.height) : 0) / 2;
+    const base = d.type === "pole"
+      ? ellipsePts(Math.max(poleRadius(d) * 3, 2.5), Math.max(poleRadius(d) * 3, 2.5), 16)
+      : localRing(d);
+    const pts = [];
+    for (const [u, v] of base)
+      for (const zz of [0, pivot * 2]) {
+        const [x, y] = rotateTiltPoint(u, v, zz, pitch, roll, pivot);
+        pts.push([x, y]);
+      }
+    const hull = convexHull(pts);
+    if (hull.length >= 3) return hull;
+  }
   if (d.type === "pole") {
     const r = Math.max(poleRadius(d) * 3, 2.5);
     return ellipsePts(r, r, 16);
