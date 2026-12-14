@@ -163,6 +163,28 @@
  * TUDO de `phone.data` (antes só gallery/notes/contacts:
  * campo novo era apagado no save online).
  *
+ * PR 65 — adicionar pessoa a grupo existente, sem nó novo e
+ * sem passo no console: como o gid codifica os membros
+ * (`g_{uids ordenados}`), adicionar muda o conjunto e nasce um
+ * gid novo, com conversa nova em `chats/{gidNovo}`. Nenhuma
+ * mensagem é copiada ou apagada: as antigas continuam em
+ * `chats/{gidAntigo}`. Os metadados de quem já era membro
+ * carregam `prevGids` (gids anteriores dos quais AQUELE
+ * destinatário já fazia parte) e `replaces` (gid substituído),
+ * então o celular mescla o histórico inteiro e troca a entrada
+ * antiga pela nova (sem grupo duplicado na lista). Quem entra
+ * recebe metadados SEM `prevGids`/`replaces` — não escuta nem
+ * vê conversa anterior à entrada. Qualquer membro pode
+ * adicionar, mas só contato aceito da própria agenda, com
+ * conta e fora do grupo; NPC continua fora (PR 37). Um aviso
+ * "Uma pessoa foi adicionada ao grupo." abre a conversa nova
+ * (sem nome: o nome da minha agenda é só meu). Limites
+ * honestos: cliente antigo (pré-PR 65) ignora
+ * `prevGids`/`replaces` e vê o grupo novo ao lado do antigo;
+ * e, como em todo o LilZap, a leitura da sala é de
+ * autenticados nas regras atuais — o "não vê o anterior" é o
+ * comportamento do app, não uma trava do banco.
+ *
  * PR 38 — chamadas nos dois sentidos após solicitação→aceite:
  * quem aceita grava o contato local `accepted` na hora; quem
  * solicitou nasce `pending` e dependia só do listener
@@ -2676,12 +2698,27 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     // conversa alheia é ignorado) e eu tenho de ser membro.
     if (groupChatId(members.map((m) => m.uid)) !== gid) return null;
     if (!seen.has(cloud.uid)) return null;
-    return {
+    const out = {
       name: meta.name.slice(0, 60),
       members,
       createdBy: typeof meta.createdBy === "string" ? meta.createdBy : "",
       t: Number.isFinite(Number(meta.t)) ? Number(meta.t) : 0,
     };
+    // PR 65: `prevGids`/`replaces` só valem se forem gids de
+    // subconjuntos dos membros atuais DOS QUAIS EU já fazia
+    // parte — convite forjado não me faz escutar conversa
+    // anterior à minha entrada nem apaga grupo meu.
+    const prevOk = (x) =>
+      typeof x === "string" && x !== gid && x.startsWith("g_") &&
+      groupChatId(x.slice(2).split("_")) === x &&
+      x.slice(2).split("_").every((u) => seen.has(u)) &&
+      x.slice(2).split("_").includes(cloud.uid);
+    const prev = [...new Set(Array.isArray(meta.prevGids) ? meta.prevGids : [])]
+      .filter(prevOk)
+      .slice(-20);
+    if (prev.length) out.prevGids = prev;
+    if (prevOk(meta.replaces)) out.replaces = meta.replaces;
+    return out;
   }
   /**
    * Cria o grupo: monta os membros (quem cria entra sempre),
@@ -2714,35 +2751,115 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     );
     return { gid, ...meta };
   }
-  /** Escuta a conversa do grupo (mesmo padrão do chat 1:1). */
-  function cloudListenGroup(gid) {
-    const key = `group:${gid}`;
+  /**
+   * PR 65 — adiciona uma pessoa ao grupo `gid`. Qualquer
+   * membro pode adicionar; só contato aceito da minha agenda,
+   * com conta, ainda fora do grupo e que não seja NPC
+   * (revalidado aqui, não só na tela). Nasce um gid novo com o
+   * conjunto novo de membros; os convites vão sob medida:
+   * quem já estava recebe `prevGids`/`replaces` (histórico
+   * mesclado, sem duplicar o grupo na lista) e quem entra
+   * recebe sem eles (não vê conversa anterior). Devolve os
+   * metadados para o MEU celular trocar a entrada, ou null.
+   */
+  async function cloudAddToGroup(gid, member) {
+    if (!cloud.room || !cloud.uid) return null;
+    const ph = phoneObj();
+    const meta = ph ? validGroupMeta(gid, (ph.data.groups || {})[gid]) : null;
+    if (!meta) return null;
+    const uid = member && typeof member.uid === "string" ? member.uid : "";
+    if (!uid || uid === cloud.uid || isNpcUid(uid)) return null;
+    if (meta.members.some((m) => m.uid === uid)) return null;
+    const p = getPhone();
+    const entry = p && typeof p.contactByUid === "function" ? p.contactByUid(uid) : null;
+    if (!entry || p.contactStatus(entry[1]) !== "accepted") return null;
+    const members = [...meta.members, { uid, number: entry[0] }];
+    const newGid = groupChatId(members.map((m) => m.uid));
+    const base = {
+      name: meta.name,
+      members,
+      createdBy: meta.createdBy,
+      t: Math.max(Date.now(), (meta.t || 0) + 1),
+    };
+    // Gids anteriores que cada destinatário pode ver: só os
+    // dos quais ele já era membro (quem entra: nenhum).
+    const prevFor = (who) =>
+      [...new Set([...(meta.prevGids || []), gid])]
+        .filter((x) => x.slice(2).split("_").includes(who))
+        .slice(-20);
+    await Promise.all(
+      members
+        .filter((m) => m.uid !== cloud.uid)
+        .map((m) => {
+          const invite = { ...base };
+          const prev = prevFor(m.uid);
+          if (prev.length) invite.prevGids = prev;
+          if (m.uid !== uid) invite.replaces = gid;
+          return rref(`inbox/${m.uid}/groups/${newGid}`).set(invite);
+        }),
+    );
+    // Aviso de abertura da conversa nova (sem nome: o nome da
+    // minha agenda vale só para mim). Melhor esforço: se
+    // falhar, o grupo já foi criado pelos convites.
+    try {
+      await rref(`chats/${newGid}`).push({
+        from: cloud.uid,
+        text: "Uma pessoa foi adicionada ao grupo.",
+        t: base.t,
+      });
+    } catch (e) {
+      warn("grupo (aviso de entrada):", e);
+    }
+    return { gid: newGid, ...base, prevGids: prevFor(cloud.uid), replaces: gid };
+  }
+  /** Escuta uma conversa de grupo (gid atual ou anterior). */
+  function cloudListenGroupChat(chatGid, isPrev) {
+    const key = `group:${chatGid}`;
     if (cloud.chatRefs[key]) return;
     const ph = phoneObj();
-    // Só escuta grupo conhecido e do qual sou membro.
-    if (!ph || !validGroupMeta(gid, (ph.data.groups || {})[gid])) return;
-    const ref = rref(`chats/${gid}`).limitToLast(100);
+    if (!ph) return;
+    const ref = rref(`chats/${chatGid}`).limitToLast(100);
     if (!ph.groupChats) ph.groupChats = {};
-    ph.groupChats[gid] = [];
+    ph.groupChats[chatGid] = [];
     const fn = (snap) => {
       const m = snap.val();
       if (!m) return;
       const ph2 = phoneObj();
       if (ph2) {
         if (!ph2.groupChats) ph2.groupChats = {};
-        (ph2.groupChats[gid] = ph2.groupChats[gid] || []).push(m);
+        (ph2.groupChats[chatGid] = ph2.groupChats[chatGid] || []).push(m);
       }
-      if (m.from !== cloud.uid) {
+      // Histórico de gid anterior não notifica em rajada; só
+      // mensagem recente de quem ainda está no gid antigo.
+      if (m.from !== cloud.uid && (!isPrev || (m.t || 0) > Date.now() - 120000)) {
         const phoneNotify = phoneFn("phoneNotify");
         if (phoneNotify) phoneNotify();
       }
-      if (ph2 && ph2.open && (ph2.view === "zap" || (ph2.view === "groupchat" && ph2.arg === gid))) {
+      const openMeta =
+        ph2 && ph2.view === "groupchat" ? (ph2.data.groups || {})[ph2.arg] : null;
+      if (
+        ph2 && ph2.open &&
+        (ph2.view === "zap" ||
+          (ph2.view === "groupchat" &&
+            (ph2.arg === chatGid || ((openMeta && openMeta.prevGids) || []).includes(chatGid))))
+      ) {
         const phoneRender = phoneFn("phoneRender");
         if (phoneRender) phoneRender();
       }
     };
     ref.on("child_added", fn);
     cloud.chatRefs[key] = () => ref.off("child_added", fn);
+  }
+  /** Escuta a conversa do grupo (mesmo padrão do chat 1:1). */
+  function cloudListenGroup(gid) {
+    const ph = phoneObj();
+    // Só escuta grupo conhecido e do qual sou membro.
+    const meta = ph ? validGroupMeta(gid, (ph.data.groups || {})[gid]) : null;
+    if (!meta) return;
+    cloudListenGroupChat(gid, false);
+    // PR 65: gids anteriores dos quais eu já era membro
+    // continuam escutados (histórico + quem ainda não migrou).
+    for (const prev of meta.prevGids || []) cloudListenGroupChat(prev, true);
   }
   function cloudSendGroupChat(gid, text) {
     if (!cloud.room || !cloud.uid) return;
@@ -2754,7 +2871,12 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
    * Convites do inbox: mescla em `phone.data.groups` sem
    * apagar grupos já conhecidos (convite mais novo do mesmo
    * gid atualiza nome/membros — é o "recriar renomeia"),
-   * salva e passa a escutar as conversas.
+   * salva e passa a escutar as conversas. PR 65: convite com
+   * `replaces` (alguém foi adicionado) troca a entrada antiga
+   * pela nova — sem grupo duplicado — preservando a cadeia
+   * `prevGids` que EU já tinha (meu histórico não depende de
+   * quem adicionou conhecer todos os gids antigos) e levando
+   * a tela aberta junto para o gid novo.
    */
   function onGroupInvites(map) {
     const ph = phoneObj();
@@ -2766,13 +2888,31 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       const meta = validGroupMeta(gid, raw);
       if (!meta) continue;
       const known = ph.data.groups[gid];
-      if (!known) {
-        ph.data.groups[gid] = meta;
+      const oldMeta = meta.replaces ? ph.data.groups[meta.replaces] : null;
+      const prev = [
+        ...new Set([
+          ...((known && known.prevGids) || []),
+          ...(meta.prevGids || []),
+          ...((oldMeta && oldMeta.prevGids) || []),
+          ...(meta.replaces ? [meta.replaces] : []),
+        ]),
+      ]
+        .filter((x) => x !== gid && x.slice(2).split("_").includes(cloud.uid))
+        .slice(-20);
+      const merged = known ? { ...known } : { ...meta };
+      if (!known || meta.t > (known.t || 0)) Object.assign(merged, meta);
+      if (prev.length) merged.prevGids = prev;
+      else delete merged.prevGids;
+      if (!known) fresh = true;
+      if (JSON.stringify(merged) !== JSON.stringify(known)) {
+        ph.data.groups[gid] = merged;
         changed = true;
-        fresh = true;
-      } else if (meta.t > (known.t || 0) && JSON.stringify(meta) !== JSON.stringify(known)) {
-        ph.data.groups[gid] = { ...known, ...meta };
+      }
+      if (meta.replaces && oldMeta && meta.replaces !== gid) {
+        delete ph.data.groups[meta.replaces];
         changed = true;
+        if ((ph.view === "groupchat" || ph.view === "groupadd") && ph.arg === meta.replaces)
+          ph.arg = gid;
       }
       cloudListenGroup(gid);
     }
@@ -2783,7 +2923,7 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
       const phoneNotify = phoneFn("phoneNotify");
       if (phoneNotify) phoneNotify();
     }
-    if (ph.open && (ph.view === "zap" || ph.view === "home" || ph.view === "groupchat")) {
+    if (ph.open && (ph.view === "zap" || ph.view === "home" || ph.view === "groupchat" || ph.view === "groupadd")) {
       const phoneRender = phoneFn("phoneRender");
       if (phoneRender) phoneRender();
     }
@@ -3722,6 +3862,8 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     cloudListenGroup,
     cloudSendGroupChat,
     onGroupInvites,
+    // PR 65 — adicionar pessoa a grupo existente.
+    cloudAddToGroup,
     cloudListenFeed,
     cloudFeedPublish,
     cloudFeedLike,
@@ -3766,6 +3908,8 @@ export function createCloud({ state, geo, region, runtime = {}, env = null, hook
     createGroup: cloudCreateGroup,
     listenGroup: cloudListenGroup,
     sendGroupChat: cloudSendGroupChat,
+    // PR 65 — adaptador de adicionar pessoa ao grupo.
+    addToGroup: cloudAddToGroup,
     // PR 36 — InstaGrão
     listenFeed: cloudListenFeed,
     feedPublish: cloudFeedPublish,

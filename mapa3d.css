@@ -4234,3 +4234,82 @@ button.ph-group-sender.is-unknown {
 .existing-head { background: var(--panel-2); }
 .existing-bulk { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .existing-bulk .op-f input { min-height: 44px; }
+
+/* ==========================================================================
+   PR 65 — Papel de parede próprio + adicionar pessoa ao grupo
+   ========================================================================== */
+/* Foto própria só na home (câmera continua transparente para
+   enquadrar o mapa); véu escuro por cima para data/ícones
+   continuarem legíveis em qualquer foto. */
+.ph-screen[data-wallpaper="proprio"][data-view="home"] {
+  background-color: #000;
+  background-image: linear-gradient(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.35)), var(--ph-wall-img, none);
+  background-size: cover;
+  background-position: center;
+}
+.ph-screen[data-wallpaper="proprio"][data-view="home"] .ph-status,
+.ph-screen[data-wallpaper="proprio"][data-view="home"] .ph-date,
+.ph-screen[data-wallpaper="proprio"][data-view="home"] .ph-app,
+.ph-screen[data-wallpaper="proprio"][data-view="home"] .ph-nav button {
+  color: #fff;
+  text-shadow: 0 1px 4px #000;
+}
+.ph-wall-swatch.is-proprio {
+  overflow: hidden;
+  background: #262626;
+}
+.ph-wall-swatch.is-proprio img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ph-wall-import {
+  margin-top: 0.7em;
+  text-align: center;
+}
+.ph-wall-remove {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 0.7em;
+}
+.ph-wall-preview {
+  margin-top: 0.7em;
+}
+.ph-wall-preview img {
+  display: block;
+  width: 100%;
+  max-height: 16em;
+  border-radius: 0.8em;
+  object-fit: cover;
+  background: #0006;
+}
+.ph-wall-preview .ph-btn {
+  flex: 1;
+  min-height: 44px;
+}
+/* Adicionar pessoa ao grupo (LilZap) */
+.ph-group-add-btn {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 0.6em;
+}
+.ph-group-add-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0.4em;
+  font-family: inherit;
+  color: inherit;
+  text-align: left;
+  background: var(--ph-bg-2);
+  border: 0;
+  border-radius: 0.7em;
+  cursor: pointer;
+}
