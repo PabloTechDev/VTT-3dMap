@@ -237,7 +237,7 @@ export function createSync({ state, geo, region, runtime = {}, env = {}, hooks =
       // PR 46: a paleta do mestre chega em settings — reaplica
       // o terreno na aba dos jogadores junto da luz.
       if (deps.mapApp && typeof deps.mapApp.applyMapPalette === "function") deps.mapApp.applyMapPalette();
-      // PR 56: o tempo do mestre chega em settings — jogador vê o mesmo céu.
+      // PR 56: o tempo do mestre chega em settings — jogador vê a mesma chuva.
       if (deps.weather && typeof deps.weather.applyWeather === "function") deps.weather.applyWeather();
       if (deps.fog && typeof deps.fog.refreshFog === "function") deps.fog.refreshFog();
       if (deps.tokens && typeof deps.tokens.syncTokenMarkers === "function") deps.tokens.syncTokenMarkers();

@@ -875,13 +875,6 @@ export function createEvents({
         if (m) m.easeTo({ pitch: 58, bearing: -15, duration: 600 });
       },
     );
-    // PR 59: olhar o céu — inclina até perto do teto (85°),
-    // onde a faixa de horizonte/sol/lua aparece.
-    const btnSky = getEl("btn-cam-sky");
-    if (btnSky) btnSky.addEventListener("click", () => {
-      const m = map();
-      if (m) m.easeTo({ pitch: 82, duration: 700 });
-    });
     getEl("btn-cam-2d").addEventListener(
       "click",
       () => {

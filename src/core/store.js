@@ -212,7 +212,7 @@ export function createStore({ state, geo, region, deps = {}, storage = null, env
     const cam = {
       center,
       zoom: clamp(Number.isFinite(Number(c.zoom)) ? Number(c.zoom) : region.initialView.zoom, 13.4, 22),
-      pitch: clamp(Number.isFinite(Number(c.pitch)) ? Number(c.pitch) : region.initialView.pitch, 0, 85), // PR 59: teto novo (céu/horizonte)
+      pitch: clamp(Number.isFinite(Number(c.pitch)) ? Number(c.pitch) : region.initialView.pitch, 0, 70), // PR 61: teto normal (céu removido); save com pitch 85 corta em 70
       bearing: Number.isFinite(Number(c.bearing)) ? Number(c.bearing) : region.initialView.bearing,
     };
     // Pai apagado (ou save corrompido): o marcador some e a câmera

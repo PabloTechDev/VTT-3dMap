@@ -220,8 +220,7 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
             state.showMapLabels ? "visible" : "none",
           );
         if (layer.type === "background") {
-          // PR 60: fundo transparente — o céu atrás do canvas
-          // (sky.js) é o fundo, em qualquer período.
+          // Fundo normal por período (PR 61: céu removido).
           m.setPaintProperty(
             layer.id,
             "background-color",
@@ -231,7 +230,7 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
                 ? "#241c31"
                 : resolveMapColors(state).ground,
           );
-          m.setPaintProperty(layer.id, "background-opacity", 0);
+          m.setPaintProperty(layer.id, "background-opacity", 1);
         }
       }
     } catch (_) {}
@@ -241,10 +240,6 @@ export function createWind({ state, geo, runtime = {}, drawings = null, poles = 
       mapEl.classList.toggle("map-dusk", state.lightPreset === "dusk");
     }
     updateGlowOpacity();
-    // PR 59: o céu acompanha o período/paleta — este é o ponto
-    // único por onde passam troca de período (events), sync do
-    // jogador, restauração da nuvem e load do mapa.
-    if (typeof hooks.applySky === "function") hooks.applySky();
   }
 
   function buildWindModel(trees) {

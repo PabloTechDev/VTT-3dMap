@@ -1,8 +1,7 @@
 /**
  * Xandre — tests/pr60-ceu-fundo.test.mjs
- * PR 60: céu como fundo de verdade (atrás do canvas do mapa,
- * background do estilo transparente — nada cortado no
- * horizonte) + marcador DOM atrás da câmera some.
+ * PR 60/61: marcador DOM atrás da câmera some (bugfix mantido
+ * no PR 61, que removeu o céu e restaurou o fundo normal).
  */
 "use strict";
 import test from "node:test";
@@ -39,7 +38,7 @@ function makeApp() {
 }
 
 test("câmera pura: atrás some, frente fica, histerese na borda", () => {
-  const cam = { center: [-46.62, -23.6575], bearing: 0, pitch: 85, zoom: 19, heightPx: 900 };
+  const cam = { center: [-46.62, -23.6575], bearing: 0, pitch: 70, zoom: 19, heightPx: 900 };
   const off = cameraGroundOffsetMeters({ ...cam, lat: -23.6575 });
   assert.ok(off > 100 && off < 300, `câmera ~${Math.round(off)} m atrás do centro`);
   assert.ok(cameraDepthMeters(cam.center, cam) > 0, "centro na frente");
@@ -51,60 +50,27 @@ test("câmera pura: atrás some, frente fica, histerese na borda", () => {
   // pitch baixo: câmera longe atrás, ninguém some no mapa
   assert.equal(isBehindCamera(sul500, { ...cam, pitch: 0 }), false);
   // histerese: escondido só volta com folga
-  const near = [-46.62, -23.6575 - (off - 3) / 110540]; // profundidade ~3 m
+  const near = [-46.62, -23.6575 - (off + 17) / 110540]; // profundidade ~5 m (pitch 70, PR 61)
   assert.equal(isBehindCamera(near, cam, false), false);
   assert.equal(isBehindCamera(near, cam, true), true, "sem folga continua escondido");
   assert.equal(cameraFromMap(null), null);
 });
 
-test("ordem de camadas: céu z0 atrás do canvas do mapa, chuva/tokens acima", () => {
-  const css = readFileSync(new URL("../mapa3d.css", import.meta.url), "utf8");
-  assert.match(css, /\.sky-canvas \{[^}]*z-index: 0/s);
-  assert.match(css, /#map \.maplibregl-canvas \{[^}]*z-index: 1/s);
-  assert.match(css, /\.weather-canvas \{[^}]*z-index: 3/s);
-  assert.match(css, /\.behind-camera \{[^}]*display: none !important/s);
-  assert.match(css, /\.behind-camera \{[^}]*pointer-events: none/s);
-  const skyJs = readFileSync(new URL("../src/map/sky.js", import.meta.url), "utf8");
-  assert.match(skyJs, /insertBefore\(canvas, host\.firstChild\)/, "céu é o primeiro filho do #map");
-  const phoneJs = readFileSync(new URL("../src/phone/phone.js", import.meta.url), "utf8");
-  assert.ok(phoneJs.indexOf('querySelector(".sky-canvas")') < phoneJs.indexOf("g.drawImage(cv"),
-    "foto: céu antes do mapa");
-});
-
-test("fundo do estilo transparente em qualquer período (céu é o fundo)", () => {
+test("fundo do estilo normal/opaco em qualquer período (PR 61: sem céu)", () => {
   const { app } = makeApp();
   app.runtime.map.styleLayers = [{ id: "background", type: "background" }];
   for (const preset of ["day", "dusk", "night"]) {
     app.state.lightPreset = preset;
     app.wind.applyMapLight();
-    assert.equal(app.runtime.map.paint.background["background-opacity"], 0, preset);
+    assert.equal(app.runtime.map.paint.background["background-opacity"], 1, preset);
   }
-});
-
-test("céu pinta a tela inteira atrás; astros só na faixa do horizonte", () => {
-  const { app, rafQueue } = makeApp();
-  app.state.lightPreset = "dusk";
-  app.runtime.map.pitch = 82;
-  assert.equal(app.sky.applySky(), true);
-  rafQueue.shift()(300016);
-  const canvas = app.sky._debug.canvas;
-  const ctx = canvas.getContext("2d");
-  const fills = ctx.ops.filter((o) => o.op === "fillRect");
-  assert.ok(fills.length >= 2, "gradiente + fundo abaixo do horizonte");
-  const host = app.doc?.getElementById?.("map");
-  // sem horizonte: continua fundo, loop para (custo zero)
-  app.runtime.map.pitch = 55;
-  assert.equal(app.sky.applySky(), true);
-  assert.equal(app.sky._debug.running, true); // um frame agendado
-  rafQueue.shift()(300200);
-  assert.equal(app.sky._debug.running, false, "loop parado sem horizonte");
 });
 
 test("token/pin atrás da câmera somem no app montado; girar traz de volta", () => {
   const { app } = makeApp();
   const m = app.runtime.map;
   m.center = { lng: -46.62, lat: -23.6575 };
-  m.zoom = 19; m.pitch = 85; m.bearing = 0;
+  m.zoom = 19; m.pitch = 70; m.bearing = 0;
   app.state.snapToGrid = false;
   app.state.tokens.push(
     { id: "d", name: "D", color: "#c00", size: "M", type: "npc", col: 10, row: 10,

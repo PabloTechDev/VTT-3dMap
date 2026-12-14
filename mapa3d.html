@@ -794,7 +794,7 @@
           <div class="row"><button class="btn light-preset" data-light="day" type="button">Dia</button><button class="btn light-preset" data-light="dusk" type="button">Entardecer</button><button class="btn light-preset" data-light="night" type="button">Noite</button></div>
           <p class="hint" style="margin-bottom:4px">Tempo</p>
           <div class="row"><button class="btn weather-btn" data-weather="off" type="button" aria-pressed="true">Sem chuva</button><button class="btn weather-btn" data-weather="rain" type="button" aria-pressed="false">Chuva</button><button class="btn weather-btn" data-weather="storm" type="button" aria-pressed="false">Tempestade</button></div>
-          <p class="hint">A chuva só existe onde a câmera está olhando e some ao afastar o mapa, para não pesar. Sincroniza para os jogadores; dentro de interior não chove. O céu (sol/nuvens de dia, laranja no entardecer, lua e estrelas à noite) aparece ao inclinar a câmera para o horizonte — Câmera → Inclinação até 85° ou “Olhar o céu”.</p>
+          <p class="hint">A chuva só existe onde a câmera está olhando e some ao afastar o mapa, para não pesar. Sincroniza para os jogadores; dentro de interior não chove.</p>
           <details class="build-sub" id="map-colors-opts">
             <summary>Cores do mapa</summary>
             <div class="build-sub-body">
@@ -893,13 +893,12 @@
           <label class="field">
             <span>Inclinação</span>
             <div class="range-row">
-              <input id="rng-pitch" type="range" min="0" max="85" step="1" value="55" />
+              <input id="rng-pitch" type="range" min="0" max="70" step="1" value="55" />
               <output id="out-pitch">55°</output>
             </div>
           </label>
           <div class="row">
             <button id="btn-cam-3d" class="btn btn-sm" type="button">3D tático</button>
-            <button id="btn-cam-sky" class="btn btn-sm" type="button">Olhar o céu</button>
             <button id="btn-cam-2d" class="btn btn-sm" type="button">Topo 2D</button>
           </div>
           <div class="row">

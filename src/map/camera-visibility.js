@@ -16,7 +16,9 @@
  */
 "use strict";
 
-import { CAMERA_FOV_DEG } from "./sky.js";
+/** FOV vertical da câmera do MapLibre (graus). PR 61: constante
+ * mora aqui desde que o céu (sky.js) foi removido. */
+export const CAMERA_FOV_DEG = 36.87;
 
 const rad = (d) => (d * Math.PI) / 180;
 
@@ -28,7 +30,7 @@ const rad = (d) => (d * Math.PI) / 180;
  */
 export function cameraGroundOffsetMeters({ zoom, pitch, heightPx, lat }) {
   const z = Number.isFinite(Number(zoom)) ? Number(zoom) : 17;
-  const p = Math.min(85, Math.max(0, Number(pitch) || 0));
+  const p = Math.min(70, Math.max(0, Number(pitch) || 0));
   const h = Number(heightPx) > 0 ? Number(heightPx) : 800;
   return cameraDistanceMeters({ zoom: z, heightPx: h, lat }) * Math.sin(rad(p));
 }
@@ -55,8 +57,8 @@ export function cameraDepthMeters(lngLat, cam) {
   const along = east * Math.sin(b) + north * Math.cos(b);
   // Profundidade no eixo ótico: distância ao centro + avanço
   // no chão projetado. Pitch 0 (de cima): tudo na frente.
-  // Pitch 85: quem está atrás do ponto da câmera fica negativo.
-  const pitch = Math.min(85, Math.max(0, Number(cam.pitch) || 0));
+  // Pitch alto: quem está atrás do ponto da câmera fica negativo.
+  const pitch = Math.min(70, Math.max(0, Number(cam.pitch) || 0));
   return cameraDistanceMeters({ ...cam, lat: clat }) + along * Math.sin(rad(pitch));
 }
 
