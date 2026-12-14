@@ -7,7 +7,16 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 63 — Entardecer meio-termo na cor do
+> **Estado atual: PR 64 — Faróis em gradiente, giro
+> vertical e neve.** O feixe dos faróis vira cone de gradiente
+> suave igual à poça dos postes (sem os 2 cones/faixas,
+> fundindo com postes e outros faróis); estruturas e veículos
+> tombam para frente/lado (pitch/roll ±180°, alças ⤴/⤵ no
+> gizmo, campos no painel, massa, interior acompanha, Ctrl+Z);
+> e **Tempo → Neve** cai só onde a câmera olha, sincronizada
+> para os jogadores, para a dimensão de inverno. Detalhes e
+> limites honestos em `docs/PR64.md`. Nada para configurar no
+> Firebase. Antes, PR 63 — Entardecer meio-termo na cor do
 > chão.** A tarde ficava preta igual à noite (fundo escuro
 > fixo ainda por cima do filtro do canvas); agora o fundo do
 > entardecer deriva da paleta vigente — mistura 50% do ground

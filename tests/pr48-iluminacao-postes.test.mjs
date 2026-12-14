@@ -59,12 +59,12 @@ test("textura: RGBA 256², centro opaco quente, borda transparente, determiníst
 test("texturas registradas uma vez só, mesmo chamando de novo (performance)", () => {
   const map = new FakeMap();
   assert.equal(ensureGlowImages(map), true);
-  assert.equal(map.images.size, 2);
+  assert.equal(map.images.size, 3); // PR 64: + textura do feixe de farol
   assert.ok(map.hasImage(GLOW_IMAGE_POLE));
   assert.ok(map.hasImage(GLOW_IMAGE_CAMPFIRE));
   const before = map.images.get(GLOW_IMAGE_POLE);
   ensureGlowImages(map);
-  assert.equal(map.images.size, 2);
+  assert.equal(map.images.size, 3);
   assert.equal(map.images.get(GLOW_IMAGE_POLE), before, "não regenera textura");
   assert.equal(ensureGlowImages(null), false);
   assert.equal(ensureGlowImages({}), false);

@@ -189,7 +189,8 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
     if (typeof hooks.updatePoleLighting === "function") return hooks.updatePoleLighting();
     return false;
   };
-  const cachedFeatures = hooks.cachedFeatures || ((d) => objectFeatures(d, poleRuntime));
+  const cachedFeatures =
+    hooks.cachedFeatures || ((d, parents) => objectFeatures(d, poleRuntime, { parents: parents || [] }));
 
   // --- runtime (nunca salvo) ---------------------------------------------
   const driveKeys = new Set();
@@ -256,7 +257,16 @@ export function createVehicles({ state, geo, runtime = {}, poleRuntime = new Map
       const cell = geo.lngLatToCell(d.cx, d.cy);
       if (cell)
         for (const t of carPassengers(d)) { t.col = cell.col; t.row = cell.row; }
-      feats.push(...cachedFeatures(d));
+      // PR 64: veículo guardado acompanha o tombo do pai.
+      const chain = [];
+      let cur = d;
+      for (let i = 0; i < 4; i++) {
+        const parent = findParentOf(state, cur.id);
+        if (!parent) break;
+        chain.push(parent);
+        cur = parent;
+      }
+      feats.push(...cachedFeatures(d, chain));
       const b = vehicleBeams(d, poleRuntime);
       if (b) beams.push(...b);
     }

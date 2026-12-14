@@ -1325,6 +1325,37 @@ body.dark-mode .maplibregl-ctrl-icon {
   width: 0;
   height: 0;
 }
+/* PR 64 — alças do giro vertical (pitch ⤴ / roll ⤵): mesmo
+   desenho preto-e-branco das outras alças do gizmo. */
+.gz-pitch,
+.gz-roll {
+  width: 0;
+  height: 0;
+}
+.gz-p-inner,
+.gz-r-inner {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  color: #000;
+  border: 2px solid #000;
+  font-size: 13px;
+  line-height: 1;
+  box-shadow: 0 2px 6px #000a;
+  touch-action: none;
+}
+.gz-p-inner {
+  cursor: ns-resize;
+}
+.gz-r-inner {
+  cursor: ew-resize;
+}
 .gz-e-inner {
   position: absolute;
   left: -13px;
@@ -4064,6 +4095,21 @@ button.ph-group-sender.is-unknown {
     content: "";
     position: absolute;
     inset: -4px; /* 36 + 8 = 44px de área de toque */
+  }
+  /* PR 64 — alças de tombar com o mesmo alvo de 44px. */
+  .gz-p-inner,
+  .gz-r-inner {
+    left: -18px;
+    top: -18px;
+    width: 36px;
+    height: 36px;
+    font-size: 15px;
+  }
+  .gz-p-inner::after,
+  .gz-r-inner::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
   }
   #rw-hit {
     stroke-width: 44;

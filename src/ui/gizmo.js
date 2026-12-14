@@ -84,6 +84,10 @@ import {
   poleRadius,
   portalFxSettings,
   rotDeg,
+  hasTilt,
+  tiltOf,
+  normalizeTilt,
+  outlinePts,
 } from "../entities/objects.js";
 import {
   flattenDrawings,
@@ -119,6 +123,18 @@ export function groupCenter(ds) {
 /** O ponto (lng, lat) cai dentro da pegada da estrutura? Pura. */
 export function hitFootprint(d, lng, lat) {
   const [u, v] = lngLatToLocal(d, lng, lat);
+  // PR 64: estrutura tombada — o clique vale na silhueta
+  // projetada (casco do volume girado), não na pegada de pé:
+  // prédio deitado é clicável onde ele está deitado.
+  if (hasTilt(d) && d.type !== "wall") {
+    const pts = outlinePts(d);
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if (yi > v !== yj > v && u < ((xj - xi) * (v - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
   if (d.type === "pole") {
     const r = Math.max(poleRadius(d) * 3, 2.5);
     return u * u + v * v <= r * r;
@@ -337,6 +353,11 @@ export function createGizmo({
     // contrário da altura). Mesmo `createMarker` + `setLngLat` +
     // `addTo` da PR 18.
     defs.push({ kind: "elevate" });
+    // PR 64 — giro vertical: alças de tombar para frente/trás
+    // (pitch, arrastar vertical) e para o lado (roll, arrastar
+    // horizontal), para todos os tipos (veículo incluso —
+    // capotar um carro é cena de RPG). Shift = passos de 15°.
+    defs.push({ kind: "pitch" }, { kind: "roll" });
     for (const def of defs) {
       if (!doc) continue;
       const el = doc.createElement("div");
@@ -348,6 +369,14 @@ export function createGizmo({
         el.className = "gz gz-elevate";
         el.title = "Arraste para cima/baixo para elevar ou afundar a estrutura";
         el.innerHTML = '<span class="gz-e-inner">⇕</span>';
+      } else if (def.kind === "pitch") {
+        el.className = "gz gz-pitch";
+        el.title = "Arraste para cima/baixo para tombar para frente/trás (Shift: 15°)";
+        el.innerHTML = '<span class="gz-p-inner">⤴</span>';
+      } else if (def.kind === "roll") {
+        el.className = "gz gz-roll";
+        el.title = "Arraste para os lados para tombar para o lado (Shift: 15°)";
+        el.innerHTML = '<span class="gz-r-inner">⤵</span>';
       } else {
         el.className = "gz gz-edge";
         el.title = "Arraste para esticar este lado";
@@ -388,7 +417,10 @@ export function createGizmo({
         const top = g.kind === "elevate" ? d.height + (d.zOffset || 0) : d.height;
         const extra = g.kind === "elevate" ? 40 : 0;
         const off = Math.min(700, top * ppm * sp + 22 + extra);
-        if (g.el && g.el.firstChild) g.el.firstChild.style.transform = `translateY(${-off}px)`;
+        // PR 64: pitch/roll flanqueiam a alça de altura.
+        const side = g.kind === "pitch" ? 48 : g.kind === "roll" ? -48 : 0;
+        if (g.el && g.el.firstChild)
+          g.el.firstChild.style.transform = `translate(${side}px, ${-off}px)`;
       }
     }
   }
@@ -416,7 +448,7 @@ export function createGizmo({
       e.preventDefault();
       e.stopPropagation();
       if (typeof el.setPointerCapture === "function") el.setPointerCapture(e.pointerId);
-      const snap = { cx: d.cx, cy: d.cy, hx: d.hx, hy: d.hy, rot: d.rot, height: d.height, zOffset: d.zOffset || 0 };
+      const snap = { cx: d.cx, cy: d.cy, hx: d.hx, hy: d.hy, rot: d.rot, height: d.height, zOffset: d.zOffset || 0, pitch: d.pitch || 0, roll: d.roll || 0 };
       // PR 25: foto das locais dos filhos no início do arrasto —
       // o redimensionamento escala a partir dela (nunca acumula
       // evento a evento); sem filhos, a lista é vazia.
@@ -425,12 +457,28 @@ export function createGizmo({
       // redimensionamento (o diff ignora o clique sem arrasto).
       const before = cloneDrawings(state.drawings);
       const startY = e.clientY;
+      const startX = e.clientX;
       const move = (ev) => {
         if (g.kind === "height") {
           const m = map();
           const sp = Math.max(Math.sin((m.getPitch() * Math.PI) / 180), 0.35);
           d.height = clamp(Math.round((snap.height + (startY - ev.clientY) / (currentPPM() * sp)) * 10) / 10, 0.5, 300);
           if (d.type === "pole") d.hx = d.hy = poleRadius(d);
+        } else if (g.kind === "pitch" || g.kind === "roll") {
+          // PR 64: 0,5° por px arrastado (pitch vertical,
+          // roll horizontal), clamp ±180°; Shift trava em
+          // passos de 15°, como a roda de giro. Zero apaga o
+          // campo (save volta ao formato de sempre).
+          const field = g.kind;
+          const deltaPx = field === "pitch" ? startY - ev.clientY : ev.clientX - startX;
+          let value = snap[field] + (deltaPx * 0.5 * Math.PI) / 180;
+          if (ev.shiftKey) {
+            const st = Math.PI / 12;
+            value = Math.round(value / st) * st;
+          }
+          value = normalizeTilt(value);
+          if (value) d[field] = value;
+          else delete d[field];
         } else if (g.kind === "elevate") {
           // PR 29 — eixo Z: mesma matemática da alça de altura, mas
           // escreve `zOffset` (clamp -300..300, 1 casa). Elevação
@@ -655,6 +703,10 @@ export function createGizmo({
       if (scaleOut) scaleOut.textContent = `${Math.round(vehicleScale(d) * 100)}%`;
     }
     setIfIdle("obj-rot", Math.round(rotDeg(d)));
+    // PR 64: campos do giro vertical em graus (pitch/roll).
+    const tilt = tiltOf(d);
+    setIfIdle("obj-pitch", Math.round((tilt.pitch * 180) / Math.PI));
+    setIfIdle("obj-roll", Math.round((tilt.roll * 180) / Math.PI));
     const rotEl = getEl("obj-rot");
     if (rotEl && rotEl.closest) {
       const label = rotEl.closest("label");

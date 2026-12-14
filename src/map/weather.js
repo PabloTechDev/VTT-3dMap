@@ -40,7 +40,14 @@
  * canvas do MapLibre + tokens (PR 44) e não inclui a chuva:
  * foto sai limpa, documentado.
  *
- * Estado: `state.weather` ("off" | "rain" | "storm") vive em
+ * PR 64 — neve ("snow") no mesmo controle e no mesmo canvas:
+ * flocos pré-alocados caindo devagar com deriva e balanço,
+ * tamanhos por camada de profundidade, mesma densidade por
+ * zoom (mapa todo = quase nada), sem véu/raio/respingo e sem
+ * tempestade de neve. Interior sem neve, aba oculta pausa e
+ * foto do celular sem neve (como a chuva) — ver docs/PR64.md.
+ *
+ * Estado: `state.weather` ("off"|"rain"|"storm"|"snow") vive em
  * `settings` do save (store.js), viaja no broadcast para os
  * jogadores (sync.js reaplica) e na restauração da nuvem
  * (cloud.js). Só o mestre controla (botões em "Mapa e
@@ -49,7 +56,7 @@
 
 "use strict";
 
-export const WEATHER_MODES = ["off", "rain", "storm"];
+export const WEATHER_MODES = ["off", "rain", "storm", "snow"];
 
 export function sanitizeWeather(value) {
   return WEATHER_MODES.includes(value) ? value : "off";
@@ -59,6 +66,8 @@ export function sanitizeWeather(value) {
 export const MAX_DROPS = 360;
 /** Teto de respingos (anéis no chão) pré-alocados. */
 export const MAX_SPLASHES = 90;
+/** PR 64: teto absoluto de flocos de neve pré-alocados. */
+export const MAX_FLAKES = 220;
 /** Intervalo mínimo entre raios (ms) — frequência contida. */
 export const LIGHTNING_MIN_GAP_MS = 3500;
 /** Teto de opacidade do clarão — moderado, não estroboscópio. */
@@ -106,6 +115,18 @@ export function rainCountFor(mode, zoom, width, height) {
   return Math.round(full * rainDensityForZoom(zoom));
 }
 
+/**
+ * PR 64 — quantos flocos desenhar: mesma densidade por zoom
+ * da chuva (mapa todo ≈ 8% do zoom de jogo), base menor que a
+ * chuva (floco é maior e mais lento que gota — menos, mais
+ * legível, sem poluir a leitura dos tokens). Puro/testável.
+ */
+export function snowCountFor(zoom, width, height) {
+  const area = Math.max(0, (width || 0) * (height || 0));
+  const base = Math.min(180, Math.max(60, Math.round(area / 12000)));
+  return Math.min(MAX_FLAKES, Math.round(base * rainDensityForZoom(zoom)));
+}
+
 /** Véu escuro da tempestade por horário (não recolore paleta). */
 export const STORM_VEIL_ALPHA = { day: 0.2, dusk: 0.14, night: 0.06 };
 
@@ -123,14 +144,18 @@ export function createWeather({ state, runtime, hooks = {} }) {
   // por gota; [x, y, idade, vida] por respingo. O tick não aloca.
   const drops = new Float32Array(MAX_DROPS * 5);
   const splashes = new Float32Array(MAX_SPLASHES * 4);
+  // PR 64: [x, y, velocidade, raio, camada, fase, balanço] por floco.
+  const flakes = new Float32Array(MAX_FLAKES * 7);
   const bolt = new Float32Array(24); // 12 pontos do raio
   let dropsSeeded = false;
+  let flakesSeeded = false;
 
   let canvas = null;
   let ctx = null;
   let running = false;
   let lastT = 0;
   let activeDrops = 0;
+  let activeFlakes = 0;
   let strikes = 0;
   let nextStrikeAt = 0;
   let strikeStart = -1e9;
@@ -176,6 +201,21 @@ export function createWeather({ state, runtime, hooks = {} }) {
     dropsSeeded = true;
   }
 
+  function seedFlakes(w, h) {
+    for (let i = 0; i < MAX_FLAKES; i++) {
+      const o = i * 7;
+      const layer = i % 3; // 0 longe (pequeno/lento), 2 perto
+      flakes[o] = random() * (w + 60) - 30;
+      flakes[o + 1] = random() * (h + 40) - 20;
+      flakes[o + 2] = 24 + layer * 17 + random() * 18; // px/s: neve cai devagar
+      flakes[o + 3] = 0.9 + layer * 0.85 + random() * 1.1; // raio px
+      flakes[o + 4] = layer;
+      flakes[o + 5] = random() * Math.PI * 2; // fase do balanço
+      flakes[o + 6] = 6 + layer * 5 + random() * 8; // amplitude da deriva (px)
+    }
+    flakesSeeded = true;
+  }
+
   function zoomNow() {
     const m = runtime && runtime.map;
     return m && typeof m.getZoom === "function" ? m.getZoom() : 17;
@@ -218,6 +258,7 @@ export function createWeather({ state, runtime, hooks = {} }) {
     const mode = sanitizeWeather(state.weather);
     if (mode === "off" || (doc && doc.hidden) || insideInterior()) {
       activeDrops = 0;
+      activeFlakes = 0;
       if (ctx && canvas && !cleared) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         cleared = true;
@@ -237,11 +278,60 @@ export function createWeather({ state, runtime, hooks = {} }) {
       canvas.width = cw;
       canvas.height = ch;
       dropsSeeded = false;
+      flakesSeeded = false;
     }
     if (!dropsSeeded) seedDrops(w, h);
+    if (!flakesSeeded) seedFlakes(w, h);
 
     const dt = Math.min(0.05, Math.max(0.001, (t - lastT) / 1000 || 0.016));
     lastT = t;
+    if (mode === "snow") {
+      // PR 64 — neve: flocos reciclados no volume da tela,
+      // 3 camadas (longe pequeno/translúcido, perto maior),
+      // queda lenta com deriva de vento leve e balanço
+      // senoidal por floco. Um path de círculos por camada:
+      // 3 fills + 3 strokes finos por frame, custo fixo.
+      // O contorno azul-acinzentado mantém o floco legível
+      // sobre a paleta Inverno bizarro (chão claro) e à noite.
+      const count = snowCountFor(zoomNow(), w, h);
+      activeFlakes = count;
+      activeDrops = 0;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      cleared = false;
+      const alphas = state.lightPreset === "night" ? [0.5, 0.72, 0.92] : [0.62, 0.82, 0.96];
+      const time = t / 1000;
+      for (let layer = 0; layer < 3; layer++) {
+        ctx.beginPath();
+        for (let i = layer; i < count; i += 3) {
+          const o = i * 7;
+          let x = flakes[o];
+          let y = flakes[o + 1];
+          const phase = flakes[o + 5];
+          const sway = flakes[o + 6];
+          // balanço: velocidade lateral = derivada do seno
+          x += (6 + Math.cos(time * 0.9 + phase) * sway * 0.9) * dt;
+          y += flakes[o + 2] * dt;
+          if (y > h + 12) {
+            y = -12 - random() * 24;
+            x = random() * (w + 60) - 30;
+          }
+          if (x > w + 30) x -= w + 60;
+          flakes[o] = x;
+          flakes[o + 1] = y;
+          const drawX = x + Math.sin(time * 0.9 + phase) * sway;
+          ctx.moveTo(drawX + flakes[o + 3], y);
+          ctx.arc?.(drawX, y, flakes[o + 3], 0, Math.PI * 2);
+        }
+        ctx.fillStyle = `rgba(255, 255, 255, ${alphas[layer]})`;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(150, 180, 215, 0.35)";
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      }
+      return;
+    }
+    activeFlakes = 0;
     const storm = mode === "storm";
     const count = rainCountFor(mode, zoomNow(), w, h);
     activeDrops = count;
@@ -361,6 +451,7 @@ export function createWeather({ state, runtime, hooks = {} }) {
     }
     if (mode === "off") {
       activeDrops = 0;
+      activeFlakes = 0;
       if (ctx && canvas && !cleared) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         cleared = true;
@@ -375,6 +466,7 @@ export function createWeather({ state, runtime, hooks = {} }) {
     _debug: {
       get running() { return running; },
       get activeDrops() { return activeDrops; },
+      get activeFlakes() { return activeFlakes; },
       get strikes() { return strikes; },
       get canvas() { return canvas; },
       get nextStrikeAt() { return nextStrikeAt; },

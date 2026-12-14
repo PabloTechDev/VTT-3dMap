@@ -58,7 +58,7 @@ import { ensureGlowImages, glowFeature, glowOpacityExpression } from "../map/lig
 import { POLE_TRIGGER_M, LAMP_ON, LAMP_OFF, isVehicle } from "./specs.js";
 import {
   poleRadius, poleLightRadius, poleIsOn, ellipsePts, placeRing,
-  getObject as getObjectDeep,
+  getObject as getObjectDeep, hasTilt, tiltOf, rotateTiltPoint,
 } from "./objects.js";
 
 export { poleRadius, poleLightRadius, poleIsOn } from "./objects.js";
@@ -116,10 +116,22 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
       // (o glow fica no chão por definição, como o feixe do farol).
       const z = Number.isFinite(Number(d.zOffset)) ? Number(d.zOffset) : 0;
       const h = Number.isFinite(Number(d.height)) ? Number(d.height) : 0;
+      // PR 64: poste tombado (pitch/roll) leva a cabeça junto
+      // — centro no topo girado; a poça de luz fica no chão
+      // sob o poste, como o glow do poste elevado (PR 29).
+      let lampPts = ellipsePts(r * 2.4, r * 2.4, 8, Math.PI / 8);
+      let lampBase = h + z, lampTop = h + z + r * 2.6;
+      if (hasTilt(d)) {
+        const { pitch, roll } = tiltOf(d);
+        const [tx, ty, tz] = rotateTiltPoint(0, 0, h, pitch, roll, h / 2);
+        lampPts = lampPts.map(([u, v]) => [u + tx, v + ty]);
+        lampBase = tz + z - r * 1.3;
+        lampTop = tz + z + r * 1.3;
+      }
       lamps.push({
         type: "Feature",
-        properties: { id: d.id, base: h + z, height: h + z + r * 2.6, color: on ? LAMP_ON : LAMP_OFF },
-        geometry: { type: "Polygon", coordinates: [placeRing(d, ellipsePts(r * 2.4, r * 2.4, 8, Math.PI / 8))] },
+        properties: { id: d.id, base: lampBase, height: lampTop, color: on ? LAMP_ON : LAMP_OFF },
+        geometry: { type: "Polygon", coordinates: [placeRing(d, lampPts)] },
       });
       if (on) glow.push(glowFeature(d.cx, d.cy, poleLightRadius(d)));
     }
@@ -152,8 +164,17 @@ export function createPoles({ state, geo, runtime = {}, poleRuntime = new Map(),
     if (!insideInterior && typeof map.setLayoutProperty === "function")
       map.setLayoutProperty("pole-glow", "visibility", "visible");
     map.setPaintProperty("pole-glow", "icon-opacity", glowOpacityExpression(state.lightPreset));
-    if (map.getLayer("beam-glow"))
-      map.setPaintProperty("beam-glow", "fill-opacity", ["*", ["coalesce", ["get", "o"], 0], { day: 0.6, dusk: 1.3, night: 2.2 }[state.lightPreset] || 1]);
+    // PR 64: o feixe virou symbol em gradiente igual aos
+    // postes — mesma intensidade por período e mesma
+    // reafirmação de visibilidade (PR 52). O feixe aparece
+    // também dentro de interior (veículo guardado, PR 55: a
+    // fonte já é filtrada pela vista), então a reafirmação
+    // dele não depende de estar fora.
+    if (map.getLayer("beam-glow")) {
+      if (typeof map.setLayoutProperty === "function")
+        map.setLayoutProperty("beam-glow", "visibility", "visible");
+      map.setPaintProperty("beam-glow", "icon-opacity", glowOpacityExpression(state.lightPreset));
+    }
   }
 
   // ---------- mecânica dos postes: luz só aparece para quem chega perto ----------

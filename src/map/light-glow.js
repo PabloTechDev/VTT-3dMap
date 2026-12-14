@@ -39,10 +39,14 @@ export const GLOW_TEXTURE_SIZE = 256;
 /** Ids das texturas registradas no mapa (uma por cor de luz). */
 export const GLOW_IMAGE_POLE = "xandre-glow-pole";
 export const GLOW_IMAGE_CAMPFIRE = "xandre-glow-campfire";
+/** PR 64: textura do feixe de farol (cone em gradiente). */
+export const GLOW_IMAGE_BEAM = "xandre-glow-beam";
 
 /** Cor quente de lâmpada de rua / laranja de fogueira. */
 export const GLOW_COLOR_POLE = "#ffd27a";
 export const GLOW_COLOR_CAMPFIRE = "#ff9a3c";
+/** PR 64: branco quente do farol (mesma família do #fff1b8 antigo). */
+export const GLOW_COLOR_BEAM = "#fff1b8";
 
 /**
  * Intensidade por período do dia (multiplica o `o` da feição).
@@ -53,6 +57,8 @@ export const GLOW_OPACITY_BY_PRESET = { day: 0.35, dusk: 0.95, night: 1.6 };
 /** Opacidade-base da feição (centro do gradiente, antes do preset). */
 export const GLOW_BASE_OPACITY_POLE = 0.5;
 export const GLOW_BASE_OPACITY_CAMPFIRE = 0.45;
+/** PR 64: opacidade-base do feixe (centro perto do farol). */
+export const GLOW_BASE_OPACITY_BEAM = 0.5;
 
 /**
  * Curva de queda do gradiente: alpha em função da distância
@@ -96,6 +102,58 @@ export function makeGlowImage({ size = GLOW_TEXTURE_SIZE, color = GLOW_COLOR_POL
 }
 
 /**
+ * PR 64 — feixe de farol em gradiente (mesma técnica dos
+ * postes, PR 48): antes eram 2 cones de `fill` sobrepostos
+ * (alcance cheio + 62%), cujas bordas duras viravam faixas no
+ * chão e se cruzavam com a poça do poste vizinho. Agora é UMA
+ * textura de cone suave: `s` = distância ao longo do feixe
+ * (0 = farol, 1 = fim do alcance), `v` = distância lateral
+ * normalizada (-1..1 na textura quadrada). A largura do cone
+ * cresce com `s` (estreito no farol, aberto no fim, como o
+ * cone antigo: meia-largura final ≈ 0,38 × alcance) e o alpha
+ * cai suavemente nos dois eixos até ZERO em toda a borda —
+ * sem borda, o feixe funde com poças de poste e com outros
+ * faróis só somando brilho (composição alpha).
+ */
+export function beamAlphaAt(s, v) {
+  if (!(s >= 0) || s >= 1) return 0;
+  const halfWidth = 0.08 + 0.68 * s; // em fração da meia-textura
+  const t = Math.abs(v) / halfWidth;
+  if (t >= 1) return 0;
+  const lateral = (1 - t * t) * (1 - t * t);
+  // Longitudinal: forte perto do farol, sumindo no fim do
+  // alcance; entrada suave nos primeiros 4% para não nascer
+  // com corte atrás do para-choque.
+  const along = Math.pow(1 - s, 1.35) * Math.min(1, s / 0.04);
+  return Math.min(1, 1.15 * lateral * along);
+}
+
+/**
+ * Textura do feixe: quadrada (o `icon-size` do MapLibre é
+ * escalar), feixe apontando para +x (direita) a partir da
+ * borda esquerda — o ponto da feição fica no centro do
+ * alcance e o `icon-rotate` aponta para a frente do veículo.
+ * Pura e determinística, como `makeGlowImage`.
+ */
+export function makeBeamImage({ size = GLOW_TEXTURE_SIZE, color = GLOW_COLOR_BEAM } = {}) {
+  const [r, g, b] = hexToRgb(color);
+  const data = new Uint8Array(size * size * 4);
+  const half = size / 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const s = (x + 0.5) / size;
+      const v = (y + 0.5 - half) / half;
+      const i = (y * size + x) * 4;
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+      data[i + 3] = Math.round(255 * beamAlphaAt(s, v));
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+/**
  * Registra as texturas de luz no mapa, uma única vez cada.
  * Idempotente e tolerante a mapa sem addImage (testes antigos /
  * uso isolado): sem textura, a camada symbol simplesmente não
@@ -104,12 +162,13 @@ export function makeGlowImage({ size = GLOW_TEXTURE_SIZE, color = GLOW_COLOR_POL
 export function ensureGlowImages(map) {
   if (!map || typeof map.addImage !== "function") return false;
   const defs = [
-    [GLOW_IMAGE_POLE, GLOW_COLOR_POLE],
-    [GLOW_IMAGE_CAMPFIRE, GLOW_COLOR_CAMPFIRE],
+    [GLOW_IMAGE_POLE, () => makeGlowImage({ color: GLOW_COLOR_POLE })],
+    [GLOW_IMAGE_CAMPFIRE, () => makeGlowImage({ color: GLOW_COLOR_CAMPFIRE })],
+    [GLOW_IMAGE_BEAM, () => makeBeamImage()], // PR 64: faróis
   ];
-  for (const [id, color] of defs) {
+  for (const [id, make] of defs) {
     if (typeof map.hasImage === "function" && map.hasImage(id)) continue;
-    map.addImage(id, makeGlowImage({ color }));
+    map.addImage(id, make());
   }
   return true;
 }
