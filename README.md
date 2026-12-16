@@ -7,8 +7,18 @@ Este repositório é a refatoração do `mapa3d.js` monolítico
 (7.531 linhas) para ES Modules nativos, sem bundler e sem npm —
 o deploy continua sendo arquivos estáticos (Vercel / Live Server).
 
-> **Estado atual: PR 65 — Papel de parede próprio no
-> celular e adicionar pessoa ao grupo do LilZap.** Em Ajustes,
+> **Estado atual: PR 66 — Performance do mapa (diff por
+> peça).** Editar uma estrutura com o mapa cheio reenviava a
+> fonte inteira ao MapLibre (6,6 MB no cenário de 3.000
+> estruturas); agora só as peças mudadas vão, pelo
+> `updateData` do MapLibre 4.7.1 (2,5 KB medidos na mesma
+> edição), com `setData` completo de reserva para fonte
+> nova, interior, massa/importação e qualquer falha. Sem
+> mudança visual, de celular, Firebase ou save. Detalhes,
+> medição e limites honestos em `docs/PR66.md`. Nada para
+> configurar no Firebase. Antes, PR 65 — Papel de parede
+> próprio no celular e adicionar pessoa ao grupo do
+> LilZap.** Em Ajustes,
 > além de preto/grafite/branco, o jogador usa uma foto do
 > aparelho real como fundo da tela inicial (prévia antes de
 > aplicar, reduzida com teto seguro, só ele vê a dele, voltar

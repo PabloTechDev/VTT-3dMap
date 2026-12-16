@@ -2140,8 +2140,14 @@ export function objectFeatures(d, poleRuntime = new Map(), opts = {}) {
     tier: d.alpha || 0,
   });
   if (!tilted) {
-    return objectParts(d, poleRuntime).map((p) => ({
+    // PR 66: id estável por peça (estrutura + índice) — é o
+    // endereço que o `updateData` do MapLibre usa para mandar
+    // só a peça que mudou, sem reenviar a fonte inteira.
+    // `properties.id` continua sendo o id da estrutura (clique,
+    // seleção); geometria/cor/camada não mudam.
+    return objectParts(d, poleRuntime).map((p, i) => ({
       type: "Feature",
+      id: `${d.id}#${i}`,
       properties: {
         ...propsOf(p),
         base: preview ? 0 : fin(p.base) + z,
@@ -2205,6 +2211,7 @@ export function objectFeatures(d, poleRuntime = new Map(), opts = {}) {
         }
       out.push({
         type: "Feature",
+        id: `${d.id}#${out.length}`, // PR 66: id estável por peça (ver acima)
         properties: { ...propsOf(p), base: lo, height: Math.max(hi, lo + 0.01) },
         geometry: { type: "Polygon", coordinates: [ring] },
       });

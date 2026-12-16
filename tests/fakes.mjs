@@ -332,8 +332,41 @@ export class FakeDocument {
 }
 
 export class FakeSource {
-  constructor() { this.data = null; this.sets = 0; }
+  constructor() { this.data = null; this.sets = 0; this.updates = 0; this.diffs = []; }
   setData(d) { this.data = d; this.sets++; }
+  // PR 66: imita o `GeoJSONSource.updateData` do MapLibre
+  // 4.7.1 — aplica o diff (`add`/`remove`/`update` por id de
+  // feição) sobre uma CÓPIA da lista atual (nunca muta o
+  // objeto compartilhado que veio no `addSource`/`setData`).
+  // Como o real, recusa fonte cujas feições não têm id único.
+  updateData(diff) {
+    const feats = this.data && Array.isArray(this.data.features) ? this.data.features : [];
+    const byId = new Map();
+    for (const f of feats) {
+      if (!f || f.id === undefined || f.id === null || byId.has(f.id))
+        throw new Error("updateData: fonte sem ids únicos de feição");
+      byId.set(f.id, f);
+    }
+    this.updates++;
+    this.diffs.push(diff);
+    if (diff.removeAll) byId.clear();
+    for (const id of diff.remove || []) byId.delete(id);
+    for (const f of diff.add || []) byId.set(f.id, f);
+    for (const u of diff.update || []) {
+      const cur = byId.get(u.id);
+      if (!cur) continue; // o MapLibre ignora update de id ausente
+      const properties = u.removeAllProperties ? {} : { ...(cur.properties || {}) };
+      for (const k of u.removeProperties || []) delete properties[k];
+      for (const { key, value } of u.addOrUpdateProperties || []) properties[key] = value;
+      byId.set(u.id, {
+        type: "Feature",
+        id: cur.id,
+        properties,
+        geometry: u.newGeometry || cur.geometry,
+      });
+    }
+    this.data = { type: "FeatureCollection", features: [...byId.values()] };
+  }
 }
 
 export class FakeMarker {
